@@ -96,7 +96,8 @@ if ($Otomatik) {
         param($o)
         switch ($o.Tur) {
             'ADIM'     { Write-Host ''; Write-Host "==== $($o.Metin) ====" -ForegroundColor Cyan }
-            'ILERLEME' { Write-Host ">> $($o.Metin) (%$($o.Yuzde))" -ForegroundColor DarkCyan }
+            'ADIMSONUC' { Write-Host "  $($o.Metin)" -ForegroundColor Gray }
+            'ILERLEME' { if ($o.Yuzde -lt 0) { Write-Host ">> $($o.Metin)" -ForegroundColor DarkCyan } else { Write-Host ">> $($o.Metin) (%$($o.Yuzde))" -ForegroundColor DarkCyan } }
             default    { Write-Host ("  [{0,-5}] {1}" -f $o.Tur, $o.Metin) -ForegroundColor $renkler[$o.Tur] }
         }
     }
@@ -107,8 +108,7 @@ if ($Otomatik) {
     $ayar = Get-BakimAyarlari
     $sonuc = Invoke-BakimAdimlari -Adimlar $ayar.SeciliAdimlar -RaporSaklamaGun $ayar.RaporSaklamaGun
 
-    $mesaj = "$($sonuc.Hata) hata, $($sonuc.Uyari) uyarı"
-    if (@($sonuc.Bekleyen).Count) { $mesaj += ", $(@($sonuc.Bekleyen).Count) uygulamanın güncellemesi var" }
+    $mesaj = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=$sonuc.Hata;Uyari=$sonuc.Uyari;BekleyenSayisi=@($sonuc.Bekleyen).Count})
     if ($sonuc.YenidenBaslat) { $mesaj += '. Yeniden başlatma gerekiyor.' }
     Show-WindowsBildirimi -Baslik 'Bilgisayar bakımı tamamlandı' -Metin $mesaj
     if ($ayar.RaporuOtomatikAc -and $sonuc.RaporYolu) {

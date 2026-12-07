@@ -205,7 +205,7 @@ function Save-SonBakimDurumu($Sonuc) {
         Uyari          = $Sonuc.Uyari
         BekleyenSayisi = $Sonuc.Bekleyen.Count
         Rapor          = $Sonuc.RaporYolu
-    } | ConvertTo-Json | Set-Content -Path $yol -Encoding UTF8
+    } | ConvertTo-Json | Set-Content -LiteralPath $yol -Encoding UTF8 -ErrorAction Stop
 }
 
 # =====================================================================================
@@ -707,10 +707,12 @@ function Invoke-BakimAdimlari {
     $adlar = @{ GeriYukleme = 'Geri yükleme noktası'; WindowsUpdate = 'Windows Update'; Surucu = 'Sürücüler';
                 Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
     $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
+    if (-not $sira.Count) { throw 'Geçerli bir bakım adımı seçilmedi.' }
     $baslangic = Get-Date
 
     for ($i = 0; $i -lt $sira.Count; $i++) {
-        Yaz 'ILERLEME' "$($i + 1)/$($sira.Count) · $($adlar[$sira[$i]])" ([math]::Round($i / $sira.Count * 100))
+        $once = $script:Ozet.Count
+        Yaz 'ILERLEME' "Adım $($i + 1)/$($sira.Count): $($adlar[$sira[$i]])" ([math]::Round($i / $sira.Count * 100))
         try {
             switch ($sira[$i]) {
                 'GeriYukleme'   { Invoke-GeriYuklemeNoktasi }
@@ -723,13 +725,20 @@ function Invoke-BakimAdimlari {
         } catch {
             Hata "$($adlar[$sira[$i]]) adımında beklenmeyen hata: $($_.Exception.Message)"
         }
+        $adimSonuc = @($script:Ozet.ToArray() | Select-Object -Skip $once)
+        $durum = if ($adimSonuc | Where-Object Tur -eq 'HATA') { 'Hata bildirildi' }
+                 elseif ($adimSonuc | Where-Object Tur -eq 'UYARI') { 'Uyarıyla tamamlandı' }
+                 else { 'Tamamlandı' }
+        Yaz 'ADIMSONUC' "$($adlar[$sira[$i]]): $durum"
+        Yaz 'ILERLEME' "$($i + 1)/$($sira.Count) adım tamamlandı" ([math]::Round(($i + 1) / $sira.Count * 100))
     }
-    Yaz 'ILERLEME' 'Rapor hazırlanıyor' 100
+    Yaz 'ILERLEME' 'Rapor hazırlanıyor...' -1
 
     $sure = (Get-Date) - $baslangic
     $sonuc = [pscustomobject]@{
         # PS 5.1 hatası: @($List[object]) her yerde "Bağımsız değişken türleri eşleşmiyor" fırlatır; her zaman .ToArray() kullan
         Ozet          = $script:Ozet.ToArray()
+        Adimlar       = $sira
         Bekleyen      = $script:BekleyenUygulamalar.ToArray()
         Hata          = @($script:Ozet | Where-Object { $_.Tur -eq 'HATA' }).Count
         Uyari         = @($script:Ozet | Where-Object { $_.Tur -eq 'UYARI' }).Count
@@ -738,7 +747,12 @@ function Invoke-BakimAdimlari {
         RaporYolu     = $null
     }
     try { $sonuc.RaporYolu = Write-BakimRaporu -Sonuc $sonuc } catch { Uyari "Rapor yazılamadı: $($_.Exception.Message)" }
-    try { Save-SonBakimDurumu $sonuc } catch {}
+    $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
+    $sonuc.Ozet = $script:Ozet.ToArray()
+    try { Save-SonBakimDurumu $sonuc } catch { Uyari "Son bakım durumu kaydedilemedi: $($_.Exception.Message)" }
+    $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
+    $sonuc.Ozet = $script:Ozet.ToArray()
+    Yaz 'ILERLEME' 'Bakım tamamlandı' 100
     return $sonuc
 }
 
@@ -749,13 +763,13 @@ function ConvertTo-Html2([string]$Metin) { [System.Net.WebUtility]::HtmlEncode($
 
 function Write-BakimRaporu {
     param($Sonuc)
-    $yol = Join-Path (Get-RaporKlasoru) "Rapor_$(Get-Date -Format 'yyyy-MM-dd_HH-mm').html"
+    $yol = Join-Path (Get-RaporKlasoru) "Rapor_$(Get-Date -Format 'yyyy-MM-dd_HH-mm-ss').html"
     $renk   = @{ OK = '#16a34a'; UYARI = '#d97706'; HATA = '#dc2626'; NOT = '#7c3aed' }
     $etiket = @{ OK = 'Tamam'; UYARI = 'Uyarı'; HATA = 'Hata'; NOT = 'Bilgi' }
 
     if ($Sonuc.Hata)      { $genel = "<span style='color:#dc2626'>Dikkat gerektiren $($Sonuc.Hata) sorun var</span>" }
     elseif ($Sonuc.Uyari) { $genel = "<span style='color:#d97706'>Genel olarak iyi, $($Sonuc.Uyari) uyarı var</span>" }
-    else                  { $genel = "<span style='color:#16a34a'>Bilgisayar sağlıklı</span>" }
+    else                  { $genel = "<span style='color:#16a34a'>Seçilen bakım adımlarında sorun bildirilmedi</span>" }
 
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.Append(@"
@@ -1057,7 +1071,7 @@ $script:GereksizListe = @(
 )
 
 function Get-GereksizUygulamalar {
-    $kurulu = @(Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable })
+    $kurulu = @(Get-AppxPackage -ErrorAction Stop | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable })
     $sonuc = New-Object System.Collections.Generic.List[object]
     foreach ($s in $script:GereksizListe) {
         foreach ($p in @($kurulu | Where-Object { Test-Desen $_.Name $s[0] })) {

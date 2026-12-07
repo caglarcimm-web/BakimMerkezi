@@ -450,8 +450,8 @@
             <!-- ======================= BAKIM ======================= -->
             <Grid x:Name="SayfaBakim" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="300"/>
-                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="285"/>
+                    <ColumnDefinition Width="12"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
@@ -468,7 +468,7 @@
                             <TextBlock Style="{StaticResource Soluk}" FontSize="12" Margin="0,10,0,0"
                                        Text="Tam bakım 20-60 dakika sürebilir. Bu sırada bilgisayarı kullanmaya devam edebilirsiniz."/>
                         </StackPanel>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,0,12">
+                        <ScrollViewer x:Name="BakimAdimSecim" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12">
                             <StackPanel>
                                 <CheckBox x:Name="AdimGeriYukleme" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
@@ -503,7 +503,7 @@
                                 <CheckBox x:Name="AdimTemizlik" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
                                         <TextBlock Text="Temizlik" FontWeight="SemiBold"/>
-                                        <TextBlock Text="Geçici dosyalar ve eski güncelleme dosyaları." Style="{StaticResource Soluk}" FontSize="12"/>
+                                        <TextBlock Text="Geçici dosyalar ve Windows bileşen deposu temizliği." Style="{StaticResource Soluk}" FontSize="12"/>
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox x:Name="AdimGeriDonusum" IsChecked="False" Margin="22,0,0,8" IsEnabled="{Binding IsChecked, ElementName=AdimTemizlik}">
@@ -526,8 +526,16 @@
                                 <TextBlock Text="İşlem kaydı" Style="{StaticResource KartBaslik}"/>
                                 <CheckBox x:Name="AyrintiGoster" Content="Ayrıntıları göster" HorizontalAlignment="Right" Margin="0" FontSize="12" Foreground="#6B7280"/>
                             </Grid>
-                            <TextBlock x:Name="BakimAdimMetni" Text="Henüz bakım başlatılmadı." Foreground="#374151" Margin="0,0,0,8"/>
-                            <ProgressBar x:Name="BakimIlerleme" Minimum="0" Maximum="100" Value="0"/>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BakimAdimMetni" Text="Henüz bakım başlatılmadı." FontWeight="SemiBold" Foreground="#374151" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="BakimYuzdeMetni" Grid.Column="1" Text="" FontWeight="SemiBold" Foreground="#0067C0" Margin="10,0,0,0"/>
+                            </Grid>
+                            <ProgressBar x:Name="BakimIlerleme" Minimum="0" Maximum="100" Value="0" Height="12"/>
+                            <DockPanel Margin="0,6,0,0">
+                                <TextBlock x:Name="BakimSureMetni" DockPanel.Dock="Right" Text="" Style="{StaticResource Soluk}"/>
+                                <TextBlock Text="İlerleme seçilen adımlara göredir; süre değişebilir." Style="{StaticResource Soluk}" TextWrapping="Wrap"/>
+                            </DockPanel>
                         </StackPanel>
                         <Border x:Name="SonucBant" Grid.Row="1" Visibility="Collapsed" Margin="0,14,0,0" Padding="10" CornerRadius="3" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1">
                             <Grid>
@@ -827,7 +835,7 @@
                         <StackPanel>
                             <TextBlock Text="Haftalık otomatik bakım" Style="{StaticResource KartBaslik}"/>
                             <TextBlock x:Name="HaftalikDurum" Text="-" Style="{StaticResource Soluk}" Margin="0,-6,0,12"/>
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel>
                                 <TextBlock Text="Gün" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                 <ComboBox x:Name="HaftalikGun" Width="140" SelectedIndex="6" VerticalContentAlignment="Center" Padding="8,6">
                                     <ComboBoxItem Content="Pazartesi" Tag="Monday"/>
@@ -842,13 +850,13 @@
                                 <TextBox x:Name="HaftalikSaat" Width="80" Text="20:00"/>
                                 <Button x:Name="BtnHaftalikKur" Content="Otomatik bakımı aç / güncelle" Style="{StaticResource AnaDugme}" Margin="20,0,8,0"/>
                                 <Button x:Name="BtnHaftalikKaldir" Content="Otomatik bakımı kapat" Style="{StaticResource IkincilDugme}" Margin="0"/>
-                            </StackPanel>
+                            </WrapPanel>
                             <TextBlock Style="{StaticResource Soluk}" FontSize="12" Margin="0,12,0,0"
                                        Text="Seçilen saatte bilgisayar kapalıysa bakım ilk açılışta yapılır. Bitince Windows bildirimi gösterilir ve rapor açılır."/>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Kart}" Margin="0,10,0,0">
+                    <Border Style="{StaticResource Kart}" Margin="0,12,0,0">
                         <StackPanel>
                             <TextBlock Text="Seçenekler" Style="{StaticResource KartBaslik}"/>
                             <CheckBox x:Name="AyarRaporAc" Content="Bakım bitince raporu otomatik göster"/>

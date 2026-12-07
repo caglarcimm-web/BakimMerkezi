@@ -36,6 +36,22 @@ $modul = Get-Module BakimMotoru
     function Get-CimInstance { param($ClassName) @([pscustomobject]@{DisplayName='Test';Name='Test';PathName='cmd.exe';StartMode='Auto';State='Stopped'}) }
     $hizmet = @(Get-HizmetDenetimi)
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
+    # Bakim motorunu yalnizca taklit edilen adimlarla calistir; sistem degisikligi yok.
+    function Invoke-GeriYuklemeNoktasi { Tamam 'Test adimi' }
+    function Invoke-SaglikKontrolu { Uyari 'Test uyarisi' }
+    function Write-BakimRaporu { throw 'Test rapor hatasi' }
+    function Save-SonBakimDurumu { param($Sonuc) }
+    $script:TestMesajlari = New-Object 'System.Collections.Generic.List[object]'
+    $oncekiCikis = $script:Cikis
+    try {
+        $script:Cikis = { param($o) $script:TestMesajlari.Add($o) }
+        $sonuc = Invoke-BakimAdimlari -Adimlar @('GeriYukleme','Saglik')
+        if ($sonuc.Uyari -ne 2 -or $sonuc.RaporYolu) { throw 'Rapor hatasi sonuc ozetine yansimadi.' }
+        if (@($script:TestMesajlari.ToArray() | Where-Object Tur -eq 'ADIMSONUC').Count -ne 2) { throw 'Adim durumlari eksik.' }
+        $sonMesaj = $script:TestMesajlari[$script:TestMesajlari.Count-1]
+        if ($sonMesaj.Tur -ne 'ILERLEME' -or $sonMesaj.Yuzde -ne 100) { throw 'Bakim ilerlemesi tamamlanmadi.' }
+        if (-not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ILERLEME' -and $_.Yuzde -eq -1 })) { throw 'Rapor hazirligi belirsiz ilerleme ile gosterilmedi.' }
+    } finally { $script:Cikis = $oncekiCikis }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
