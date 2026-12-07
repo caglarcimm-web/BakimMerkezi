@@ -4,6 +4,10 @@ Windows için tek tıkla bilgisayar bakımı: Windows güncellemeleri, sistem sa
 geçici dosya temizliği, uygulama güncellemeleri (winget), gereksiz Windows uygulamaları ve başlangıç programları.
 Her bilgisayarda o bilgisayarın kendi donanımını, uygulamalarını ve güncellemelerini tarar.
 
+*English: a one-click Windows maintenance tool (Windows Update, system health checks with DISM/SFC/Defender,
+temp file cleanup, winget app updates, removal of preinstalled Windows apps, startup programs). Turkish UI,
+Windows PowerShell 5.1 + WPF, MIT licensed.*
+
 ## Kurulum
 
 1. [Son sürümden](../../releases/latest) `BakimMerkezi-Kurulum-<sürüm>.exe` dosyasını indirip çalıştırın.
@@ -17,6 +21,11 @@ Ayrıntılar: [OKUBENI.txt](OKUBENI.txt)
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.
+
+## Gizlilik ve lisans
+
+Program kişisel veri toplamaz; ağ bağlantılarının tam listesi: [GIZLILIK.md](GIZLILIK.md).
+Lisans: [MIT](LICENSE).
 
 ## Geliştirme
 
