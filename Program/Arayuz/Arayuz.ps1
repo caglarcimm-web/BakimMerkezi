@@ -215,7 +215,7 @@ function Add-LogSatiri($o) {
     if ($o.Tur -eq 'HAM') { $renk = '#6B7280' } elseif ($o.Tur -eq 'BILGI') { $renk = '#374151' }
     $metin = New-Metin $o.Metin $renk 12
     if ($o.Tur -eq 'HAM') { $metin.FontFamily = 'Consolas'; $metin.FontSize = 12 }
-    if ($o.Tur -eq 'ADIM') { $metin.FontWeight = 'SemiBold'; $metin.FontSize = 13; $metin.Foreground = Get-Firca '#003E92' }
+    if ($o.Tur -eq 'ADIM') { $metin.FontWeight = 'SemiBold'; $metin.FontSize = 13; $metin.Foreground = Get-Firca '#0F1E3D' }
     if ($o.Tur -eq 'HATA') { $metin.Foreground = Get-Firca '#B91C1C' }
     [System.Windows.Controls.Grid]::SetColumn($metin, 2)
 
@@ -415,7 +415,7 @@ function Update-GenelBakis($o) {
 
     # Sağlık puanı
     $UI.PuanMetin.Text = "$($o.Puan)"
-    if ($o.Puan -ge 85)     { $renk = '#16A34A'; $baslik = 'Sisteminiz iyi durumda' }
+    if ($o.Puan -ge 85)     { $renk = '#14B8A6'; $baslik = 'Sisteminiz iyi durumda' }
     elseif ($o.Puan -ge 65) { $renk = '#D97706'; $baslik = 'Birkaç konuya dikkat edin' }
     else                    { $renk = '#DC2626'; $baslik = 'Bakım gerekiyor' }
     $UI.PuanHalka.Stroke = Get-Firca $renk
@@ -499,7 +499,7 @@ function Update-GenelBakis($o) {
         $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
         # Gezgin'deki sürücü çubuğu renkleri
         $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
-        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DA2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#26A0DA' })
+        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DA2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#0EA5E9' })
         if ($null -eq $d.DoluYuzde) { $cubuk.Visibility = 'Collapsed' }
         [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
         [void]$UI.DiskPanel.Children.Add($s)
