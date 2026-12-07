@@ -516,13 +516,18 @@ function Set-UygulamaTablosu($Liste) {
 
     $temel = @($Liste | Where-Object { $_ -and $_.Tur -eq 'Temel' }).Count
     $toplam = $t.Rows.Count
-    $UI.UygulamaOzet.Text = if ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi: bu bilgisayarda winget yok. Microsoft Store''dan "Uygulama Yükleyicisi"ni (App Installer) kurun.' }
+    $UI.UygulamaOzet.Text = if ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi. İşlem kaydını kontrol edin ve tekrar deneyin.' }
                              elseif ($toplam -eq 0) { 'Tüm uygulamalar güncel.' } else { "$toplam uygulamanın yeni sürümü var ($temel temel, $($toplam - $temel) diğer)." }
 }
 
 function Start-UygulamaTarama {
     $UI.UygulamaOzet.Text = 'Uygulamalar taranıyor...'
-    [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod { $Sync.Denetlenemedi = -not (Test-Winget); $Sync.Sonuc = @(Get-UygulamaGuncellemeleri) } -Bitince { Set-UygulamaTablosu $Sync.Sonuc })
+    [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod {
+        $Sync.Denetlenemedi = $true
+        if (-not (Test-Winget)) { return }
+        try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
+        catch { $Sync.Hata = ($_ | Out-String) }
+    } -Bitince { Set-UygulamaTablosu $Sync.Sonuc })
 }
 
 function Start-SeciliGuncelleme {
@@ -538,7 +543,11 @@ function Start-SeciliGuncelleme {
         -Kod {
             $Sync.Toplam = @($P).Count
             $Sync.Basarili = @(foreach ($p in $P) { if (Update-Uygulama -Id $p.Id -Ad $p.Ad) { $p.Ad } }).Count
-            $Sync.Sonuc = @(Get-UygulamaGuncellemeleri)
+            $Sync.Denetlenemedi = $true
+            if (Test-Winget) {
+                try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
+                catch { $Sync.Hata = ($_ | Out-String) }
+            }
         } `
         -Bitince {
             Set-UygulamaTablosu $Sync.Sonuc

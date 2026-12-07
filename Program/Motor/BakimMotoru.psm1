@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '4.4'
+$script:Surum   = '4.5'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -436,14 +436,17 @@ function Get-UygulamaGuncellemeleri {
 # Yedek yöntem: "winget upgrade" tablosunu sütun başlıklarının konumuna göre okur
 function Get-WingetTablosu {
     $satirlar = @(& winget.exe upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { "$_" })
+    $kod = $LASTEXITCODE
+    if ($kod -eq $script:WingetGuncelYok) { return @() }
+    if ($kod -ne 0) { throw "winget taraması başarısız (kod $kod)." }
     # İlerleme göstergesi satırın başına \r ile yazılır; yalnızca son \r'den sonrası gerçek satırdır
     $satirlar = @($satirlar | ForEach-Object { $_.Substring($_.LastIndexOf("`r") + 1) })
     # Başlık, altında "-----" çizgisi olan satırdır (dilden bağımsız: Name/Id/Version/Available/Source)
     $no = -1
     for ($i = 0; $i -lt $satirlar.Count - 1; $i++) { if ($satirlar[$i + 1] -match '^-{10,}\s*$' -and $satirlar[$i].Trim()) { $no = $i; break } }
-    if ($no -lt 0) { return @() }
+    if ($no -lt 0) { throw 'winget tarama sonucu doğrulanamadı.' }
     $sutun = @([regex]::Matches($satirlar[$no], '\S+') | ForEach-Object Index)
-    if ($sutun.Count -lt 4) { return @() }
+    if ($sutun.Count -lt 4) { throw 'winget tablo biçimi tanınmadı.' }
     $pAd, $pId, $pVer, $pAv = $sutun[0..3]; $pSrc = if ($sutun.Count -ge 5) { $sutun[4] } else { -1 }
     foreach ($s in $satirlar[($no + 2)..($satirlar.Count - 1)]) {
         if (-not $s.Trim()) { break }   # tablo boş satırda biter; sonrası özet ve "açık hedefleme gerekenler" bölümü
@@ -476,7 +479,13 @@ function Invoke-UygulamaBakimi {
     } catch { Bilgi 'Store taraması başlatılamadı (Araçlar > Microsoft Store ile elle yapabilirsiniz).' }
 
     Bilgi 'Kurulu tüm uygulamalar taranıyor...'
-    $liste = @(Get-UygulamaGuncellemeleri)
+    try {
+        if (-not (Test-Winget)) { throw 'winget bulunamadı.' }
+        $liste = @(Get-UygulamaGuncellemeleri)
+    } catch {
+        Uyari "Uygulama güncellemeleri doğrulanamadı: $($_.Exception.Message)"
+        return
+    }
     $temel = @($liste | Where-Object { $_.Tur -eq 'Temel' })
     $diger = @($liste | Where-Object { $_.Tur -ne 'Temel' })
 
@@ -535,7 +544,7 @@ function Invoke-SaglikKontrolu {
 
     Bilgi 'SFC: sistem dosyaları denetleniyor...'
     $kod = Invoke-Harici "$env:SystemRoot\System32\sfc.exe" @('/scannow')
-    if ($kod -eq 0) { Tamam 'SFC: sistem dosyalarında bütünlük ihlali yok.' }
+    if ($kod -eq 0) { Bilgi 'SFC tamamlandı. Onarım yapılıp yapılmadığını doğrulamak için CBS.log dosyasını inceleyin.' }
     else { Uyari "SFC bozuk dosya bulmuş olabilir (kod $kod). Ayrıntı: C:\Windows\Logs\CBS\CBS.log" }
 
     try {
@@ -615,23 +624,32 @@ function Invoke-Temizlik {
     $surucu = $env:SystemDrive.TrimEnd(':')
     $once = (Get-PSDrive $surucu).Free
 
-    $klasorler = @($env:TEMP, "$env:SystemRoot\Temp")
+    $klasorler = @((Join-Path $env:LOCALAPPDATA 'Temp'), "$env:SystemRoot\Temp")
     # Kurulum yarıdayken indirilen güncelleme dosyalarına dokunma
     if (Test-YenidenBaslatmaBekliyor) { Bilgi 'Windows güncellemesi yeniden başlatma beklediği için güncelleme indirmeleri temizlenmedi.' }
-    else { $klasorler += "$env:SystemRoot\SoftwareDistribution\Download" }
+    else { Bilgi 'Windows Update indirme önbelleği Windows tarafından yönetilir; elle silinmedi.' }
+    $atlanan = 0
     foreach ($k in $klasorler) {
-        if ($k -and (Test-Path $k)) {
-            Get-ChildItem -Path $k -Force -ErrorAction SilentlyContinue |
-                Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-2) } |
-                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-        }
+        if (-not $k) { continue }
+        try {
+            $kok = Get-Item -LiteralPath $k -Force -ErrorAction Stop
+            if (-not $kok.PSIsContainer -or ($kok.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            foreach ($dosya in @(Get-ChildItem -LiteralPath $kok.FullName -File -Force -ErrorAction Stop)) {
+                if ($dosya.LastWriteTime -ge (Get-Date).AddDays(-2) -or ($dosya.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+                try { Remove-Item -LiteralPath $dosya.FullName -Force -ErrorAction Stop }
+                catch { $atlanan++ }
+            }
+        } catch { $atlanan++ }
     }
     if ($GeriDonusumBosalt) {
         try { Clear-RecycleBin -Force -ErrorAction Stop; Bilgi 'Geri dönüşüm kutusu boşaltıldı.' } catch {}
     }
 
     Bilgi 'Windows bileşen deposu temizleniyor (eski güncelleme kalıntıları)...'
-    [void](Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/StartComponentCleanup') -Sessiz)
+    $kod = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/StartComponentCleanup') -Sessiz
+    if ($kod -eq 3010) { $script:YenidenBaslatGerekli = $true }
+    elseif ($kod -ne 0) { Uyari "Bileşen deposu temizliği tamamlanamadı (kod $kod)." }
+    if ($atlanan -gt 0) { Uyari "$atlanan geçici dosya veya klasör erişim nedeniyle atlandı." }
 
     $raporKlasoru = Get-Item -LiteralPath (Get-RaporKlasoru) -Force -ErrorAction SilentlyContinue
     # Rapor klasörü bir bağlantıya (junction) çevrilmişse başka bir yerdeki dosyaları silmeyelim
