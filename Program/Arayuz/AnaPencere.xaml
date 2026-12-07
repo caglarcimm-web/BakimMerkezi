@@ -659,41 +659,36 @@
             <!-- ======================= ARAÇLAR ======================= -->
             <ScrollViewer x:Name="SayfaArac" Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Margin="12,0,12,12">
-                    <Border Style="{StaticResource Kart}">
+                    <Border x:Name="GereksizKart" Style="{StaticResource Kart}">
                         <StackPanel>
-                            <TextBlock Text="Program ve kalıntı ara" Style="{StaticResource KartBaslik}"/>
-                            <TextBlock Style="{StaticResource Soluk}" Margin="0,-6,0,12"
-                                       Text="Bir programın kurulu olup olmadığını ve kaldırıldıktan sonra geride kalan klasörlerini bulur."/>
-                            <Grid Margin="0,0,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBox x:Name="AramaKutusu"/>
-                                <Button x:Name="BtnAra" Grid.Column="1" Style="{StaticResource AnaDugme}" Margin="8,0,0,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock FontFamily="{StaticResource Ikon}" Text="&#xE721;" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="Ara"/>
-                                    </StackPanel>
-                                </Button>
-                            </Grid>
-                            <DataGrid x:Name="AramaGrid" Height="230" IsReadOnly="True">
+                            <TextBlock Text="Gereksiz Windows uygulamaları" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock Style="{StaticResource Soluk}" Margin="0,-4,0,8"
+                                       Text="Windows ile birlikte gelen, çoğu kişinin kullanmadığı uygulamalar. &quot;Önerilir&quot; olanlar seçili gelir; &quot;İsteğe bağlı&quot; olanları kullanmıyorsanız siz seçin. Yalnızca sizin hesabınızdan kaldırılır; çoğu Microsoft Store'dan geri yüklenebilir (geri yüklenemeyenler belirtilir)."/>
+                            <DataGrid x:Name="GereksizGrid" Height="220">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="80"/>
-                                    <DataGridTextColumn Header="Ad" Binding="{Binding Ad}" Width="2*"/>
-                                    <DataGridTextColumn Header="Bilgi" Binding="{Binding Bilgi}" Width="*"/>
-                                    <DataGridTextColumn Header="Konum" Binding="{Binding Konum}" Width="3*"/>
+                                    <DataGridTemplateColumn Header="" Width="30">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding Sec, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Margin="0"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Uygulama" Binding="{Binding Ad}" Width="180" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Öneri" Binding="{Binding Oneri}" Width="90" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Açıklama" Binding="{Binding Aciklama}" Width="*" IsReadOnly="True"/>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <WrapPanel Margin="0,12,0,0">
-                                <Button x:Name="BtnKonumAc" Content="Konumu Aç" Style="{StaticResource IkincilDugme}"/>
-                                <Button x:Name="BtnProgramKaldir" Content="Programı Kaldır (Ayarlar)" Style="{StaticResource IkincilDugme}"/>
-                                <Button x:Name="BtnKlasorSil" Content="Seçili Klasörü Sil" Style="{StaticResource TehlikeDugme}"/>
-                            </WrapPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <Button x:Name="BtnGereksizTara" DockPanel.Dock="Left" Content="Tara" Style="{StaticResource IkincilDugme}"/>
+                                <Button x:Name="BtnGereksizKaldir" DockPanel.Dock="Left" Content="Seçilenleri Kaldır..." Style="{StaticResource TehlikeDugme}"/>
+                                <Button x:Name="BtnGereksizStore" DockPanel.Dock="Left" Content="Kaldırılanları geri yükle..." Style="{StaticResource IkincilDugme}"/>
+                                <TextBlock x:Name="GereksizOzet" Text="Listelemek için &quot;Tara&quot;ya basın." Foreground="#5F5F5F" VerticalAlignment="Center" Margin="6,0,0,6" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Kart}" Margin="0,10,0,0">
+                    <Border Style="{StaticResource Kart}" Margin="0,16,0,0">
                         <StackPanel>
                             <TextBlock Text="Sistem denetimi" Style="{StaticResource KartBaslik}"/>
                             <TextBlock Style="{StaticResource Soluk}" TextWrapping="Wrap" Text="Windows hizmetlerini ve geçersiz başlangıç kayıtlarını inceleyin. Bu tarama hiçbir hizmeti durdurmaz veya kayıt silmez."/>
@@ -723,36 +718,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="GereksizKart" Style="{StaticResource Kart}" Margin="0,10,0,0">
-                        <StackPanel>
-                            <TextBlock Text="Gereksiz Windows uygulamaları" Style="{StaticResource KartBaslik}"/>
-                            <TextBlock Style="{StaticResource Soluk}" Margin="0,-4,0,8"
-                                       Text="Windows ile birlikte gelen, çoğu kişinin kullanmadığı uygulamalar. &quot;Önerilir&quot; olanlar seçili gelir; &quot;İsteğe bağlı&quot; olanları kullanmıyorsanız siz seçin. Yalnızca sizin hesabınızdan kaldırılır; çoğu Microsoft Store'dan geri yüklenebilir (geri yüklenemeyenler belirtilir)."/>
-                            <DataGrid x:Name="GereksizGrid" Height="220">
-                                <DataGrid.Columns>
-                                    <DataGridTemplateColumn Header="" Width="30">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <CheckBox IsChecked="{Binding Sec, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Margin="0"
-                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
-                                    <DataGridTextColumn Header="Uygulama" Binding="{Binding Ad}" Width="180" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="Öneri" Binding="{Binding Oneri}" Width="90" IsReadOnly="True"/>
-                                    <DataGridTextColumn Header="Açıklama" Binding="{Binding Aciklama}" Width="*" IsReadOnly="True"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
-                            <DockPanel Margin="0,8,0,0">
-                                <Button x:Name="BtnGereksizTara" DockPanel.Dock="Left" Content="Tara" Style="{StaticResource IkincilDugme}"/>
-                                <Button x:Name="BtnGereksizKaldir" DockPanel.Dock="Left" Content="Seçilenleri Kaldır..." Style="{StaticResource TehlikeDugme}"/>
-                                <Button x:Name="BtnGereksizStore" DockPanel.Dock="Left" Content="Kaldırılanları geri yükle..." Style="{StaticResource IkincilDugme}"/>
-                                <TextBlock x:Name="GereksizOzet" Text="Listelemek için &quot;Tara&quot;ya basın." Foreground="#5F5F5F" VerticalAlignment="Center" Margin="6,0,0,6" TextTrimming="CharacterEllipsis"/>
-                            </DockPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Kart}" Margin="0,10,0,0">
+                    <Border Style="{StaticResource Kart}" Margin="0,16,0,0">
                         <StackPanel>
                             <TextBlock Text="Hızlı araçlar" Style="{StaticResource KartBaslik}"/>
                             <WrapPanel x:Name="AracPanel">
@@ -768,6 +734,40 @@
                                 <Button Tag="rstrui.exe"    Content="Sistem Geri Yükleme" Style="{StaticResource IkincilDugme}"/>
                                 <Button Tag="perfmon.exe /rel" Content="Güvenilirlik İzleyicisi" Style="{StaticResource IkincilDugme}"/>
                                 <Button Tag="windowsdefender:" Content="Windows Güvenliği" Style="{StaticResource IkincilDugme}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Kart}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Program ve kalıntı ara" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock Style="{StaticResource Soluk}" Margin="0,-6,0,12"
+                                       Text="Bir programın kurulu olup olmadığını ve kaldırıldıktan sonra geride kalan klasörlerini bulur."/>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="AramaKutusu"/>
+                                <Button x:Name="BtnAra" Grid.Column="1" Style="{StaticResource AnaDugme}" Margin="8,0,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock FontFamily="{StaticResource Ikon}" Text="&#xE721;" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="Ara"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <DataGrid x:Name="AramaGrid" Height="230" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="80"/>
+                                    <DataGridTextColumn Header="Ad" Binding="{Binding Ad}" Width="2*"/>
+                                    <DataGridTextColumn Header="Bilgi" Binding="{Binding Bilgi}" Width="*"/>
+                                    <DataGridTextColumn Header="Konum" Binding="{Binding Konum}" Width="3*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="BtnKonumAc" Content="Konumu Aç" Style="{StaticResource IkincilDugme}"/>
+                                <Button x:Name="BtnProgramKaldir" Content="Programı Kaldır (Ayarlar)" Style="{StaticResource IkincilDugme}"/>
+                                <Button x:Name="BtnKlasorSil" Content="Seçili Klasörü Sil" Style="{StaticResource TehlikeDugme}"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>
