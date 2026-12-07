@@ -74,7 +74,11 @@ foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uy
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
+    Assert-Test ($Pencere.FontSize -eq 14 -and $UI.MenuGenel.FontSize -eq 15 -and $UI.SayfaBaslik.FontSize -eq 22) 'Global typography scale incorrect.'
+    Assert-Test ((New-Metin 'Typography test').FontSize -eq 14 -and (New-Metin 'Typography test' '#1A1A1A' 11).FontSize -eq 13) 'Dynamic text scale incorrect.'
+    Assert-Test ($UI.GereksizGrid.FontSize -eq 14 -and $UI.GereksizGrid.RowHeight -eq 30) 'Table typography scale incorrect.'
     $dialog = New-UptodayDialog 'Test confirmation' 'Warning' -Onay
+    Assert-Test ($dialog.Window.FontSize -eq 15) 'Dialog typography scale incorrect.'
     Assert-Test ($dialog.No.IsDefault -and $dialog.No.IsCancel -and -not $dialog.Yes.IsDefault) 'Dangerous confirmation default is unsafe.'
     Assert-Test ($dialog.Message.Text -eq 'Test confirmation' -and $dialog.Window.Content.Children.Count -eq 2) 'Styled dialog content did not load.'
     $dialog.Window.Add_Loaded({ param($sender,$eventArgs) $sender.DialogResult = $false })
