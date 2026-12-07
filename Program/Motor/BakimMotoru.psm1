@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.4.3'
+$script:Surum   = '5.5'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\Uptoday)
 $script:Cikis   = $null
@@ -37,14 +37,21 @@ function Initialize-Bakim {
     # Yeni klasör zaten varsa hiçbir şey birleştirilmez.
     $eskiVeri = Join-Path $env:ProgramData 'BakimMerkezi'
     if (-not $PSBoundParameters.ContainsKey('Veri') -and -not (Test-Path -LiteralPath $Veri) -and (Test-Path -LiteralPath $eskiVeri)) {
+        $tasindi = $false
         try {
             Move-Item -LiteralPath $eskiVeri -Destination $Veri -ErrorAction Stop
+            $tasindi = $true
+        } catch { $Veri = $eskiVeri }
+        if ($tasindi) {
+            # A report-path correction failure must not revert to the old, now missing directory.
+            try {
             $durum = Join-Path $Veri 'Durum.json'   # son raporun yolu JSON'da kaçışlı (\\) olarak durur
             if (Test-Path -LiteralPath $durum) {
                 $t = [IO.File]::ReadAllText($durum)
                 [IO.File]::WriteAllText($durum, $t.Replace('ProgramData\\BakimMerkezi\\', 'ProgramData\\Uptoday\\'), (New-Object Text.UTF8Encoding $true))
             }
-        } catch { $Veri = $eskiVeri }
+            } catch {}
+        }
     }
     $script:Kok   = $Kok
     $script:Veri  = $Veri
@@ -1869,7 +1876,8 @@ function Get-YeniSurum {
     $kayit = Join-Path $script:Veri 'GuncellemeDenetimi.json'
     if (-not $Zorla -and (Test-Path $kayit)) {
         $eski = try { Get-Content $kayit -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
-        if ($eski -and ([datetime]$eski.Tarih) -gt (Get-Date).AddDays(-1)) {   # günde bir kez
+        $eskiTarih = if ($eski) { "$($eski.Tarih)" -as [datetime] } else { $null }
+        if ($eskiTarih -and $eskiTarih -gt (Get-Date).AddDays(-1)) {   # günde bir kez
             # Kayıt eski sürümdeyken yazılmış olabilir: program o arada güncellendiyse "yeni sürüm var" deme
             if ($eski.Sonuc -and (ConvertTo-UcParcaliSurum $eski.Sonuc.Surum) -gt (ConvertTo-UcParcaliSurum $script:Surum)) { return $eski.Sonuc }
             return $null
@@ -1880,7 +1888,10 @@ function Get-YeniSurum {
     $yeni = ConvertTo-UcParcaliSurum $r.tag_name
     $sonuc = $null
     if ($yeni -and $yeni -gt (ConvertTo-UcParcaliSurum $script:Surum)) {
-        $zip = @($r.assets | Where-Object { $_.name -like 'Uptoday-*.zip' })[0]
+        $etiketSurumu = "$($r.tag_name)".TrimStart('v','V')
+        $zipler = @($r.assets | Where-Object { $_.name -eq "Uptoday-$etiketSurumu.zip" })
+        if ($zipler.Count -ne 1 -or "$($zipler[0].digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw 'Yeni sürümün doğrulanabilir güncelleme paketi henüz hazır değil.' }
+        $zip = $zipler[0]
         $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
                                     ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }
     }
@@ -1913,11 +1924,17 @@ function Get-GuncellemePaketi {
     Tamam 'İndirilen dosya doğrulandı.'
 
     $acik = Join-Path $klasor 'dosyalar'
-    Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force
-    foreach ($gerekli in 'Uptoday.exe', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
-        if (-not (Test-Path (Join-Path $acik $gerekli))) { throw "Güncelleme paketi eksik: $gerekli" }
+    Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force -ErrorAction Stop
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
+        if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw "Güncelleme paketi eksik: $gerekli" }
     }
+    $surum = ConvertTo-UcParcaliSurum $Yeni.Surum
+    $motorMetni = Get-Content -LiteralPath (Join-Path $acik 'Program\Motor\BakimMotoru.psm1') -Raw -Encoding UTF8 -ErrorAction Stop
+    if (-not $surum -or $motorMetni -notmatch '\$script:Surum\s*=\s*''([^'']+)''' -or (ConvertTo-UcParcaliSurum $Matches[1]) -ne $surum) { throw 'Güncelleme paketinin sürümü uyuşmuyor.' }
+    $beklenen = '{0}.{1}.{2}.0' -f $surum.Major,$surum.Minor,$surum.Build
+    if ((Get-Item -LiteralPath (Join-Path $acik 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Güncelleme EXE sürümü uyuşmuyor.' }
     Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
     return (Join-Path $acik 'Program\Kurulum.ps1')
 }
 Export-ModuleMember -Function * -Variable @()
+

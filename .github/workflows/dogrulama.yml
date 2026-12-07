@@ -31,9 +31,13 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
           .\Kaynak\KurulumDerle.ps1
+      - name: Gercek kurulum ve yeniden kurulum (gecici Windows ortami)
+        shell: powershell
+        run: .\Testler\KurulumSenaryolari.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kurulum-deneme
           path: cikti/Uptoday-Kurulum-*.exe
           if-no-files-found: error
           retention-days: 7
+

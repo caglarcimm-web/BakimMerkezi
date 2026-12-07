@@ -341,9 +341,73 @@ try {
     Initialize-Bakim -Kok (Join-Path $kok 'Program')
     $durum = Get-Content -LiteralPath (Join-Path $sahtePD 'Uptoday\Durum.json') -Raw -ErrorAction Stop
     if ((Test-Path -LiteralPath (Join-Path $sahtePD 'BakimMerkezi')) -or $durum -notlike '*ProgramData\\Uptoday\\Raporlar*') { throw 'Eski veri klasoru tasinmadi.' }
+    # Simulate a successful directory move followed by a report-path correction failure.
+    $ikinci = Join-Path $sahtePD 'Ikinci'
+    New-Item -ItemType Directory -Path (Join-Path $ikinci 'BakimMerkezi\Durum.json') -Force | Out-Null
+    $env:ProgramData = $ikinci
+    Initialize-Bakim -Kok (Join-Path $kok 'Program') -KorumaAtla
+    if ((Get-VeriKlasoru) -ne (Join-Path $ikinci 'Uptoday') -or (Test-Path -LiteralPath (Join-Path $ikinci 'BakimMerkezi'))) { throw 'Successful data migration was incorrectly reverted.' }
 } finally {
     $env:ProgramData = $gercekPD
     Remove-Item -LiteralPath $sahtePD -Recurse -Force -ErrorAction SilentlyContinue
 }
+# Test the real file transaction in an isolated directory; never run the installer entry point.
+$kurulumAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $kok 'Program\Kurulum.ps1'),[ref]$null,[ref]$null)
+$kurulumFn = $kurulumAst.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-UptodayDosyalari'},$true)
+if (-not $kurulumFn) { throw 'Installer transaction missing.' }
+. ([scriptblock]::Create($kurulumFn.Extent.Text))
+$kurulumTest = Join-Path ([IO.Path]::GetTempPath()) ('UptodayKurulum-' + [guid]::NewGuid().ToString('N'))
+try {
+    $src=Join-Path $kurulumTest 'Source'; $dst=Join-Path $kurulumTest 'Target'
+    foreach ($r in $src,$dst) {
+        [void][IO.Directory]::CreateDirectory((Join-Path $r 'Program'))
+        foreach ($f in 'Uptoday.exe','OKUBENI.txt','Program\marker.txt') { [IO.File]::WriteAllText((Join-Path $r $f),$(if ($r -eq $src) {'new'} else {'old'})) }
+    }
+    $r=Install-UptodayDosyalari $src $dst
+    if ([IO.File]::ReadAllText((Join-Path $dst 'Program\marker.txt')) -ne 'new' -or [IO.File]::ReadAllText((Join-Path $r.Yedek 'Program\marker.txt')) -ne 'old') { throw 'Install transaction did not preserve previous version.' }
+    foreach ($f in 'Uptoday.exe','OKUBENI.txt','Program\marker.txt') { [IO.File]::WriteAllText((Join-Path $src $f),'next') }
+    & {
+        function Move-Item {
+            [CmdletBinding()]param($LiteralPath,$Destination)
+            if ($LiteralPath -match 'Hazirlik-[0-9a-f]{32}\\Uptoday\.exe$') { throw 'Simulated interrupted swap.' }
+            Microsoft.PowerShell.Management\Move-Item @PSBoundParameters
+        }
+        $failed=$false
+        try { Install-UptodayDosyalari $src $dst | Out-Null } catch { $failed=$true }
+        if (-not $failed) { throw 'Installer failure was not reported.' }
+    }
+    foreach ($f in 'Uptoday.exe','OKUBENI.txt','Program\marker.txt') {
+        if ([IO.File]::ReadAllText((Join-Path $dst $f)) -ne 'new') { throw 'Old installation was not restored after failure.' }
+    }
+} finally {
+    Remove-Item -LiteralPath $kurulumTest -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host 'Installer staging and rollback passed.'
+$updateTest=Join-Path ([IO.Path]::GetTempPath()) ('UptodayUpdate-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($updateTest)
+try {
+    & (Get-Module BakimMotoru) {
+        param($dir)
+        $onceki=$script:Veri
+        try {
+            $script:Veri=$dir
+            [IO.File]::WriteAllText((Join-Path $dir 'GuncellemeDenetimi.json'),'{"Tarih":"invalid"}')
+            $script:MockAssets=@([pscustomobject]@{name='Uptoday-99.0.zip';digest=('sha256:' + ('a'*64));browser_download_url='https://github.com/caglarcimm-web/BakimMerkezi/releases/download/v99.0/Uptoday-99.0.zip'})
+            function Invoke-RestMethod { [CmdletBinding()]param($Uri,$UserAgent,$TimeoutSec) [pscustomobject]@{tag_name='v99.0';assets=$script:MockAssets;html_url='https://github.com/caglarcimm-web/BakimMerkezi/releases/tag/v99.0';body='Test release'} }
+            $y=Get-YeniSurum
+            if (-not $y -or $y.ZipOzet -ne ('a'*64)) { throw 'Invalid update cache did not recover.' }
+            $script:MockAssets=@([pscustomobject]@{name='Uptoday-98.0.zip';digest=('sha256:' + ('a'*64))})
+            $failed=$false
+            try { Get-YeniSurum -Zorla | Out-Null } catch { $failed=$true }
+            if (-not $failed) { throw 'Mismatched release asset accepted.' }
+            $script:MockAssets=@([pscustomobject]@{name='Uptoday-99.0.zip';digest=''})
+            $failed=$false
+            try { Get-YeniSurum -Zorla | Out-Null } catch { $failed=$true }
+            if (-not $failed) { throw 'Missing release digest accepted.' }
+        } finally { $script:Veri=$onceki }
+    } $updateTest
+} finally { [IO.File]::Delete((Join-Path $updateTest 'GuncellemeDenetimi.json')); [IO.Directory]::Delete($updateTest) }
+Write-Host 'Update metadata and cache recovery passed.'
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0
+

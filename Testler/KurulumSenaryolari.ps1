@@ -1,0 +1,48 @@
+#Requires -Version 5.1
+# Only GitHub's disposable Windows runner; never call this on a user PC.
+$ErrorActionPreference='Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) { throw 'Installer smoke test runs only on the CI runner.' }
+$kok=Split-Path -Parent $PSScriptRoot
+Import-Module (Join-Path $kok 'Program\Motor\BakimMotoru.psm1') -Force -DisableNameChecking
+$surum=Get-BakimSurumu
+$setup=Join-Path $kok "cikti\Uptoday-Kurulum-$surum.exe"
+$hedef=Join-Path $env:ProgramFiles 'Uptoday'
+$veri=Join-Path $env:ProgramData 'Uptoday'
+$anahtar='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday'
+$eskiHedef=Join-Path $env:ProgramFiles 'Bakim Merkezi'
+$eskiVeri=Join-Path $env:ProgramData 'BakimMerkezi'
+$eskiAnahtar='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi'
+foreach ($p in $hedef,$veri,$anahtar,$eskiHedef,$eskiVeri,$eskiAnahtar) {
+    if (Test-Path -LiteralPath $p) { throw "Installer smoke test requires a clean runner: $p" }
+}
+if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Setup package missing.' }
+function Invoke-TestSetup {
+    $log=Join-Path $env:RUNNER_TEMP ('UptodaySetup-' + [guid]::NewGuid().ToString('N') + '.log')
+    $p=Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"')) -Wait -PassThru
+    if ($p.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 25 | Write-Host }
+        throw "Setup failed: $($p.ExitCode)"
+    }
+    $kayit=Get-ItemProperty -LiteralPath $anahtar
+    if ($kayit.DisplayVersion -ne $surum -or $kayit.InstallLocation -ine $hedef) { throw 'Uninstall registration incorrect.' }
+    foreach ($ad in 'Uptoday.exe','Program\Kurulum.ps1','Program\BakimAraci.ps1','Program\Motor\BakimMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') {
+        if (-not (Test-Path -LiteralPath (Join-Path $hedef $ad) -PathType Leaf)) { throw "Installed file missing: $ad" }
+    }
+    $v=[version]$surum
+    $beklenen='{0}.{1}.{2}.0' -f $v.Major,$v.Minor,[math]::Max(0,$v.Build)
+    if ((Get-Item -LiteralPath (Join-Path $hedef 'Uptoday.exe')).VersionInfo.FileVersion -ne $beklenen) { throw 'Installed EXE version mismatch.' }
+    foreach ($k in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Uptoday.lnk'),(Join-Path $env:PUBLIC 'Desktop\Uptoday.lnk')) {
+        if (-not (Test-Path -LiteralPath $k -PathType Leaf)) { throw "Shortcut missing: $k" }
+        $shell=New-Object -ComObject WScript.Shell
+        if ($shell.CreateShortcut($k).TargetPath -ine (Join-Path $hedef 'Uptoday.exe')) { throw 'Shortcut points elsewhere.' }
+    }
+}
+Invoke-TestSetup
+Write-Host 'Fresh installer smoke test passed.'
+[void][IO.Directory]::CreateDirectory($veri)
+$marker=Join-Path $veri 'CI-settings-preservation.txt'
+[IO.File]::WriteAllText($marker,'preserve')
+Invoke-TestSetup
+if ([IO.File]::ReadAllText($marker) -ne 'preserve') { throw 'Reinstall did not preserve data.' }
+Write-Host 'Installer reinstall and data preservation passed.'
+# No maintenance, app launch, or uninstall is performed; the runner is discarded.

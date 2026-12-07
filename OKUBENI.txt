@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.4.3   (eski adı: Bilgisayar Bakım Merkezi)
+﻿UPTODAY - Sürüm 5.5   (eski adı: Bilgisayar Bakım Merkezi)
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -84,3 +84,4 @@ SORUN OLURSA
   Program açılmıyorsa antivirüs programınız dosyaları karantinaya almış olabilir;
   karantinadan geri yükleyip Kur.cmd'yi yeniden çalıştırın.
   C:\ProgramData\Uptoday\Raporlar\Hata.log dosyasını gönderin.
+

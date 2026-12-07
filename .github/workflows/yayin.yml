@@ -4,14 +4,12 @@ on:
   push:
     branches: [main]
     paths:
-      - 'Program/Motor/BakimMotoru.psm1'
-      - 'Kaynak/Baslatici.cs'
-      - 'Kaynak/Uptoday.manifest'
+      - 'Program/**'
+      - 'Kaynak/**'
+      - 'Kur.cmd'
+      - 'OKUBENI.txt'
       - '.github/workflows/yayin.yml'
       - 'Testler/**'
-      - 'Kaynak/Derle.ps1'
-      - 'Kaynak/Kurulum.iss'
-      - 'Kaynak/KurulumDerle.ps1'
   workflow_dispatch:
 
 permissions:
@@ -132,7 +130,10 @@ jobs:
           TAG="v${VERSION}"
           RELEASES="$(gh release list --limit 100 --json tagName,isDraft,isPrerelease)"
           if jq -e --arg tag "$TAG" '.[] | select(.tagName == $tag)' <<< "$RELEASES" >/dev/null; then
-            gh release view "$TAG" --json assets,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[].name' | grep -Fx -e "$ZIP" -e "$LEGACY_ZIP"
+            ASSETS="$(gh release view "$TAG" --json assets,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[].name')"
+            grep -Fx "$ZIP" <<< "$ASSETS"
+            grep -Fx "$LEGACY_ZIP" <<< "$ASSETS"
+            grep -Fx "$SETUP" <<< "$ASSETS"
             echo "Surum zaten yayinlanmis; degistirilmiyor."
             exit 0
           fi
@@ -150,3 +151,4 @@ jobs:
           ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           grep -Fx "$ZIP" <<< "$ASSETS"
           grep -Fx "$LEGACY_ZIP" <<< "$ASSETS"
+
