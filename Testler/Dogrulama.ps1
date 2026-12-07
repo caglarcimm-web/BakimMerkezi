@@ -36,6 +36,28 @@ $modul = Get-Module BakimMotoru
     function Get-CimInstance { param($ClassName) @([pscustomobject]@{DisplayName='Test';Name='Test';PathName='cmd.exe';StartMode='Auto';State='Stopped'}) }
     $hizmet = @(Get-HizmetDenetimi)
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
+    function Get-CimInstance {
+        [CmdletBinding()]param([Parameter(Position=0)]$ClassName,$Namespace,$Filter)
+        switch ($ClassName) {
+            'Win32_BaseBoard' { [pscustomobject]@{Manufacturer='Test';Product='Board';Version='1'} }
+            'Win32_BIOS' { [pscustomobject]@{Manufacturer='Test';SMBIOSBIOSVersion='1';ReleaseDate=Get-Date} }
+            'Win32_Processor' { [pscustomobject]@{Name='Test CPU';NumberOfCores=8;NumberOfLogicalProcessors=16;MaxClockSpeed=4000;SocketDesignation='Test'} }
+            'Win32_PhysicalMemory' { [pscustomobject]@{DeviceLocator='DIMM1';Manufacturer='Test';PartNumber='Test';Capacity=16GB;SMBIOSMemoryType=26;ConfiguredClockSpeed=3200} }
+            'Win32_VideoController' { [pscustomobject]@{Name='Test GPU';DriverVersion='1';CurrentHorizontalResolution=1920;CurrentVerticalResolution=1080;CurrentRefreshRate=60} }
+            'WmiMonitorID' { [pscustomobject]@{Active=$true;UserFriendlyName=[uint16[]]@(84,101,115,116,0);ManufacturerName=[uint16[]]@(84,0);YearOfManufacture=2025} }
+            'Win32_NetworkAdapter' { [pscustomobject]@{Name='Test LAN';Manufacturer='Test';Speed=1000000000} }
+            'Win32_SoundDevice' { throw 'Test unavailable' }
+            'Win32_Battery' { }
+        }
+    }
+    function Get-PhysicalDisk { [CmdletBinding()]param() [pscustomobject]@{FriendlyName='Test SSD';Size=1TB;MediaType='SSD';BusType='NVMe';FirmwareVersion='1'} }
+    function Get-PnpDevice { [CmdletBinding()]param([switch]$PresentOnly) [pscustomobject]@{FriendlyName='Test USB';Class='USB';Status='OK'} }
+    $donanim = @(Get-DonanimAyrintilari)
+    if ($donanim.Count -ne 11 -or @($donanim | Where-Object { $_.Kayitlar.Count -gt 0 }).Count -ne 9) { throw 'Donanim kategorileri eksik.' }
+    if (-not ($donanim | Where-Object { $_.Kayitlar.Bilgi -match 'DDR4' })) { throw 'RAM bilgisi hatali.' }
+    if (-not ($donanim | Where-Object { $_.Kayitlar.Ad -contains 'Test' })) { throw 'Monitor bilgisi hatali.' }
+    $hataKategori = Get-DonanimKategori 'Unavailable' { throw 'Test' } { param($d) $d }
+    if ($hataKategori.Kayitlar.Count -ne 0) { throw 'Donanim sorgu hatasi bos olmali.' }
     # Bakim motorunu yalnizca taklit edilen adimlarla calistir; sistem degisikligi yok.
     function Invoke-GeriYuklemeNoktasi { Tamam 'Test adimi' }
     function Invoke-SaglikKontrolu { Uyari 'Test uyarisi' }
@@ -52,6 +74,33 @@ $modul = Get-Module BakimMotoru
         if ($sonMesaj.Tur -ne 'ILERLEME' -or $sonMesaj.Yuzde -ne 100) { throw 'Bakim ilerlemesi tamamlanmadi.' }
         if (-not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ILERLEME' -and $_.Yuzde -eq -1 })) { throw 'Rapor hazirligi belirsiz ilerleme ile gosterilmedi.' }
     } finally { $script:Cikis = $oncekiCikis }
+    # Use a nonexistent test provider/key and mocks: no real registry operation.
+    $gercekKaynaklar = $script:BaslangicKaynaklari
+    $script:TestOnay = 'Test:\FakeApproval'
+    $script:BaslangicKaynaklari = @(@{Onay=$script:TestOnay})
+    $script:TestOrphan=$false; $script:TestBackup=$false; $script:TestDeleted=$false
+    function Get-BaslangicKalintilari { if ($script:TestOrphan -and -not $script:TestDeleted) { [pscustomobject]@{Silinebilir=$true;Ad='Test.lnk';Konum=$script:TestOnay} } }
+    function Get-VeriKlasoru { Join-Path $env:TEMP ('NeverWrite-' + [guid]::NewGuid().ToString('N')) }
+    function New-Item { [CmdletBinding()]param($ItemType,$Path,[switch]$Force) }
+    function Get-Item {
+        [CmdletBinding()]param($LiteralPath,[switch]$Force)
+        if ($LiteralPath -ne $script:TestOnay) { return [pscustomobject]@{Attributes=[IO.FileAttributes]::Directory} }
+        $fake=[pscustomobject]@{}
+        $fake | Add-Member ScriptMethod GetValueKind { param($n) [Microsoft.Win32.RegistryValueKind]::Binary }
+        $fake | Add-Member ScriptMethod GetValue { param($n) ,([byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)) }
+        $fake | Add-Member ScriptMethod GetValueNames { if (-not $script:TestDeleted) { 'Test.lnk' } }
+        return $fake
+    }
+    function Set-Content { [CmdletBinding()]param($LiteralPath,$Encoding,[Parameter(ValueFromPipeline)]$Value) process { $script:TestBackup=$true } }
+    function Remove-ItemProperty { [CmdletBinding()]param($LiteralPath,$Name) if (-not $script:TestBackup -or $LiteralPath -ne $script:TestOnay -or $Name -ne 'Test.lnk') { throw 'Unsafe removal attempt.' }; $script:TestDeleted=$true }
+    try {
+        $reddedildi=$false
+        try { Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk' | Out-Null } catch { $reddedildi=$true }
+        if (-not $reddedildi -or $script:TestDeleted) { throw 'Valid startup record not protected.' }
+        $script:TestOrphan=$true
+        $backup=Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk'
+        if (-not $backup -or -not $script:TestBackup -or -not $script:TestDeleted) { throw 'Orphan removal/backup test failed.' }
+    } finally { $script:BaslangicKaynaklari = $gercekKaynaklar }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
@@ -62,6 +111,40 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
 }
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
     & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
+    $donanimGercek = @(Get-DonanimAyrintilari)
+    if ($donanimGercek.Count -ne 11) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
+    if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
+    # Isolated CI registry fixture; never points to the host's actual startup keys.
+    $testRoot = 'HKCU:\Software\BakimMerkezi-Integration-' + [guid]::NewGuid().ToString('N')
+    $testRun = Join-Path $testRoot 'Run'; $testApproval = Join-Path $testRoot 'Approval'
+    $testData = Join-Path $env:RUNNER_TEMP ('BakimRegistry-' + [guid]::NewGuid().ToString('N'))
+    New-Item -Path $testRoot -ErrorAction Stop | Out-Null
+    New-Item -Path $testRun,$testApproval -ErrorAction Stop | Out-Null
+    New-Item -ItemType Directory -Path $testData -ErrorAction Stop | Out-Null
+    New-ItemProperty -LiteralPath $testRun -Name 'Valid.lnk' -PropertyType String -Value 'cmd.exe' -ErrorAction Stop | Out-Null
+    $bytes=[byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)
+    New-ItemProperty -LiteralPath $testApproval -Name 'Valid.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
+    New-ItemProperty -LiteralPath $testApproval -Name 'Orphan.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
+    $currentModule=Get-Module BakimMotoru
+    & $currentModule {
+        param($run,$approval,$data)
+        $oldSources=$script:BaslangicKaynaklari; $oldData=$script:Veri
+        try {
+            $script:BaslangicKaynaklari=@(@{Kaynak='CI';Tur='Kayit';Yol=$run;Onay=$approval})
+            $script:Veri=$data
+            $items=@(Get-BaslangicKalintilari)
+            if ($items.Count -ne 1 -or $items[0].Ad -ne 'Orphan.lnk' -or -not $items[0].Silinebilir) { throw 'Registry orphan discovery failed.' }
+            $denied=$false
+            try { Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Valid.lnk' | Out-Null } catch { $denied=$true }
+            if (-not $denied) { throw 'Valid registry value was not protected.' }
+            $saved=Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Orphan.lnk'
+            $json=Get-Content -LiteralPath $saved -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($json.Ad -ne 'Orphan.lnk' -or $json.Anahtar -ne $approval -or [Convert]::FromBase64String($json.Deger).Length -ne 12) { throw 'Registry backup invalid.' }
+            $remaining=(Get-Item -LiteralPath $approval -ErrorAction Stop).GetValueNames()
+            if ($remaining -contains 'Orphan.lnk' -or $remaining -notcontains 'Valid.lnk') { throw 'Registry removal scope incorrect.' }
+        } finally { $script:BaslangicKaynaklari=$oldSources; $script:Veri=$oldData }
+    } $testRun $testApproval $testData
+    Write-Host 'Isolated registry discovery, backup and removal passed.'
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }

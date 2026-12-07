@@ -149,6 +149,7 @@ function Complete-Is {
         Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: Raporlar\Hata.log" 'Error'
         if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Bakım tamamlanamadı.'; $UI.BakimIlerleme.IsIndeterminate = $false }
         if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
+        if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Donanım bilgileri okunamadı.' }
         if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = 'F5 ile yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
         if ($is.Baslik -like 'Uygulamalar*') { $UI.UygulamaOzet.Text = 'Uygulama işlemi tamamlanamadı.' }
         if ($is.Baslik -like 'Başlangıç*') { $UI.BaslangicOzet.Text = 'Başlangıç taraması tamamlanamadı.' }
@@ -158,11 +159,12 @@ function Complete-Is {
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
 }
 
-$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir',
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
                            'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
+    Update-KalintiSilDugmesi
     # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
@@ -318,6 +320,41 @@ function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$De
     [System.Windows.Controls.Grid]::SetColumn($b, 1); [System.Windows.Controls.Grid]::SetColumn($d, 2)
     [void]$g.Children.Add($i); [void]$g.Children.Add($b); [void]$g.Children.Add($d)
     return $g
+}
+
+function Set-DonanimTablosu($Liste) {
+    $UI.DonanimPanel.Children.Clear()
+    foreach ($grup in @($Liste)) {
+        if (-not $grup) { continue }
+        $kart = New-Object System.Windows.Controls.Expander
+        $kart.Header = if (@($grup.Kayitlar).Count) { "$($grup.Baslik) ($(@($grup.Kayitlar).Count))" } else { $grup.Baslik }
+        $kart.Margin = '0,0,0,6'; $kart.Padding = '8,6,8,6'
+        $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#F8FAFC'
+        $kart.IsExpanded = ($grup.Baslik -in 'Anakart','BIOS / UEFI','İşlemci','RAM modülleri','Ekran kartları','Fiziksel depolama')
+        $panel = New-Object System.Windows.Controls.StackPanel
+        $panel.Margin = '8,6,8,6'
+        if ($grup.Durum -ne 'Tamam') {
+            [void]$panel.Children.Add((New-Metin $grup.Durum '#6B7280'))
+        } else {
+            foreach ($d in @($grup.Kayitlar)) {
+                $satir = New-Object System.Windows.Controls.StackPanel; $satir.Margin = '0,0,0,8'
+                [void]$satir.Children.Add((New-Metin $d.Ad '#111827' 12 'SemiBold'))
+                if ($d.Bilgi) { [void]$satir.Children.Add((New-Metin $d.Bilgi '#475569' 12)) }
+                [void]$panel.Children.Add($satir)
+            }
+        }
+        $kart.Content = $panel
+        [void]$UI.DonanimPanel.Children.Add($kart)
+    }
+    $eksik = @($Liste | Where-Object { $_.Durum -eq 'Doğrulanamadı' }).Count
+    $UI.DonanimOzet.Text = if ($eksik) { 'Tarama tamamlandı; bazı bileşenler doğrulanamadı.' } else { 'Donanım bilgileri okundu.' }
+}
+
+function Start-DonanimTarama {
+    if ($script:Is) { return }
+    $UI.DonanimOzet.Text = 'Donanım bilgileri okunuyor...'
+    $UI.DonanimPanel.Children.Clear()
+    [void](Start-Is -Baslik 'Donanım ayrıntıları' -Kod { $Sync.Sonuc = @(Get-DonanimAyrintilari) } -Bitince { Set-DonanimTablosu $Sync.Sonuc })
 }
 
 function Update-GenelBakis($o) {
@@ -832,6 +869,24 @@ function Start-SistemDenetimi {
     })
 }
 
+function Update-KalintiSilDugmesi {
+    $secili = $UI.KalintiBaslangicGrid.SelectedItem
+    $UI.BtnBaslangicKalintiSil.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and $secili -and $secili.Silinebilir)
+}
+
+function Start-BaslangicKalintiSilme {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $secili = $UI.KalintiBaslangicGrid.SelectedItem
+    if (-not $secili -or -not $secili.Silinebilir) { Show-Kutu 'Kaldırılabilir bir başlangıç onay kalıntısı seçin.' 'Warning'; return }
+    if (-not (Confirm-Kutu "'$($secili.Ad)' başlangıç onay kaydı kaldırılacak. Dosyalar silinmeyecek ve kayıt yedeklenecek. Devam edilsin mi?")) { return }
+    [void](Start-Is -Baslik 'Başlangıç kalıntısı kaldırılıyor' -Parametre @{Onay=$secili.Konum;Ad=$secili.Ad} -Kod {
+        $Sync.Sonuc = Remove-BaslangicOnayKalintisi -Onay $P.Onay -Ad $P.Ad
+    } -Bitince {
+        if ($Sync.Sonuc) { Show-Kutu "Başlangıç onay kalıntısı kaldırıldı.`nYedek: $($Sync.Sonuc)" }
+        Start-SistemDenetimi
+    })
+}
+
 # ------------------------------------------------------------ Güncelleme --------
 $script:GuncellemeAdresi = $null
 function Show-GuncellemeBandi($Yeni) {
@@ -995,6 +1050,7 @@ function Open-SonRapor {
 }
 
 $UI.BtnTamBakim.Add_Click({ Invoke-Guvenli { Start-TamBakim } })
+$UI.BtnDonanimTara.Add_Click({ Invoke-Guvenli { Start-DonanimTarama } })
 $UI.BtnSonRaporGenel.Add_Click({ Invoke-Guvenli { Open-SonRapor } })
 $UI.BtnBakimBaslat.Add_Click({ Invoke-Guvenli { Start-Bakim } })
 $UI.BtnDurdur.Add_Click({
@@ -1083,6 +1139,8 @@ $UI.BtnKlasorAc.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:Sys
 
 $UI.BtnBaslangicTara.Add_Click({   Invoke-Guvenli { Start-BaslangicTarama } })
 $UI.BtnSistemDenetimi.Add_Click({ Invoke-Guvenli { Start-SistemDenetimi } })
+$UI.KalintiBaslangicGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KalintiSilDugmesi } })
+$UI.BtnBaslangicKalintiSil.Add_Click({ Invoke-Guvenli { Start-BaslangicKalintiSilme } })
 $UI.BtnBaslangicKapat.Add_Click({  Invoke-Guvenli { Set-SeciliBaslangic $false } })
 $UI.BtnBaslangicAc.Add_Click({     Invoke-Guvenli { Set-SeciliBaslangic $true } })
 $UI.BtnBaslangicGorev.Add_Click({  Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\System32\Taskmgr.exe" -ArgumentList '/0 /startup' } })

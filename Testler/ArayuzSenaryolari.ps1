@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul'
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -34,16 +34,28 @@ function Update-RaporListesi {}
 function Show-RaporIcinde { param($Yol) }
 function Get-BakimAyarlari { [pscustomobject]@{RaporuOtomatikAc=$false} }
 function Show-Kutu { param($Metin,$Ikon) }
-function Confirm-Kutu { param($Metin) return $false }
+function Confirm-Kutu { param($Metin) return [bool]$script:TestConfirm }
 function Restart-Bilgisayar { throw 'Unexpected restart request.' }
 function Invoke-Guvenli { param([scriptblock]$Blok) & $Blok }
 $Sync = @{Sonuc=$null;Denetlenemedi=$false}
+$script:TestConfirm=$false; $script:TestRemoval=0; $script:TestRefresh=0
+function Start-Is {
+    param($Baslik,[scriptblock]$Kod,$Parametre,[scriptblock]$Bitince)
+    $P=$Parametre; $Sync.Sonuc=$null; $Sync.Hata=$null
+    & $Kod
+    if ($Bitince) { & $Bitince }
+    return $true
+}
+function Get-DonanimAyrintilari { [pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})} }
+function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.lnk' -or $Onay -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return 'TestBackup.json' }
+function Start-SistemDenetimi { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
 # Attach production navigation event handlers, not destructive operation handlers.
 $source = Get-Content (Join-Path $program 'Arayuz\Arayuz.ps1') -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil)\.Add_Click\(' -or $_ -match '^\$UI\.KalintiBaslangicGrid\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     foreach ($page in $script:Sayfalar.Keys) {
@@ -98,5 +110,25 @@ try {
     Assert-Test ($UI.GereksizGrid.Items.Count -eq 1 -and $UI.GereksizOzet.Text -notmatch '\b0\b') 'App removal list failed.'
     Set-AramaTablosu @([pscustomobject]@{Tur='Test';Ad='Test';Bilgi='Test';Konum='Test'})
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1) 'Search result list failed.'
+    $UI.KalintiBaslangicGrid.ItemsSource = @([pscustomobject]@{Ad='Test.lnk';Silinebilir=$false;Konum='Test:\Approval'},[pscustomobject]@{Ad='Orphan.lnk';Silinebilir=$true;Konum='Test:\Approval'})
+    $UI.KalintiBaslangicGrid.SelectedIndex=0; Update-KalintiSilDugmesi
+    Assert-Test (-not $UI.BtnBaslangicKalintiSil.IsEnabled) 'Non-orphan removal enabled.'
+    $UI.KalintiBaslangicGrid.SelectedIndex=1; Update-KalintiSilDugmesi
+    Assert-Test ($UI.BtnBaslangicKalintiSil.IsEnabled) 'Orphan removal disabled.'
+    $script:Is = @{Baslik='Test'}; Update-KalintiSilDugmesi
+    Assert-Test (-not $UI.BtnBaslangicKalintiSil.IsEnabled) 'Removal enabled during other work.'
+    $script:Is=$null
+    Update-KalintiSilDugmesi
+    $UI.BtnBaslangicKalintiSil.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestRemoval -eq 0) 'Cancelled confirmation performed removal.'
+    $script:TestConfirm=$true
+    $UI.BtnBaslangicKalintiSil.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestRemoval -eq 1 -and $script:TestRefresh -eq 1) 'Confirmed orphan button failed to invoke mocked operation/refresh.'
+    Set-DonanimTablosu @([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})},[pscustomobject]@{Baslik='Unavailable';Durum='Unknown';Kayitlar=@()})
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 2) 'Hardware category UI failed.'
+    Assert-Test ($UI.DonanimPanel.Children[0].Header -match '\b1\b' -and $UI.DonanimPanel.Children[1].Header -notmatch '\b0\b') 'Hardware counters incorrect.'
+    Show-Sayfa 'Genel'
+    $UI.BtnDonanimTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $UI.DonanimPanel.Children[0].Header -match 'CPU') 'Hardware scan button failed.'
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }
