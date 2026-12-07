@@ -167,7 +167,7 @@ try {
             if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
             # Bakim ozeti: varsayilan acik, kapatilinca gonderilmez, zarf gecerli ve IP icermez
             $ayar = Get-BakimAyarlari
-            if (-not $ayar.BakimOzetiIzni -or $ayar.BakimOzetiBildirildi) { throw 'Bakim ozeti varsayilanlari hatali.' }
+            if (-not $ayar.BakimOzetiIzni) { throw 'Bakim ozeti varsayilanlari hatali.' }
             $ayar.BakimOzetiIzni=$false; Save-BakimAyarlari $ayar
             if ((Get-BakimAyarlari).BakimOzetiIzni -or (Send-BakimOzeti ([pscustomobject]@{}))) { throw 'Kapatilan bakim ozeti gonderildi.' }
             $ozetSonuc = [pscustomobject]@{ Ozet=@([pscustomobject]@{Tur='OK';Metin='Test'}); Adimlar=@('Saglik'); Hata=0; Uyari=1; YenidenBaslat=$false; Sure='1 dk 0 sn' }

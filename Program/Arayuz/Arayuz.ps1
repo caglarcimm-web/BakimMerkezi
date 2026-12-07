@@ -1433,12 +1433,6 @@ $Pencere.Add_Loaded({
         foreach ($k in $script:AdimKutulari.Keys) { $UI[$script:AdimKutulari[$k]].IsChecked = ($kayitli -contains $k) }
         $Zamanlayici.Start()
         Start-SistemOzeti
-        $a = Get-BakimAyarlari
-        if (-not $a.BakimOzetiBildirildi) {
-            $a.BakimOzetiBildirildi = $true; Save-BakimAyarlari $a
-            Show-Kutu ("Bakım bittiğinde kısa bir özet geliştiriciye gönderilir: bilgisayar adı, Windows ve program sürümü, yapılan adımlar ve sonuçları, disk doluluğu. " +
-                       "Dosyalarınız ve kullanıcı adınız gönderilmez.`n`nİstemezseniz Ayarlar > Bakım özeti bölümünden kapatabilirsiniz.")
-        }
     }
 })
 
