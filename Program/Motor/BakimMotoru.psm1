@@ -714,6 +714,69 @@ function Invoke-UygulamaBakimi {
     }
 }
 
+# Registry and Store inventory only; do not query Win32_Product (it can repair MSI installations).
+function ConvertTo-KuruluProgram($Kayit,[string]$Kapsam) {
+    if (-not $Kayit.DisplayName -or $Kayit.SystemComponent -eq 1 -or $Kayit.ReleaseType -match 'Update|Hotfix|Security Update') { return }
+    $boyut = $null
+    try { if ($null -ne $Kayit.EstimatedSize -and [int64]$Kayit.EstimatedSize -gt 0) { $boyut = [int64]$Kayit.EstimatedSize * 1KB } } catch {}
+    $tarih = [datetime]::MinValue
+    $tarihMetni = if ([datetime]::TryParseExact("$($Kayit.InstallDate)",'yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$tarih)) { $tarih.ToString('dd.MM.yyyy') } else { 'Bilinmiyor' }
+    $msi = $Kapsam -eq 'Bilgisayar' -and $Kayit.WindowsInstaller -eq 1 -and $Kayit.PSChildName -match '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
+    $korunan = $Kayit.NoRemove -eq 1 -or $Kayit.DisplayName -match '(?i)^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Bakım Merkezi|Bakim Merkezi)' -or $Kayit.DisplayName -match '(?i)\b(driver|chipset|firmware)\b'
+    $yontem = if ($korunan) { 'Korunuyor' } elseif ($msi) { 'MSI' } else { 'Ayarlar' }
+    [pscustomobject]@{Kimlik="$($Kayit.PSPath)";Ad="$($Kayit.DisplayName)";Surum="$($Kayit.DisplayVersion)";Yayinci="$($Kayit.Publisher)";Kapsam=$Kapsam;Tur=$(if ($msi) {'MSI'} else {'Masaüstü'});BoyutBayt=$boyut;Boyut=$(if($null -ne $boyut){('{0:N1} MB' -f ($boyut/1MB))}else{'Bilinmiyor'});Tarih=$tarihMetni;Yontem=$yontem;UrunKodu="$($Kayit.PSChildName)";Paket='';Pfn=''}
+}
+
+function Get-KuruluProgramlar {
+    $liste = New-Object 'System.Collections.Generic.List[object]'
+    $kismi=$false
+    $kaynaklar=@(
+        @{Yol='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall';Kapsam='Bilgisayar'},
+        @{Yol='HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall';Kapsam='Bilgisayar'},
+        @{Yol='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall';Kapsam='Kullanıcı'}
+    )
+    foreach ($k in $kaynaklar) {
+        try {
+            if (-not (Test-Path -LiteralPath $k.Yol -ErrorAction Stop)) { continue }
+            foreach ($anahtar in Get-ChildItem -LiteralPath $k.Yol -ErrorAction Stop) {
+                try {
+                    $p=Get-ItemProperty -LiteralPath $anahtar.PSPath -ErrorAction Stop
+                    $o=ConvertTo-KuruluProgram $p $k.Kapsam
+                    if ($o) { $liste.Add($o) }
+                } catch { $kismi=$true }
+            }
+        } catch { $kismi=$true }
+    }
+    try {
+        foreach ($p in Get-AppxPackage -ErrorAction Stop | Where-Object { -not $_.IsFramework -and -not $_.IsResourcePackage }) {
+            $izinli= -not $p.NonRemovable -and ($script:GereksizListe | Where-Object { Test-Desen $p.Name $_[0] } | Select-Object -First 1)
+            $yontem=if ($p.NonRemovable) {'Korunuyor'} elseif ($izinli) {'Store'} else {'Ayarlar'}
+            $liste.Add([pscustomobject]@{Kimlik="Appx:$($p.PackageFullName)";Ad="$($p.Name)";Surum="$($p.Version)";Yayinci="$($p.Publisher)";Kapsam='Kullanıcı';Tur='Store';BoyutBayt=$null;Boyut='Bilinmiyor';Tarih='Bilinmiyor';Yontem=$yontem;UrunKodu='';Paket="$($p.PackageFullName)";Pfn="$($p.PackageFamilyName)"})
+        }
+    } catch { $kismi=$true }
+    [pscustomobject]@{Liste=@($liste.ToArray() | Sort-Object Ad,Kimlik -Unique);Kismi=$kismi}
+}
+
+function Remove-KuruluProgram($Secim) {
+    # Always resolve the selected identity again. Never execute registry uninstall strings.
+    $envanter=Get-KuruluProgramlar
+    $p=@($envanter.Liste | Where-Object { $_.Kimlik -eq $Secim.Kimlik -and $_.Ad -eq $Secim.Ad -and $_.Surum -eq $Secim.Surum })
+    if ($p.Count -ne 1 -or $p[0].Yontem -notin 'MSI','Store') { return 'Dogrulanamadi' }
+    $p=$p[0]
+    if ($p.Yontem -eq 'MSI') {
+        if ($p.Kapsam -ne 'Bilgisayar' -or $p.UrunKodu -notmatch '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$') { return 'Dogrulanamadi' }
+        $kod=(Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/x',$p.UrunKodu,'/norestart') -Wait -PassThru -ErrorAction Stop).ExitCode
+        if ($kod -eq 1602) { return 'Iptal' }
+        if ($kod -notin 0,1605,3010) { return "Hata:$kod" }
+        if ($kod -eq 3010) { $script:YenidenBaslatGerekli=$true }
+    } else {
+        if (-not (Remove-GereksizUygulama -Paket $p.Paket -Ad $p.Ad -Pfn $p.Pfn)) { return 'Hata' }
+    }
+    $son=Get-KuruluProgramlar
+    if ($son.Kismi -or ($son.Liste | Where-Object Kimlik -eq $p.Kimlik)) { return 'Dogrulanamadi' }
+    return 'Tamam'
+}
+
 # --- Sağlık kontrolü -------------------------------------------------------------------
 function Invoke-SaglikKontrolu {
     Yaz 'ADIM' 'Windows sağlık kontrolü'

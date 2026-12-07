@@ -30,6 +30,26 @@ $ornek.FizikselDisk[0].Tur='SSD'
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 85) { throw 'SSD wear not evaluated.' }
 Write-Host 'Adaptive maintenance conditions passed.'
+& (Get-Module BakimMotoru) {
+    $raw=[pscustomobject]@{DisplayName='Test Application';DisplayVersion='1.2';Publisher='Test';EstimatedSize=2048;InstallDate='20260101';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Application';SystemComponent=0;NoRemove=0}
+    $program=ConvertTo-KuruluProgram $raw 'Bilgisayar'
+    if ($program.Yontem -ne 'MSI' -or $program.BoyutBayt -ne 2MB -or $program.Tarih -ne '01.01.2026') { throw 'Installed application mapping failed.' }
+    if ((ConvertTo-KuruluProgram $raw 'User').Yontem -eq 'MSI') { throw 'Per-user application wrongly enabled for elevated MSI removal.' }
+    $raw.NoRemove=1
+    if ((ConvertTo-KuruluProgram $raw 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Protected application removal exposed.' }
+    $script:TestInstalled=$program
+    $script:TestUninstallCalls=0
+    function Get-KuruluProgramlar { [pscustomobject]@{Liste=@($script:TestInstalled | Where-Object { $_ });Kismi=$false} }
+    function Start-Process {
+        [CmdletBinding()]param($FilePath,$ArgumentList,[switch]$Wait,[switch]$PassThru)
+        if ($FilePath -ne (Join-Path $env:SystemRoot 'System32\msiexec.exe') -or ($ArgumentList -join ' ') -ne '/x {12345678-1234-1234-1234-123456789012} /norestart') { throw 'Unexpected installer command.' }
+        $script:TestUninstallCalls++; $script:TestInstalled=$null
+        [pscustomobject]@{ExitCode=0}
+    }
+    if ((Remove-KuruluProgram ([pscustomobject]@{Kimlik='Different';Ad=$program.Ad;Surum=$program.Surum})) -ne 'Dogrulanamadi' -or $script:TestUninstallCalls) { throw 'Unverified app removal accepted.' }
+    if ((Remove-KuruluProgram $program) -ne 'Tamam' -or $script:TestUninstallCalls -ne 1) { throw 'Validated MSI removal flow failed.' }
+}
+Write-Host 'Installed application inventory and mocked uninstall passed.'
 Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | ForEach-Object {
     $t = $null; $e = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
@@ -217,6 +237,9 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
 }
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
     & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
+    $kuruluGercek=Get-KuruluProgramlar
+    if (-not $kuruluGercek.Liste.Count -or ($kuruluGercek.Liste | Where-Object { -not $_.Ad -or -not $_.Kimlik })) { throw 'Windows installed app inventory incomplete.' }
+    Write-Host 'Real Windows installed app inventory passed.'
     $donanimGercek = @(Get-DonanimAyrintilari)
     if ($donanimGercek.Count -ne 10) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
     if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }

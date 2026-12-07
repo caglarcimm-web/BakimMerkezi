@@ -568,7 +568,9 @@
             </Grid>
 
             <!-- ======================= UYGULAMALAR ======================= -->
-            <Grid x:Name="SayfaUygulama" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed">
+            <TabControl x:Name="SayfaUygulama" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed">
+                <TabItem Header="Güncellemeler">
+            <Grid Margin="6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -620,6 +622,47 @@
                     </DataGrid>
                 </Border>
             </Grid>
+
+                </TabItem>
+                <TabItem Header="Kurulu uygulamalar">
+                    <Grid Margin="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Border Style="{StaticResource Kart}" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock x:Name="KuruluOzet" Text="Kurulu uygulamaları görmek için tara." FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button x:Name="BtnKuruluTara" DockPanel.Dock="Right" Content="Tara / Yenile" Style="{StaticResource IkincilDugme}" Margin="8,0,0,0"/>
+                                    <TextBox x:Name="KuruluFiltre" ToolTip="Ad veya yayıncı ile filtrele"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <DataGrid x:Name="KuruluGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Uygulama" Binding="{Binding Ad}" Width="2*"/>
+                                <DataGridTextColumn Header="Sürüm" Binding="{Binding Surum}" Width="*"/>
+                                <DataGridTextColumn Header="Yayıncı" Binding="{Binding Yayinci}" Width="2*"/>
+                                <DataGridTextColumn Header="Boyut" Binding="{Binding Boyut}" Width="100" SortMemberPath="BoyutBayt"/>
+                                <DataGridTextColumn Header="Kurulum tarihi" Binding="{Binding Tarih}" Width="115"/>
+                                <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="85"/>
+                                <DataGridTextColumn Header="Kapsam" Binding="{Binding Kapsam}" Width="90"/>
+                                <DataGridTextColumn Header="Kaldırma" Binding="{Binding Yontem}" Width="100"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                            <TextBlock Text="Boyut ve tarih yalnızca kayıtlı bilgiler varsa gösterilir. MSI ve izinli Store uygulamaları burada kaldırılabilir; diğer uygulamalar Windows Ayarları üzerinden kaldırılır." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <WrapPanel>
+                                <Button x:Name="BtnKuruluKaldir" Content="Seçili uygulamayı kaldır" Style="{StaticResource TehlikeDugme}" IsEnabled="False"/>
+                                <Button x:Name="BtnKuruluAyarlar" Content="Windows uygulama ayarları" Style="{StaticResource IkincilDugme}"/>
+                                <Button x:Name="BtnKuruluKalinti" Content="Seçili uygulamanın kalıntılarını incele" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Grid>
+                </TabItem>
+            </TabControl>
 
             <!-- ======================= BAŞLANGIÇ ======================= -->
             <Grid x:Name="SayfaBaslangic" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed">
