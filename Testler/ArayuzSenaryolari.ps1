@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # Isolated WPF integration tests. No maintenance, restart or file deletion is executed.
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme'
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -51,6 +51,7 @@ $script:TestInventory = $null
 function Get-DonanimAyrintilari { $script:TestScanCount++; [pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})} }
 function Save-DonanimKaydi($Liste) { $script:TestInventory = [pscustomobject]@{Tarih=(Get-Date).ToString('o');Liste=$Liste}; $script:TestInventory }
 function Get-DonanimKaydi { $script:TestInventory }
+function Get-GelismisDiskIncelemesi { [pscustomobject]@{Tur='İnceleme';Ad='Test cache';Bilgi='10 MB';Konum='Test:\Cache'} }
 function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.lnk' -or $Onay -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return 'TestBackup.json' }
 function Start-SistemDenetimi { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
@@ -59,7 +60,7 @@ $source = Get-Content (Join-Path $program 'Arayuz\Arayuz.ps1') -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil)\.Add_Click\(' -or $_ -match '^\$UI\.KalintiBaslangicGrid\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele)\.Add_Click\(' -or $_ -match '^\$UI\.KalintiBaslangicGrid\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     foreach ($page in $script:Sayfalar.Keys) {
@@ -114,6 +115,8 @@ try {
     Assert-Test ($UI.GereksizGrid.Items.Count -eq 1 -and $UI.GereksizOzet.Text -notmatch '\b0\b') 'App removal list failed.'
     Set-AramaTablosu @([pscustomobject]@{Tur='Test';Ad='Test';Bilgi='Test';Konum='Test'})
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1) 'Search result list failed.'
+    $UI.BtnDiskIncele.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.AramaGrid.Items.Count -eq 1 -and $UI.AramaGrid.Items[0].Tur -eq 'İnceleme') 'Disk inspection button failed.'
     $UI.KalintiBaslangicGrid.ItemsSource = @([pscustomobject]@{Ad='Test.lnk';Silinebilir=$false;Konum='Test:\Approval'},[pscustomobject]@{Ad='Orphan.lnk';Silinebilir=$true;Konum='Test:\Approval'})
     $UI.KalintiBaslangicGrid.SelectedIndex=0; Update-KalintiSilDugmesi
     Assert-Test (-not $UI.BtnBaslangicKalintiSil.IsEnabled) 'Non-orphan removal enabled.'
@@ -130,7 +133,33 @@ try {
     Assert-Test ($script:TestRemoval -eq 1 -and $script:TestRefresh -eq 1) 'Confirmed orphan button failed to invoke mocked operation/refresh.'
     Set-DonanimTablosu @([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})},[pscustomobject]@{Baslik='Unavailable';Durum='Unknown';Kayitlar=@()})
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 2) 'Hardware category UI failed.'
-    Assert-Test ($UI.DonanimPanel.Children[0] -is [System.Windows.Controls.Border] -and $UI.DonanimPanel.Children[0].Child.Children[0].Text -eq 'CPU') 'Hardware cards not directly visible.'
+    Assert-Test (@($UI.DonanimPanel.Children | Where-Object { $_ -is [System.Windows.Controls.Border] -and $_.Child.Children[0].Text -eq 'CPU' }).Count -eq 1) 'Hardware cards not directly visible.'
+    $fixture = @(
+        [pscustomobject]@{Baslik='İşlemci';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Intel Core i9 Processor';Bilgi='24 çekirdek · 32 mantıksal işlemci · 5.80 GHz'})}
+        [pscustomobject]@{Baslik='Ekran kartları';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='NVIDIA GeForce RTX';Bilgi='Sürücü: 32.0 · 2560 x 1440 · 144 Hz'})}
+        [pscustomobject]@{Baslik='RAM modülleri';Durum='Tamam';Kayitlar=@(1..4 | ForEach-Object { [pscustomobject]@{Ad="DIMM$_ Kingston";Bilgi='16 GB · DDR5 · 5600'} })}
+        [pscustomobject]@{Baslik='Fiziksel depolama';Durum='Tamam';Kayitlar=@(1..3 | ForEach-Object { [pscustomobject]@{Ad="Samsung SSD $_";Bilgi='1 TB · SSD · NVMe'} })}
+        [pscustomobject]@{Baslik='Anakart';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='MSI motherboard';Bilgi='Revizyon: 1.0'})}
+        [pscustomobject]@{Baslik='BIOS / UEFI';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='American Megatrends';Bilgi='Yayın: 01.01.2026'})}
+        [pscustomobject]@{Baslik='Monitörler';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='MSI display';Bilgi='2025'})}
+        [pscustomobject]@{Baslik='Pil';Durum='Bulunamadı';Kayitlar=@()}
+        [pscustomobject]@{Baslik='Ağ bağdaştırıcıları';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Ethernet';Bilgi='1 Gbps'})}
+        [pscustomobject]@{Baslik='Ses aygıtları';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Realtek';Bilgi='Audio'})}
+    )
+    Show-Sayfa 'Donanim'
+    Set-DonanimTablosu $fixture
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 7 -and $UI.DonanimPanel.RowDefinitions.Count -eq 4) 'Hardware two-column or absent battery layout failed.'
+    Assert-Test ([System.Windows.Controls.Grid]::GetColumn($UI.DonanimPanel.Children[0]) -eq 0 -and [System.Windows.Controls.Grid]::GetColumn($UI.DonanimPanel.Children[1]) -eq 1) 'Hardware cards not distributed across columns.'
+    Assert-Test ($UI.DonanimEkPanel.Children.Count -eq 2 -and -not $UI.DonanimEkPanel.Children[0].IsExpanded -and -not $UI.DonanimEkPanel.Children[1].IsExpanded) 'Network/audio details are not collapsed.'
+    $Pencere.Content.Measure([System.Windows.Size]::new(1180,760))
+    $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,1180,760))
+    $Pencere.Content.UpdateLayout()
+    Assert-Test ($UI.SayfaDonanim.ScrollableHeight -le 1) 'Typical hardware inventory requires scrolling at default window size.'
+    $UI.DonanimEkPanel.Children[0].IsExpanded=$true
+    Assert-Test ($UI.DonanimEkPanel.Children[0].Content.MaxHeight -eq 120) 'Expanded details are not bounded.'
+    $fixture[7].Durum='Tamam'; $fixture[7].Kayitlar=@([pscustomobject]@{Ad='Battery';Bilgi='80%'})
+    Set-DonanimTablosu $fixture
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 8) 'Present battery hidden.'
     Show-Sayfa 'Donanim'
     $UI.BtnDonanimTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $UI.DonanimPanel.Children[0].Child.Children[0].Text -eq 'CPU') 'Hardware scan button failed.'

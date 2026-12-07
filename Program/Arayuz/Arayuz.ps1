@@ -162,7 +162,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara', 'BtnHataTest')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara', 'BtnHataTest', 'BtnDiskIncele')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -328,28 +328,57 @@ function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$De
 
 function Set-DonanimTablosu($Liste) {
     $UI.DonanimPanel.Children.Clear()
-    foreach ($grup in @($Liste)) {
-        if (-not $grup) { continue }
-        $kart = New-Object System.Windows.Controls.Border
-        $kart.Margin = '0,0,0,6'; $kart.Padding = '8,6,8,6'
-        $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#F8FAFC'
+    $UI.DonanimPanel.RowDefinitions.Clear()
+    $UI.DonanimEkPanel.Children.Clear()
+    $sira = @('İşlemci','Ekran kartları','RAM modülleri','Fiziksel depolama','Anakart','BIOS / UEFI','Monitörler','Pil')
+    $ekler = @('Ağ bağdaştırıcıları','Ses aygıtları')
+    $gruplar = @($Liste | Where-Object { $_ -and $_.Baslik -ne 'Bağlı donanımlar ve denetleyiciler' -and -not ($_.Baslik -eq 'Pil' -and $_.Durum -eq 'Bulunamadı') })
+    $ana = @($gruplar | Where-Object { $_.Baslik -notin $ekler } | Sort-Object { $n = $sira.IndexOf($_.Baslik); if ($n -lt 0) { 99 } else { $n } })
+    $i = 0
+    foreach ($grup in @($ana + @($gruplar | Where-Object { $_.Baslik -in $ekler }))) {
+        $ek = $grup.Baslik -in $ekler
         $panel = New-Object System.Windows.Controls.StackPanel
-        $panel.Margin = '8,6,8,6'
-        $baslik = New-Metin $grup.Baslik '#0067C0' 14 'SemiBold'
-        $baslik.Margin = '0,0,0,8'
-        [void]$panel.Children.Add($baslik)
+        if (-not $ek) {
+            $baslik = New-Metin $grup.Baslik '#0067C0' 13 'SemiBold'
+            $baslik.Margin = '0,0,0,3'
+            [void]$panel.Children.Add($baslik)
+        }
         if ($grup.Durum -ne 'Tamam') {
             [void]$panel.Children.Add((New-Metin $grup.Durum '#6B7280'))
         } else {
             foreach ($d in @($grup.Kayitlar)) {
-                $satir = New-Object System.Windows.Controls.StackPanel; $satir.Margin = '0,0,0,8'
+                $satir = New-Object System.Windows.Controls.StackPanel; $satir.Margin = '0,0,0,2'
                 [void]$satir.Children.Add((New-Metin $d.Ad '#111827' 12 'SemiBold'))
-                if ($d.Bilgi) { [void]$satir.Children.Add((New-Metin $d.Bilgi '#475569' 12)) }
+                if ($d.Bilgi) { [void]$satir.Children.Add((New-Metin $d.Bilgi '#475569' 11)) }
                 [void]$panel.Children.Add($satir)
             }
         }
-        $kart.Child = $panel
-        [void]$UI.DonanimPanel.Children.Add($kart)
+        if ($ek) {
+            $kart = New-Object System.Windows.Controls.Expander
+            $kart.Header = $grup.Baslik
+            $kart.IsExpanded = $false
+            $kart.Margin = '3,0,3,4'; $kart.Padding = '8,5'
+            $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
+            $kaydir = New-Object System.Windows.Controls.ScrollViewer
+            $kaydir.MaxHeight = 120; $kaydir.VerticalScrollBarVisibility = 'Auto'
+            $panel.Margin = '8,4,8,4'; $kaydir.Content = $panel
+            $kart.Content = $kaydir
+            [void]$UI.DonanimEkPanel.Children.Add($kart)
+        } else {
+            $kart = New-Object System.Windows.Controls.Border
+            $kart.Margin = '3,0,3,6'; $kart.Padding = '10,6'
+            $kart.CornerRadius = '6'; $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
+            $kart.Child = $panel
+            $satirNo = [int][math]::Floor($i / 2)
+            if (($i % 2) -eq 0) {
+                $row = New-Object System.Windows.Controls.RowDefinition; $row.Height = 'Auto'
+                $UI.DonanimPanel.RowDefinitions.Add($row)
+            }
+            [System.Windows.Controls.Grid]::SetRow($kart,$satirNo)
+            [System.Windows.Controls.Grid]::SetColumn($kart,($i % 2))
+            [void]$UI.DonanimPanel.Children.Add($kart)
+            $i++
+        }
     }
     $eksik = @($Liste | Where-Object { $_.Durum -eq 'Doğrulanamadı' }).Count
     $UI.DonanimOzet.Text = if ($eksik) { 'Tarama tamamlandı; bazı bileşenler doğrulanamadı.' } else { 'Donanım bilgileri okundu.' }
@@ -422,8 +451,13 @@ function Update-GenelBakis($o) {
     $UI.BilgiIsletim.Text    = "$($o.Isletim) · derleme $($o.Derleme)"
     $UI.BilgiModel.Text      = $o.Model
     $UI.BilgiIslemci.Text    = $o.Islemci
-    $UI.BilgiBellek.Text     = "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda"
+    $UI.BilgiBellek.Text     = if ($null -ne $o.RamKullanim) { "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda" } else { "$($o.RamGB) GB · kullanım doğrulanamadı" }
     $UI.BilgiEkranKarti.Text = (@($o.EkranKartlari) -join "`n")
+    foreach ($dugme in $UI.AracPanel.Children) {
+        if ($dugme.Tag -eq 'intel') {
+            $dugme.Visibility = if ($o.IslemciUretici -and @($o.EkranKartlari).Count -gt 0 -and $o.IslemciUretici -notmatch 'Intel' -and -not (@($o.EkranKartlari) -match 'Intel')) { 'Collapsed' } else { 'Visible' }
+        }
+    }
     $UI.BilgiAcikKalma.Text  = "$($o.AcikGun) gün $($o.AcikSaat) saat önce"
     $UI.MenuBilgisayar.Text  = $o.Bilgisayar
     $UI.MenuKullanici.Text   = $o.Kullanici
@@ -453,16 +487,18 @@ function Update-GenelBakis($o) {
         $s.Margin = '0,0,0,8'
         $ust = New-Object System.Windows.Controls.Grid
         $sol = New-Metin ("$($d.Harf)  $($d.Etiket)".Trim()) '#1A1A1A' 12 'SemiBold'
-        $sag = New-Metin "$($d.BosGB) GB boş / $($d.ToplamGB) GB" '#5F5F5F' 12
+        $sag = New-Metin $(if ($null -ne $d.BosGB) { "$($d.BosGB) GB boş / $($d.ToplamGB) GB" } else { 'Boş alan doğrulanamadı' }) '#5F5F5F' 12
         $sag.HorizontalAlignment = 'Right'
         foreach ($w in 'Star','Star') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1,$w); $ust.ColumnDefinitions.Add($c) }
         [System.Windows.Controls.Grid]::SetColumn($sag,1)
         $sag.TextAlignment = 'Right'; $sag.Margin = '8,0,0,0'
         [void]$ust.Children.Add($sol); [void]$ust.Children.Add($sag)
         $cubuk = New-Object System.Windows.Controls.ProgressBar
-        $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = $d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
+        $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
         # Gezgin'deki sürücü çubuğu renkleri
-        $cubuk.Foreground = Get-Firca $(if ($d.DoluYuzde -ge 90) { '#DA2626' } elseif ($d.DoluYuzde -ge 80) { '#D97706' } else { '#26A0DA' })
+        $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
+        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DA2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#26A0DA' })
+        if ($null -eq $d.DoluYuzde) { $cubuk.Visibility = 'Collapsed' }
         [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
         [void]$UI.DiskPanel.Children.Add($s)
     }
@@ -713,6 +749,13 @@ function Set-AramaTablosu($Liste) {
     $script:AramaTablosu = $t
     $UI.AramaGrid.ItemsSource = $t.DefaultView
     if ($t.Rows.Count -eq 0) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
+}
+
+function Start-DiskInceleme {
+    if ($script:Is) { return }
+    $script:SonArama = 'Disk temizlik adayları'
+    $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
+    [void](Start-Is -Baslik 'Disk temizlik adayları' -Kod { $Sync.Sonuc = @(Get-GelismisDiskIncelemesi) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
 
 function Get-SeciliArama {
@@ -1114,6 +1157,7 @@ $UI.BtnKonumAc.Add_Click({
 })
 $UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
 $UI.BtnGelismisKalinti.Add_Click({ Invoke-Guvenli { Start-GelismisKalintiTarama } })
+$UI.BtnDiskIncele.Add_Click({ Invoke-Guvenli { Start-DiskInceleme } })
 $UI.BtnKlasorSil.Add_Click({
     Invoke-Guvenli {
         $r = Get-SeciliArama

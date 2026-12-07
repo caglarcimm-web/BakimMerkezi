@@ -777,6 +777,10 @@
                                 <Button x:Name="BtnGelismisKalinti" Content="Gelişmiş kalıntı taraması" Style="{StaticResource IkincilDugme}"/>
                                 <TextBlock Text="90 gündür değişmeyen, bilinen program bağlantısı bulunamayan klasörleri listeler. Yalnızca inceleme amaçlıdır." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </WrapPanel>
+                            <WrapPanel Margin="0,0,0,10">
+                                <Button x:Name="BtnDiskIncele" Content="Disk temizlik adaylarını incele" Style="{StaticResource IkincilDugme}"/>
+                                <TextBlock Text="Geçici dosyalar, NVIDIA kurulum önbelleği, RarSFX ve eski Apple günlükleri. Boyut bilgisi; otomatik silme yok." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </WrapPanel>
                             <DataGrid x:Name="AramaGrid" Height="230" IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="80"/>
@@ -797,15 +801,19 @@
 
             <ScrollViewer x:Name="SayfaDonanim" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <Border Style="{StaticResource Kart}">
-                        <StackPanel>
-                            <TextBlock Text="Donanım envanteri" Style="{StaticResource KartBaslik}"/>
-                            <TextBlock Text="Son tarama sonuçları saklanır. Donanım değiştiğinde yeniden tarayın." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                            <Button x:Name="BtnDonanimTara" Content="Donanımı tara" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left"/>
-                            <TextBlock x:Name="DonanimOzet" Text="Henüz tarama yapılmadı." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                        </StackPanel>
+                    <Border Style="{StaticResource Kart}" Padding="12,8" Margin="0,0,0,8">
+                        <DockPanel LastChildFill="True">
+                            <Button x:Name="BtnDonanimTara" DockPanel.Dock="Right" Content="Donanımı tara" Style="{StaticResource IkincilDugme}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            <TextBlock x:Name="DonanimOzet" Text="Henüz tarama yapılmadı." Style="{StaticResource Soluk}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </DockPanel>
                     </Border>
-                    <StackPanel x:Name="DonanimPanel"/>
+                    <Grid x:Name="DonanimPanel">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                    <UniformGrid x:Name="DonanimEkPanel" Columns="2" Margin="0,4,0,0"/>
                 </StackPanel>
             </ScrollViewer>
             <!-- ======================= RAPORLAR ======================= -->

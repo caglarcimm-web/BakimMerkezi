@@ -14,6 +14,22 @@ if ($uyari -notmatch '1 hata' -or $uyari -notmatch '\b2\b' -or $uyari -match '\b
 $ornek = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;AcikGun=10;SonBakim=$null;Puan=0;Oneriler=@()}
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 100 -or $ornek.Oneriler.Count -ne 0) { throw 'Bakim gecmisi veya calisma suresi saglik puanini hatali etkiliyor.' }
+$normal=[pscustomobject]@{DusukPil=$false;SistemBosGB=100;YenidenBaslat=$false}
+$lowBattery=[pscustomobject]@{DusukPil=$true;SistemBosGB=100;YenidenBaslat=$false}
+$lowDisk=[pscustomobject]@{DusukPil=$false;SistemBosGB=3;YenidenBaslat=$false}
+$reboot=[pscustomobject]@{DusukPil=$false;SistemBosGB=100;YenidenBaslat=$true}
+$unknown=[pscustomobject]@{DusukPil=$false;SistemBosGB=$null;YenidenBaslat=$false}
+if ((Get-BakimAdimiEngeli WindowsUpdate $normal) -or (Get-BakimAdimiEngeli WindowsUpdate $unknown)) { throw 'Normal or unknown conditions incorrectly deferred.' }
+if (-not (Get-BakimAdimiEngeli WindowsUpdate $lowBattery) -or -not (Get-BakimAdimiEngeli Onarim $lowDisk) -or -not (Get-BakimAdimiEngeli BilesenTemizligi $reboot)) { throw 'Adaptive maintenance guard failed.' }
+if ((Get-BakimAdimiEngeli Temizlik $lowDisk) -or (Get-BakimAdimiEngeli Surucu $lowBattery)) { throw 'Read-only or space recovery step incorrectly blocked.' }
+if ((Get-DiskAlanDurumu $env:SystemDrive 100 3) -ne 'Kritik' -or (Get-DiskAlanDurumu $env:SystemDrive 10000 100) -ne 'Normal') { throw 'Disk threshold does not account for capacity.' }
+$ornek.FizikselDisk=@([pscustomobject]@{Tur='HDD';Saglik='Unknown';Asinma=99;Sicaklik=$null})
+Set-SaglikPuani $ornek
+if ($ornek.Puan -ne 100) { throw 'HDD wear incorrectly interpreted.' }
+$ornek.FizikselDisk[0].Tur='SSD'
+Set-SaglikPuani $ornek
+if ($ornek.Puan -ne 85) { throw 'SSD wear not evaluated.' }
+Write-Host 'Adaptive maintenance conditions passed.'
 Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | ForEach-Object {
     $t = $null; $e = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
@@ -61,6 +77,8 @@ $modul = Get-Module BakimMotoru
     # Bakim motorunu yalnizca taklit edilen adimlarla calistir; sistem degisikligi yok.
     function Invoke-GeriYuklemeNoktasi { Tamam 'Test adimi' }
     function Invoke-SaglikKontrolu { Uyari 'Test uyarisi' }
+    $script:TestLowBattery=$false
+    function Get-BakimDurumu { [pscustomobject]@{DusukPil=$script:TestLowBattery;SistemBosGB=100;YenidenBaslat=$false} }
     function Write-BakimRaporu { throw 'Test rapor hatasi' }
     function Save-SonBakimDurumu { param($Sonuc) }
     $script:TestMesajlari = New-Object 'System.Collections.Generic.List[object]'
@@ -73,6 +91,11 @@ $modul = Get-Module BakimMotoru
         $sonMesaj = $script:TestMesajlari[$script:TestMesajlari.Count-1]
         if ($sonMesaj.Tur -ne 'ILERLEME' -or $sonMesaj.Yuzde -ne 100) { throw 'Bakim ilerlemesi tamamlanmadi.' }
         if (-not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ILERLEME' -and $_.Yuzde -eq -1 })) { throw 'Rapor hazirligi belirsiz ilerleme ile gosterilmedi.' }
+        $script:TestLowBattery=$true
+        function Invoke-WindowsUpdate { throw 'Deferred Windows Update must not run.' }
+        $script:TestMesajlari.Clear()
+        $ertelenen = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
+        if ($ertelenen.Hata -ne 0 -or $ertelenen.Uyari -lt 1 -or -not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ADIMSONUC' -and $_.Metin -match 'Ertelendi' })) { throw 'Deferred step did not preserve truthful results.' }
     } finally { $script:Cikis = $oncekiCikis }
     # Use a nonexistent test provider/key and mocks: no real registry operation.
     $gercekKaynaklar = $script:BaslangicKaynaklari
@@ -145,6 +168,19 @@ try {
     [IO.Directory]::Delete($inventoryTest)
 }
 Write-Host 'Hardware inventory persistence passed.'
+& (Get-Module BakimMotoru) {
+    function Test-Path { [CmdletBinding()]param($LiteralPath,$PathType) return ($LiteralPath -like '*\Temp' -or $LiteralPath -like '*\Downloader') }
+    function Get-KalintiKlasorOzeti { param($Yol,$AzamiOge) [pscustomobject]@{Bayt=10MB;Eksik=$false} }
+    function Get-Item { [CmdletBinding()]param($LiteralPath,[switch]$Force) [pscustomobject]@{Attributes=[IO.FileAttributes]::Directory} }
+    function Get-ChildItem { [CmdletBinding()]param($LiteralPath,[switch]$Directory,$Filter,[switch]$Force)
+        [pscustomobject]@{Name='RarSFX-old';FullName=(Join-Path $LiteralPath 'RarSFX-old');LastWriteTime=(Get-Date).AddDays(-10);Attributes=[IO.FileAttributes]::Directory}
+        [pscustomobject]@{Name='RarSFX-new';FullName=(Join-Path $LiteralPath 'RarSFX-new');LastWriteTime=Get-Date;Attributes=[IO.FileAttributes]::Directory}
+    }
+    function Remove-Item { throw 'Disk inspection attempted deletion.' }
+    $results=@(Get-GelismisDiskIncelemesi)
+    if ($results.Count -ne 4 -or ($results | Where-Object Ad -eq 'RarSFX-new') -or -not ($results | Where-Object Ad -eq 'RarSFX-old')) { throw 'Disk inspection classification failed.' }
+}
+Write-Host 'Read-only disk inspection passed.'
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8

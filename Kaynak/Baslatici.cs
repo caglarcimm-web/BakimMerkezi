@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Bilgisayar Bakım Merkezi")]
 [assembly: AssemblyDescription("Bilgisayar Bakım Merkezi")]
 [assembly: AssemblyCompany("Bakım Merkezi")]
-[assembly: AssemblyVersion("4.9.0.0")]
-[assembly: AssemblyFileVersion("4.9.0.0")]
+[assembly: AssemblyVersion("5.0.0.0")]
+[assembly: AssemblyFileVersion("5.0.0.0")]
 
 static class Baslatici
 {
