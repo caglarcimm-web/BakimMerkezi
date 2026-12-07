@@ -114,6 +114,37 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
     $donanimGercek = @(Get-DonanimAyrintilari)
     if ($donanimGercek.Count -ne 11) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
     if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
+    # Isolated CI registry fixture; never points to the host's actual startup keys.
+    $testRoot = 'HKCU:\Software\BakimMerkezi-Integration-' + [guid]::NewGuid().ToString('N')
+    $testRun = Join-Path $testRoot 'Run'; $testApproval = Join-Path $testRoot 'Approval'
+    $testData = Join-Path $env:RUNNER_TEMP ('BakimRegistry-' + [guid]::NewGuid().ToString('N'))
+    New-Item -Path $testRoot -ErrorAction Stop | Out-Null
+    New-Item -Path $testRun,$testApproval -ErrorAction Stop | Out-Null
+    New-Item -ItemType Directory -Path $testData -ErrorAction Stop | Out-Null
+    New-ItemProperty -LiteralPath $testRun -Name 'Valid.lnk' -PropertyType String -Value 'cmd.exe' -ErrorAction Stop | Out-Null
+    $bytes=[byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)
+    New-ItemProperty -LiteralPath $testApproval -Name 'Valid.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
+    New-ItemProperty -LiteralPath $testApproval -Name 'Orphan.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
+    $currentModule=Get-Module BakimMotoru
+    & $currentModule {
+        param($run,$approval,$data)
+        $oldSources=$script:BaslangicKaynaklari; $oldData=$script:Veri
+        try {
+            $script:BaslangicKaynaklari=@(@{Kaynak='CI';Tur='Kayit';Yol=$run;Onay=$approval})
+            $script:Veri=$data
+            $items=@(Get-BaslangicKalintilari)
+            if ($items.Count -ne 1 -or $items[0].Ad -ne 'Orphan.lnk' -or -not $items[0].Silinebilir) { throw 'Registry orphan discovery failed.' }
+            $denied=$false
+            try { Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Valid.lnk' | Out-Null } catch { $denied=$true }
+            if (-not $denied) { throw 'Valid registry value was not protected.' }
+            $saved=Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Orphan.lnk'
+            $json=Get-Content -LiteralPath $saved -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($json.Ad -ne 'Orphan.lnk' -or $json.Anahtar -ne $approval -or [Convert]::FromBase64String($json.Deger).Length -ne 12) { throw 'Registry backup invalid.' }
+            $remaining=(Get-Item -LiteralPath $approval -ErrorAction Stop).GetValueNames()
+            if ($remaining -contains 'Orphan.lnk' -or $remaining -notcontains 'Valid.lnk') { throw 'Registry removal scope incorrect.' }
+        } finally { $script:BaslangicKaynaklari=$oldSources; $script:Veri=$oldData }
+    } $testRun $testApproval $testData
+    Write-Host 'Isolated registry discovery, backup and removal passed.'
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }
