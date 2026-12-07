@@ -20,4 +20,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell 5 gerekli' }
           .\Testler\Dogrulama.ps1
-          if ((Get-Item .\BakimMerkezi.exe).VersionInfo.FileVersion -ne '4.5.0.0') { throw 'EXE surumu uyusmuyor' }
+          .\Kaynak\Derle.ps1
+          Import-Module .\Program\Motor\BakimMotoru.psm1 -Force -DisableNameChecking
+          $version = [version](Get-BakimSurumu)
+          $expected = '{0}.{1}.{2}.0' -f $version.Major, $version.Minor, [Math]::Max(0,$version.Build)
+          if ((Get-Item .\BakimMerkezi.exe).VersionInfo.FileVersion -ne $expected) { throw 'EXE surumu uyusmuyor' }
