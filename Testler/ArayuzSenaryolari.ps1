@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
+$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -74,6 +74,26 @@ foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uy
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
+    $workArea = [System.Windows.Rect]::new(0,0,1280,720)
+    $placement = Get-GuvenliPencereKonumu @{Left=900;Top=600;Width=1100;Height=700;Maximized=$true} $workArea 960 600
+    Assert-Test ($placement.Left -eq 180 -and $placement.Top -eq 20 -and $placement.Maximized) 'Saved window was not clamped to usable area.'
+    Assert-Test (-not (Get-GuvenliPencereKonumu @{Left='NaN';Top=0;Width=1100;Height=700} $workArea 960 600)) 'Invalid window placement accepted.'
+    Assert-Test ($UI.AyarRaporAc.Template -ne $null -and $UI.HaftalikGun.Template -ne $null) 'Modern control templates missing.'
+    $UI.AyarRaporAc.ApplyTemplate() | Out-Null
+    $UI.AyarRaporAc.IsChecked=$true
+    Assert-Test ($UI.AyarRaporAc.Template.FindName('Isaret',$UI.AyarRaporAc).Visibility -eq 'Visible') 'Checkbox checked state is not shown.'
+    $UI.AyarRaporAc.IsChecked=$false
+    Assert-Test ($UI.AyarRaporAc.Template.FindName('Isaret',$UI.AyarRaporAc).Visibility -eq 'Collapsed') 'Checkbox unchecked state is not shown.'
+    $UI.HaftalikGun.ApplyTemplate() | Out-Null
+    $UI.HaftalikGun.SelectedIndex=2
+    Assert-Test ($UI.HaftalikGun.SelectedItem.Tag -eq 'Wednesday' -and $null -ne $UI.HaftalikGun.Template.FindName('PART_Popup',$UI.HaftalikGun)) 'ComboBox selection or popup disappeared.'
+    $disk = [System.Windows.Controls.ProgressBar]::new()
+    $disk.Style = $Pencere.FindResource('DiskCubugu')
+    $disk.Value=40
+    $disk.Measure([System.Windows.Size]::new(200,10))
+    $disk.Arrange([System.Windows.Rect]::new(0,0,200,10))
+    $disk.UpdateLayout()
+    Assert-Test ([math]::Abs($disk.Template.FindName('PART_Indicator',$disk).ActualWidth - 80) -lt 2) 'Rounded disk bar does not reflect usage.'
     Assert-Test ($Pencere.FontSize -eq 14 -and $UI.MenuGenel.FontSize -eq 15 -and $UI.SayfaBaslik.FontSize -eq 22) 'Global typography scale incorrect.'
     Assert-Test ((New-Metin 'Typography test').FontSize -eq 14 -and (New-Metin 'Typography test' '#1A1A1A' 11).FontSize -eq 13) 'Dynamic text scale incorrect.'
     Assert-Test ($UI.GereksizGrid.FontSize -eq 14 -and $UI.GereksizGrid.RowHeight -eq 30) 'Table typography scale incorrect.'
@@ -97,6 +117,24 @@ try {
         $Pencere.Content.Measure([System.Windows.Size]::new(960,600))
         $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,960,600))
         $Pencere.Content.UpdateLayout()
+        $UI.IsKutusu.Visibility = 'Visible'
+        $UI.DurumMetni.Text = 'Long operation status: updating Windows and checking system components'
+        foreach ($size in @(@{W=910;H=480;MinBar=250},@{W=960;H=540;MinBar=280},@{W=1180;H=760;MinBar=350},@{W=1280;H=720;MinBar=400},@{W=1440;H=900;MinBar=500},@{W=1536;H=864;MinBar=550},@{W=1920;H=1080;MinBar=750})) {
+            $Pencere.Content.Measure([System.Windows.Size]::new($size.W,$size.H))
+            $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,$size.W,$size.H))
+            $Pencere.Content.UpdateLayout()
+            $origin = [System.Windows.Point]::new(0,0)
+            $titleRight = $UI.SayfaBaslikAlani.TranslatePoint($origin,$UI.UstBant).X + $UI.SayfaBaslikAlani.ActualWidth
+            $jobLeft = $UI.IsKutusu.TranslatePoint($origin,$UI.UstBant).X
+            $jobRight = $jobLeft + $UI.IsKutusu.ActualWidth
+            $windowLeft = $UI.BtnPencereKucult.TranslatePoint($origin,$UI.UstBant).X
+            Assert-Test ($titleRight -le $jobLeft -and $jobRight -le $windowLeft) "Header overlap: $page at $($size.W)"
+            Assert-Test ($UI.DurumIlerleme.ActualWidth -ge $size.MinBar -and $UI.SayfaBaslik.ActualWidth -gt 100) "Header progress or title too narrow: $page at $($size.W), bar=$($UI.DurumIlerleme.ActualWidth)"
+        }
+        $UI.IsKutusu.Visibility = 'Collapsed'
+        $UI.DurumMetni.Text = ''
+        $Pencere.Content.UpdateLayout()
+        Assert-Test ([System.Windows.Controls.Grid]::GetColumnSpan($UI.SayfaBaslikAlani) -eq 2) 'Idle header did not reclaim progress space.'
     }
     Show-Sayfa 'Arac'
     Assert-Test ($UI.SayfaArac.Items.Count -eq 5 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeSistem -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[3] -eq $UI.AracSekmeKalinti -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeHizli) 'Tools tabs order incorrect.'

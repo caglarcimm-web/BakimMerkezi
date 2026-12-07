@@ -4,7 +4,7 @@
         WindowStartupLocation="CenterScreen" Background="#F3F6FA"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#1E293B"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Display">
+        TextOptions.TextFormattingMode="Display" TextOptions.TextHintingMode="Fixed">
 
     <!-- Windows'un başlık çubuğu yerine programın kendi üst bandı; kenardan boyutlandırma ve yaslama çalışır -->
     <WindowChrome.WindowChrome>
@@ -71,11 +71,7 @@
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="Padding" Value="16,14"/>
-            <Setter Property="Effect">
-                <Setter.Value>
-                    <DropShadowEffect Color="#0F1E3D" BlurRadius="12" ShadowDepth="1" Direction="270" Opacity="0.055"/>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
         </Style>
 
         <Style x:Key="KartBaslik" TargetType="TextBlock">
@@ -86,7 +82,7 @@
         </Style>
 
         <Style x:Key="Soluk" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="Foreground" Value="#475569"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
 
@@ -247,6 +243,78 @@
         <Style TargetType="CheckBox">
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="VerticalContentAlignment" Value="Top"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Border x:Name="IsaretKutu" Width="18" Height="18" CornerRadius="4" BorderBrush="#94A3B8" BorderThickness="1.5" Background="White" VerticalAlignment="Top" Margin="0,2,0,0">
+                                <Path x:Name="Isaret" Data="M 4,9 L 7,12 L 14,5" Stroke="White" StrokeThickness="2" StrokeLineJoin="Round" Visibility="Collapsed"/>
+                            </Border>
+                            <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="IsaretKutu" Property="BorderBrush" Value="#0D9488"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="IsaretKutu" Property="Background" Value="#0F766E"/><Setter TargetName="IsaretKutu" Property="BorderBrush" Value="#0F766E"/><Setter TargetName="Isaret" Property="Visibility" Value="Visible"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="IsaretKutu" Property="BorderBrush" Value="#0E7490"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="#1E293B"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="AcilirDugme" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="AcilirKutu" Background="White" BorderBrush="#94A3B8" BorderThickness="1" CornerRadius="7">
+                                            <Path Data="M 0,0 L 4,4 L 8,0" Stroke="#475569" StrokeThickness="1.6" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="AcilirKutu" Property="BorderBrush" Value="#0D9488"/></Trigger>
+                                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="AcilirKutu" Property="BorderBrush" Value="#0F766E"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Margin="10,0,30,0" VerticalAlignment="Center" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+                            <Border x:Name="SecimOdak" BorderBrush="#0E7490" BorderThickness="2" CornerRadius="7" IsHitTestVisible="False" Visibility="Collapsed"/>
+                            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+                                <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="7" Padding="3" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" RenderOptions.ClearTypeHint="Enabled">
+                                    <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SecimOdak" Property="Visibility" Value="Visible"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Padding" Value="9,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Secenek" Background="Transparent" Padding="{TemplateBinding Padding}" CornerRadius="5"><ContentPresenter/></Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Secenek" Property="Background" Value="#E6F7F5"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Secenek" Property="Background" Value="#CCFBF1"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style TargetType="ProgressBar">
@@ -255,6 +323,18 @@
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Height" Value="14"/>
+        </Style>
+        <Style x:Key="DiskCubugu" TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+            <Setter Property="Height" Value="10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="5" ClipToBounds="True">
+                            <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="5" HorizontalAlignment="Left"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- Sekmeler: hap biçimli düğmeler -->
@@ -515,34 +595,55 @@
                         <GradientStop Color="#0F766E" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.Background>
-                <Grid>
-                    <!-- süs: yarı saydam halkalar -->
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Grid x:Name="UstBant" ClipToBounds="True">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1.35*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
                             <Button x:Name="BtnPencereKucult" Style="{StaticResource BaslikDugme}" Content="&#xE921;" ToolTip="Simge durumuna küçült"/>
                             <Button x:Name="BtnPencereBuyut" Style="{StaticResource BaslikDugme}" Content="&#xE922;" ToolTip="Ekranı kapla"/>
                             <Button x:Name="BtnPencereKapat" Style="{StaticResource KapatDugme}" Content="&#xE8BB;" ToolTip="Kapat"/>
-                        </StackPanel>
-                        <!-- Süren işlem: yalnızca bir iş çalışırken görünür (eski alt durum çubuğunun yerine) -->
-                        <Border x:Name="IsKutusu" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,12,0" Padding="12,7" CornerRadius="10" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
-                            <StackPanel Orientation="Horizontal">
-                                <StackPanel VerticalAlignment="Center" Width="200">
-                                    <TextBlock x:Name="DurumMetni" Text="" Foreground="White" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                                    <ProgressBar x:Name="DurumIlerleme" Height="4" Margin="0,6,0,0" IsIndeterminate="True" Foreground="#5EEAD4" Background="#33FFFFFF"/>
-                                </StackPanel>
-                                <Button x:Name="BtnDurdur" Content="Durdur" Style="{StaticResource TehlikeDugme}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" MinHeight="24" Padding="10,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Border>
-                        <DockPanel VerticalAlignment="Center" Margin="24,0,0,0">
-                            <Border Width="40" Height="40" CornerRadius="11" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
+                    </StackPanel>
+                    <Grid x:Name="SayfaBaslikAlani" VerticalAlignment="Center" Margin="18,0,8,0" ClipToBounds="True">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Setter Property="Grid.ColumnSpan" Value="1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Visibility, ElementName=IsKutusu}" Value="Collapsed">
+                                        <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="11" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
                                 <TextBlock x:Name="SayfaIkon" FontFamily="{StaticResource Ikon}" Text="&#xE80F;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="22" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#A5F3FC" FontSize="14.5" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </DockPanel>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="22" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#A5F3FC" FontSize="14.5" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border x:Name="IsKutusu" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,10,0" Padding="10,6" CornerRadius="10" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" ClipToBounds="True">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="DurumMetni" Text="" VerticalAlignment="Center" Foreground="White" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                <Button x:Name="BtnDurdur" Grid.Column="1" Content="Durdur" Style="{StaticResource TehlikeDugme}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" MinHeight="24" Padding="10,0" VerticalAlignment="Center"/>
+                            <ProgressBar x:Name="DurumIlerleme" Grid.Row="1" Grid.ColumnSpan="2" Height="6" Margin="0,5,0,0" IsIndeterminate="True" Foreground="#5EEAD4" Background="#33FFFFFF"/>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
 
@@ -576,7 +677,7 @@
                                     </Ellipse>
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                         <TextBlock x:Name="PuanMetin" Text="--" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="/ 100" Foreground="#9CA3AF" FontSize="13" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="/ 100" Foreground="#475569" FontSize="13" HorizontalAlignment="Center"/>
                                     </StackPanel>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
@@ -584,7 +685,7 @@
                                     <TextBlock x:Name="PuanBaslik" Text="Bilgiler okunuyor..." TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold" Margin="0,4,0,4"/>
                                     <TextBlock x:Name="PuanAciklama" Text="" Style="{StaticResource Soluk}"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                        <TextBlock x:Name="OzetZamani" Text="" Foreground="#94A3B8" FontSize="13" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="OzetZamani" Text="" Foreground="#475569" FontSize="13" VerticalAlignment="Center"/>
                                         <Button x:Name="BtnOzetYenile" Content="Yenile" Style="{StaticResource IkincilDugme}" ToolTip="Sistem bilgilerini yeniden oku (F5)" Margin="8,0,0,0" MinHeight="22" Padding="8,0"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -748,7 +849,7 @@
                         <StackPanel>
                             <Grid>
                                 <TextBlock Text="İşlem kaydı" Style="{StaticResource KartBaslik}"/>
-                                <CheckBox x:Name="AyrintiGoster" Content="Ayrıntıları göster" HorizontalAlignment="Right" Margin="0" FontSize="14" Foreground="#6B7280"/>
+                                <CheckBox x:Name="AyrintiGoster" Content="Ayrıntıları göster" HorizontalAlignment="Right" Margin="0" FontSize="14" Foreground="#475569"/>
                             </Grid>
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

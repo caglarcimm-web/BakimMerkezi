@@ -2,6 +2,15 @@
 # BakimAraci.ps1 tarafından çağrılır ($Kok, $BetikYolu, $MotorYolu hazır ve motor yüklü olmalı).
 # Uzun işlemler arka planda ayrı bir PowerShell çalışma alanında yürür; pencere donmaz.
 
+try {
+    if (-not ('BakimMerkezi.DpiNative' -as [type])) {
+        Add-Type -Namespace BakimMerkezi -Name DpiNative -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);' -ErrorAction Stop
+    }
+    [AppContext]::SetSwitch('Switch.System.Windows.DoNotScaleForDpiChanges', $false)
+    if (-not [BakimMerkezi.DpiNative]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
+        [void][BakimMerkezi.DpiNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
+    }
+} catch {} # Older Windows keeps its default DPI behavior.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 # ------------------------------------------------------------ Pencereyi yükle --
@@ -47,6 +56,40 @@ function Set-YuvarlakPencere([System.Windows.Window]$Pencere) {
     } catch {} # Native frame remains usable on older Windows.
 }
 
+function Get-GuvenliPencereKonumu($Kayit, [System.Windows.Rect]$Alan, [double]$MinGenislik, [double]$MinYukseklik) {
+    if (-not $Kayit) { return $null }
+    try {
+        foreach ($ad in 'Left','Top','Width','Height') {
+            if ($null -eq $Kayit.$ad) { return $null }
+            $v = [double]$Kayit.$ad
+            if ([double]::IsNaN($v) -or [double]::IsInfinity($v)) { return $null }
+        }
+        if ($Kayit.Width -le 0 -or $Kayit.Height -le 0) { return $null }
+        $w = [math]::Min($Alan.Width,[math]::Max($MinGenislik,[double]$Kayit.Width))
+        $h = [math]::Min($Alan.Height,[math]::Max($MinYukseklik,[double]$Kayit.Height))
+        $x = [math]::Max($Alan.Left,[math]::Min([double]$Kayit.Left,$Alan.Right-$w))
+        $y = [math]::Max($Alan.Top,[math]::Min([double]$Kayit.Top,$Alan.Bottom-$h))
+        [pscustomobject]@{Left=$x;Top=$y;Width=$w;Height=$h;Maximized=($Kayit.Maximized -is [bool] -and $Kayit.Maximized)}
+    } catch { return $null }
+}
+
+function Get-PencereKayitYolu {
+    Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Uptoday\Pencere.json'
+}
+
+function Save-PencereKonumu([System.Windows.Window]$Pencere) {
+    try {
+        $r = $Pencere.RestoreBounds
+        if ($r.IsEmpty -or $r.Width -le 0 -or $r.Height -le 0) { return }
+        $yol = Get-PencereKayitYolu
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $yol))
+        $temp = "$yol.$([guid]::NewGuid().ToString('N')).tmp"
+        $json = @{Left=$r.Left;Top=$r.Top;Width=$r.Width;Height=$r.Height;Maximized=($Pencere.WindowState -eq 'Maximized')} | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($temp,$json,[Text.Encoding]::UTF8)
+        if ([IO.File]::Exists($yol)) { [IO.File]::Replace($temp,$yol,[NullString]::Value) } else { [IO.File]::Move($temp,$yol) }
+    } catch {} # Window placement is optional, not a maintenance setting.
+}
+
 $Pencere.Add_SourceInitialized({ param($sender,$eventArgs) Set-YuvarlakPencere $sender })
 
 function Invoke-GecisAnimasyonu([System.Windows.UIElement]$Eleman, [double]$Baslangic = 0.9, [int]$Sure = 125) {
@@ -76,6 +119,10 @@ function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switc
     $d.Background = Get-Firca '#F3F6FA'
     $d.FontFamily = $Pencere.FontFamily
     $d.FontSize = 15
+    $d.UseLayoutRounding = $true
+    $d.SnapsToDevicePixels = $true
+    [System.Windows.Media.TextOptions]::SetTextFormattingMode($d,'Display')
+    [System.Windows.Media.TextOptions]::SetTextHintingMode($d,'Fixed')
     $d.Foreground = Get-Firca '#1E293B'
     $d.Add_SourceInitialized({ param($sender,$eventArgs) Set-YuvarlakPencere $sender })
     $panel = [System.Windows.Controls.DockPanel]::new()
@@ -179,7 +226,7 @@ function New-Ikon([int]$Kod, [string]$Renk, [double]$Boyut = 14) {
     $t.FontFamily = 'Segoe MDL2 Assets'
     $t.Text = [string][char]$Kod
     $t.Foreground = Get-Firca $Renk
-    $t.FontSize = $Boyut
+    $t.FontSize = [math]::Max(14,$Boyut)
     return $t
 }
 
@@ -638,6 +685,7 @@ function Update-GenelBakis($o) {
         $sag.TextAlignment = 'Right'; $sag.Margin = '8,0,0,0'
         [void]$ust.Children.Add($sol); [void]$ust.Children.Add($sag)
         $cubuk = New-Object System.Windows.Controls.ProgressBar
+        $cubuk.Style = $Pencere.FindResource('DiskCubugu')
         $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
         # Gezgin'deki sürücü çubuğu renkleri
         $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
@@ -1609,6 +1657,7 @@ $Pencere.Add_Closing({
             $e.Cancel = $true
         }
     }
+    if (-not $e.Cancel) { Save-PencereKonumu $kaynak }
 })
 
 # ------------------------------------------------------------ Başlat ------------
@@ -1618,6 +1667,19 @@ $Pencere.MinWidth  = [math]::Min($Pencere.MinWidth,  $alan.Width)
 $Pencere.MinHeight = [math]::Min($Pencere.MinHeight, $alan.Height)
 $Pencere.Width     = [math]::Min($Pencere.Width,     $alan.Width)
 $Pencere.Height    = [math]::Min($Pencere.Height,    $alan.Height)
+try {
+    $yol = Get-PencereKayitYolu
+    if ([IO.File]::Exists($yol)) {
+        $kayit = [IO.File]::ReadAllText($yol,[Text.Encoding]::UTF8) | ConvertFrom-Json
+        $konum = Get-GuvenliPencereKonumu $kayit $alan $Pencere.MinWidth $Pencere.MinHeight
+        if ($konum) {
+            $Pencere.WindowStartupLocation = 'Manual'
+            $Pencere.Left = $konum.Left; $Pencere.Top = $konum.Top
+            $Pencere.Width = $konum.Width; $Pencere.Height = $konum.Height
+            if ($konum.Maximized) { $Pencere.WindowState = 'Maximized' }
+        }
+    }
+} catch {}
 [void]$Pencere.ShowDialog()
 $Zamanlayici.Stop()
 
