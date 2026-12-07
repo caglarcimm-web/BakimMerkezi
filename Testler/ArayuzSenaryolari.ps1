@@ -1,0 +1,102 @@
+#Requires -Version 5.1
+# Isolated WPF integration tests. No maintenance, restart or file deletion is executed.
+$ErrorActionPreference = 'Stop'
+$kok = Split-Path -Parent $PSScriptRoot
+$program = Join-Path $kok 'Program'
+Import-Module (Join-Path $program 'Motor\BakimMotoru.psm1') -Force -DisableNameChecking
+Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+[xml]$xaml = [IO.File]::ReadAllText((Join-Path $program 'Arayuz\AnaPencere.xaml'),[Text.Encoding]::UTF8)
+$Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+$UI = @{}
+foreach ($node in $xaml.SelectNodes('//*')) {
+    $name = $node.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml')
+    if ($name) { $control = $Pencere.FindName($name); if ($control) { $UI[$name] = $control } }
+}
+$tokens=$null; $errors=$null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw 'UI parser failed.' }
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul'
+foreach ($name in $functions) {
+    $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    if (-not $definition) { throw "Function missing: $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri') {
+    $assignment = $ast.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $name},$true)
+    if (-not $assignment) { throw "Assignment missing: $name" }
+    . ([scriptblock]::Create($assignment.Extent.Text))
+}
+# Replace only actions that would access or change the host.
+function Start-SistemOzeti {}
+function Start-BaslangicTarama {}
+function Update-AyarSayfasi {}
+function Update-RaporListesi {}
+function Show-RaporIcinde { param($Yol) }
+function Get-BakimAyarlari { [pscustomobject]@{RaporuOtomatikAc=$false} }
+function Show-Kutu { param($Metin,$Ikon) }
+function Confirm-Kutu { param($Metin) return $false }
+function Restart-Bilgisayar { throw 'Unexpected restart request.' }
+function Invoke-Guvenli { param([scriptblock]$Blok) & $Blok }
+$Sync = @{Sonuc=$null;Denetlenemedi=$false}
+$script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
+# Attach production navigation event handlers, not destructive operation handlers.
+$source = Get-Content (Join-Path $program 'Arayuz\Arayuz.ps1') -Encoding UTF8
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Rapor|Ayar)\.Add_Checked\(' }) {
+    . ([scriptblock]::Create($line))
+}
+function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
+try {
+    foreach ($page in $script:Sayfalar.Keys) {
+        $UI["Menu$page"].IsChecked = $true
+        if ($page -eq 'Genel') { Show-Sayfa $page }
+        Assert-Test ($UI[$script:Sayfalar[$page][0]].Visibility -eq 'Visible') "Page navigation failed: $page"
+        foreach ($other in $script:Sayfalar.Keys | Where-Object { $_ -ne $page }) {
+            Assert-Test ($UI[$script:Sayfalar[$other][0]].Visibility -eq 'Collapsed') "Other page visible: $other"
+        }
+        $Pencere.Content.Measure([System.Windows.Size]::new(960,600))
+        $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,960,600))
+        $Pencere.Content.UpdateLayout()
+    }
+    Show-Sayfa 'Genel'
+    $o=[pscustomobject]@{
+        Puan=100;Oneriler=@();SonBakim=[pscustomobject]@{Tarih=(Get-Date).ToString('o');Hata=0;Uyari=0;BekleyenSayisi=0;Rapor=$null};
+        Isletim='Windows';Derleme='1234';Model='Test PC';Islemci='Test CPU';RamGB=16;RamKullanim=30;EkranKartlari=@('Test GPU');AcikGun=0;AcikSaat=1;Bilgisayar='TEST';Kullanici='TEST';
+        DefenderAcik=$true;DefenderModu='Normal';DefenderImzaGun=0;YenidenBaslat=$false;Haftalik=[pscustomobject]@{Kurulu=$false};
+        Diskler=@([pscustomobject]@{Harf='C:';Etiket='Test';BosGB=100;ToplamGB=200;DoluYuzde=50});FizikselDisk=@([pscustomobject]@{Ad='Test SSD';Saglik='Healthy';Sicaklik=40;Asinma=0})
+    }
+    Update-GenelBakis $o
+    Assert-Test ($UI.SonBakimDetay.Text -notmatch '\b0\b') 'Zero counters visible.'
+    Assert-Test ($UI.OneriKart.Visibility -eq 'Collapsed') 'Empty recommendations visible.'
+    Assert-Test ($UI.BtnSonRaporGenel.Visibility -eq 'Collapsed') 'Missing report button visible.'
+    $o.Puan=70; $o.SonBakim.BekleyenSayisi=2; $o.Oneriler=@('Test warning'); $o.FizikselDisk[0].Saglik='Unknown'; $o.DefenderAcik=$null; $o.DefenderModu='Unknown'
+    Update-GenelBakis $o
+    Assert-Test ($UI.SonBakimDetay.Text -match '\b2\b' -and $UI.SonBakimDetay.Text -notmatch '\b0\b') 'Pending updates not shown correctly.'
+    Assert-Test ($UI.OneriKart.Visibility -eq 'Visible' -and $UI.PuanHalka.StrokeDashArray.Count -eq 2) 'Warning/partial score display failed.'
+    $o.Puan=0; $o.SonBakim=$null; Update-GenelBakis $o
+    Assert-Test ($UI.PuanHalka.Visibility -eq 'Collapsed') 'Zero score ring visible.'
+    Assert-Test ($UI.BtnSonRaporGenel.Visibility -eq 'Collapsed') 'Report button visible without record.'
+    Show-Sayfa 'Bakim'
+    $UI.LogListe.Items.Clear()
+    Show-MesajNesnesi ([pscustomobject]@{Tur='ILERLEME';Metin='Step';Yuzde=25;Zaman=Get-Date})
+    Assert-Test ($UI.BakimIlerleme.Value -eq 25 -and -not $UI.BakimIlerleme.IsIndeterminate) 'Determinate progress failed.'
+    Show-MesajNesnesi ([pscustomobject]@{Tur='ILERLEME';Metin='Report';Yuzde=-1;Zaman=Get-Date})
+    Assert-Test ($UI.BakimIlerleme.IsIndeterminate -and -not $UI.BakimYuzdeMetni.Text) 'Indeterminate report progress failed.'
+    Show-MesajNesnesi ([pscustomobject]@{Tur='ADIMSONUC';Metin='Test result';Zaman=Get-Date})
+    Assert-Test ($UI.LogListe.Items.Count -eq 1) 'Step result missing.'
+    $Sync.Sonuc=[pscustomobject]@{Hata=0;Uyari=0;Bekleyen=@();Adimlar=@('Uygulama');Sure='1 dk 0 sn';RaporYolu=$null;YenidenBaslat=$false}
+    Complete-Bakim
+    Assert-Test ($UI.SonucBant.Visibility -eq 'Visible' -and $UI.SonucMetin.Text -notmatch '\b0\b' -and $UI.BakimIlerleme.Value -eq 100) 'Successful maintenance display failed.'
+    $Sync.Sonuc.Hata=1; $Sync.Sonuc.Uyari=2; Complete-Bakim
+    Assert-Test ($UI.SonucMetin.Text -match '\b1\b' -and $UI.SonucMetin.Text -match '\b2\b') 'Error/warning counters missing.'
+    $Sync.Denetlenemedi=$false; Set-UygulamaTablosu @()
+    Assert-Test ($UI.UygulamaGrid.Items.Count -eq 0) 'Empty update list not empty.'
+    Set-UygulamaTablosu @([pscustomobject]@{Id='test.id';Ad='Test';Kurulu='1';Yeni='2';Tur='Temel'})
+    Assert-Test ($UI.UygulamaGrid.Items.Count -eq 1 -and $UI.UygulamaOzet.Text -notmatch '\b0\b') 'Update list or summary failed.'
+    Set-BaslangicTablosu @([pscustomobject]@{Ad='Test';Kayit='Test';Acik=$true;Yayinci='Test';Oneri='Test';Aciklama='Test';Onay='';Dosya=''})
+    Assert-Test ($UI.BaslangicGrid.Items.Count -eq 1) 'Startup list failed.'
+    Set-GereksizTablosu @([pscustomobject]@{Ad='Test';Oneri='Test';Aciklama='Test';Paket='Test';Pfn='Test';GeriYuklenebilir=$true})
+    Assert-Test ($UI.GereksizGrid.Items.Count -eq 1 -and $UI.GereksizOzet.Text -notmatch '\b0\b') 'App removal list failed.'
+    Set-AramaTablosu @([pscustomobject]@{Tur='Test';Ad='Test';Bilgi='Test';Konum='Test'})
+    Assert-Test ($UI.AramaGrid.Items.Count -eq 1) 'Search result list failed.'
+    Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
+} finally { $Pencere.Close() }
