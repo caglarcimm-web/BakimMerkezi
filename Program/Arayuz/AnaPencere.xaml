@@ -374,32 +374,6 @@
 
     <DockPanel x:Name="KokPanel" Background="#F3F6FA">
 
-        <!-- ============================ DURUM ÇUBUĞU ============================ -->
-        <Border x:Name="DurumCubugu" DockPanel.Dock="Bottom" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="10,3" MinHeight="28">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="DurumIkon" FontFamily="{StaticResource Ikon}" Text="&#xE73E;" Foreground="#64748B" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <TextBlock x:Name="DurumMetni" Text="Hazır" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-                <ProgressBar x:Name="DurumIlerleme" Grid.Column="1" Width="200" Height="14" IsIndeterminate="True" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed"/>
-                <Button x:Name="BtnDurdur" Grid.Column="2" Content="Durdur" Style="{StaticResource TehlikeDugme}" Margin="8,0,0,0" MinHeight="20" Padding="8,0" Visibility="Collapsed"/>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Border Width="1" Background="#E2E8F0" Margin="0,2,10,2"/>
-                    <TextBlock x:Name="MenuBilgisayar" Text="-" Foreground="#64748B" VerticalAlignment="Center"/>
-                    <TextBlock Text=" · " Foreground="#64748B" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="MenuKullanici" Text="-" Foreground="#64748B" VerticalAlignment="Center"/>
-                    <Border Width="1" Background="#E2E8F0" Margin="10,2,10,2"/>
-                    <TextBlock x:Name="SurumMetni" Text="Sürüm 4.0" Foreground="#64748B" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Grid>
-        </Border>
-
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="210"/>
@@ -507,6 +481,16 @@
                             <Button x:Name="BtnPencereBuyut" Style="{StaticResource BaslikDugme}" Content="&#xE922;" ToolTip="Ekranı kapla"/>
                             <Button x:Name="BtnPencereKapat" Style="{StaticResource KapatDugme}" Content="&#xE8BB;" ToolTip="Kapat"/>
                         </StackPanel>
+                        <!-- Süren işlem: yalnızca bir iş çalışırken görünür (eski alt durum çubuğunun yerine) -->
+                        <Border x:Name="IsKutusu" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,12,0" Padding="12,7" CornerRadius="10" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel VerticalAlignment="Center" Width="240">
+                                    <TextBlock x:Name="DurumMetni" Text="" Foreground="White" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                    <ProgressBar x:Name="DurumIlerleme" Height="4" Margin="0,6,0,0" IsIndeterminate="True" Foreground="#5EEAD4" Background="#33FFFFFF"/>
+                                </StackPanel>
+                                <Button x:Name="BtnDurdur" Content="Durdur" Style="{StaticResource TehlikeDugme}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" MinHeight="24" Padding="10,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0">
                             <Border Width="40" Height="40" CornerRadius="11" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
                                 <TextBlock x:Name="SayfaIkon" FontFamily="{StaticResource Ikon}" Text="&#xE80F;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -557,6 +541,10 @@
                                     <TextBlock Text="Tahmini sistem sağlığı" Foreground="#0F1E3D" FontSize="13" FontWeight="SemiBold"/>
                                     <TextBlock x:Name="PuanBaslik" Text="Bilgiler okunuyor..." TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,4"/>
                                     <TextBlock x:Name="PuanAciklama" Text="" Style="{StaticResource Soluk}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <TextBlock x:Name="OzetZamani" Text="" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+                                        <Button x:Name="BtnOzetYenile" Content="Yenile" Style="{StaticResource IkincilDugme}" ToolTip="Sistem bilgilerini yeniden oku (F5)" Margin="8,0,0,0" MinHeight="22" Padding="8,0"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>
