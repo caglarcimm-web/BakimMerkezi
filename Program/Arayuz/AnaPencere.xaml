@@ -442,6 +442,16 @@
                                 <TextBlock Grid.Row="5" Text="Son yeniden başlatma" Style="{StaticResource Soluk}"/>
                                 <TextBlock Grid.Row="5" Grid.Column="1" x:Name="BilgiAcikKalma" Text="-" TextWrapping="Wrap"/>
                             </Grid>
+                            <Border BorderThickness="0,1,0,0" BorderBrush="#E5E7EB" Margin="0,12,0,0" Padding="0,12,0,0">
+                                <StackPanel>
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <Button x:Name="BtnDonanimTara" Content="Donanım ayrıntılarını tara" Style="{StaticResource IkincilDugme}"/>
+                                        <TextBlock x:Name="DonanimOzet" Text="Bileşenler ve bağlı aygıtlar" Style="{StaticResource Soluk}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="Anakart, BIOS, RAM modülleri, ekran kartları, diskler, monitörler, ağ ve diğer bağlı donanımlar." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <StackPanel x:Name="DonanimPanel"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>

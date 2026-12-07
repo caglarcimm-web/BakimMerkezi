@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi'
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -106,5 +106,8 @@ try {
     $script:Is = @{Baslik='Test'}; Update-KalintiSilDugmesi
     Assert-Test (-not $UI.BtnBaslangicKalintiSil.IsEnabled) 'Removal enabled during other work.'
     $script:Is=$null
+    Set-DonanimTablosu @([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})},[pscustomobject]@{Baslik='Unavailable';Durum='Unknown';Kayitlar=@()})
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 2) 'Hardware category UI failed.'
+    Assert-Test ($UI.DonanimPanel.Children[0].Header -match '\b1\b' -and $UI.DonanimPanel.Children[1].Header -notmatch '\b0\b') 'Hardware counters incorrect.'
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }

@@ -36,6 +36,28 @@ $modul = Get-Module BakimMotoru
     function Get-CimInstance { param($ClassName) @([pscustomobject]@{DisplayName='Test';Name='Test';PathName='cmd.exe';StartMode='Auto';State='Stopped'}) }
     $hizmet = @(Get-HizmetDenetimi)
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
+    function Get-CimInstance {
+        [CmdletBinding()]param([Parameter(Position=0)]$ClassName,$Namespace,$Filter)
+        switch ($ClassName) {
+            'Win32_BaseBoard' { [pscustomobject]@{Manufacturer='Test';Product='Board';Version='1'} }
+            'Win32_BIOS' { [pscustomobject]@{Manufacturer='Test';SMBIOSBIOSVersion='1';ReleaseDate=Get-Date} }
+            'Win32_Processor' { [pscustomobject]@{Name='Test CPU';NumberOfCores=8;NumberOfLogicalProcessors=16;MaxClockSpeed=4000;SocketDesignation='Test'} }
+            'Win32_PhysicalMemory' { [pscustomobject]@{DeviceLocator='DIMM1';Manufacturer='Test';PartNumber='Test';Capacity=16GB;SMBIOSMemoryType=26;ConfiguredClockSpeed=3200} }
+            'Win32_VideoController' { [pscustomobject]@{Name='Test GPU';DriverVersion='1';CurrentHorizontalResolution=1920;CurrentVerticalResolution=1080;CurrentRefreshRate=60} }
+            'WmiMonitorID' { [pscustomobject]@{Active=$true;UserFriendlyName=[uint16[]]@(84,101,115,116,0);ManufacturerName=[uint16[]]@(84,0);YearOfManufacture=2025} }
+            'Win32_NetworkAdapter' { [pscustomobject]@{Name='Test LAN';Manufacturer='Test';Speed=1000000000} }
+            'Win32_SoundDevice' { throw 'Test unavailable' }
+            'Win32_Battery' { }
+        }
+    }
+    function Get-PhysicalDisk { [CmdletBinding()]param() [pscustomobject]@{FriendlyName='Test SSD';Size=1TB;MediaType='SSD';BusType='NVMe';FirmwareVersion='1'} }
+    function Get-PnpDevice { [CmdletBinding()]param([switch]$PresentOnly) [pscustomobject]@{FriendlyName='Test USB';Class='USB';Status='OK'} }
+    $donanim = @(Get-DonanimAyrintilari)
+    if ($donanim.Count -ne 11 -or @($donanim | Where-Object { $_.Kayitlar.Count -gt 0 }).Count -ne 9) { throw 'Donanim kategorileri eksik.' }
+    if (-not ($donanim | Where-Object { $_.Kayitlar.Bilgi -match 'DDR4' })) { throw 'RAM bilgisi hatali.' }
+    if (-not ($donanim | Where-Object { $_.Kayitlar.Ad -contains 'Test' })) { throw 'Monitor bilgisi hatali.' }
+    $hataKategori = Get-DonanimKategori 'Unavailable' { throw 'Test' } { param($d) $d }
+    if ($hataKategori.Kayitlar.Count -ne 0) { throw 'Donanim sorgu hatasi bos olmali.' }
     # Bakim motorunu yalnizca taklit edilen adimlarla calistir; sistem degisikligi yok.
     function Invoke-GeriYuklemeNoktasi { Tamam 'Test adimi' }
     function Invoke-SaglikKontrolu { Uyari 'Test uyarisi' }
@@ -89,6 +111,9 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
 }
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
     & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
+    $donanimGercek = @(Get-DonanimAyrintilari)
+    if ($donanimGercek.Count -ne 11) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
+    if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }
