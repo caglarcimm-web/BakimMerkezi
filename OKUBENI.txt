@@ -54,7 +54,8 @@ SAYFALAR
   Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
   Donanım      Temel bileşenler; son tarama sonucu yerel olarak saklanır.
   Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
-               İsteğe bağlı Sentry hata bildirimi; varsayılan kapalı.
+               Bakım özeti (geliştiriciye gider, varsayılan açık, kapatılabilir);
+               isteğe bağlı Sentry hata bildirimi (varsayılan kapalı).
 
 KLAVYE KISAYOLLARI
   F5           Sistem bilgilerini yenile

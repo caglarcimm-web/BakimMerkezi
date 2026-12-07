@@ -103,6 +103,7 @@ $modul = Get-Module BakimMotoru
     function Get-BakimDurumu { [pscustomobject]@{DusukPil=$script:TestLowBattery;SistemBosGB=100;YenidenBaslat=$false} }
     function Write-BakimRaporu { throw 'Test rapor hatasi' }
     function Save-SonBakimDurumu { param($Sonuc) }
+    function Send-BakimOzeti { param($Sonuc) $false }   # testten hiçbir zaman ağa gönderme
     $script:TestMesajlari = New-Object 'System.Collections.Generic.List[object]'
     $oncekiCikis = $script:Cikis
     try {
@@ -164,6 +165,15 @@ try {
             $event = $envelope[2] | ConvertFrom-Json
             if ($header.event_id -ne $event.event_id -or $item.length -ne [Text.Encoding]::UTF8.GetByteCount($envelope[2]) -or $event.tags.hata_kodu -ne '123' -or $event.user.ip_address) { throw 'Invalid telemetry envelope.' }
             if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
+            # Bakim ozeti: varsayilan acik, kapatilinca gonderilmez, zarf gecerli ve IP icermez
+            $ayar = Get-BakimAyarlari
+            if (-not $ayar.BakimOzetiIzni -or $ayar.BakimOzetiBildirildi) { throw 'Bakim ozeti varsayilanlari hatali.' }
+            $ayar.BakimOzetiIzni=$false; Save-BakimAyarlari $ayar
+            if ((Get-BakimAyarlari).BakimOzetiIzni -or (Send-BakimOzeti ([pscustomobject]@{}))) { throw 'Kapatilan bakim ozeti gonderildi.' }
+            $ozetSonuc = [pscustomobject]@{ Ozet=@([pscustomobject]@{Tur='OK';Metin='Test'}); Adimlar=@('Saglik'); Hata=0; Uyari=1; YenidenBaslat=$false; Sure='1 dk 0 sn' }
+            $oz = (New-BakimOzeti $ozetSonuc) -split "`n"
+            $ozOlay = $oz[2] | ConvertFrom-Json
+            if (($oz[1] | ConvertFrom-Json).length -ne [Text.Encoding]::UTF8.GetByteCount($oz[2]) -or $ozOlay.level -ne 'info' -or $ozOlay.tags.bilgisayar -ne $env:COMPUTERNAME -or $ozOlay.extra.sonuclar -ne '[OK] Test' -or $ozOlay.user.ip_address) { throw 'Bakim ozeti zarfi hatali.' }
             $ayar = Get-BakimAyarlari; $ayar.HataRaporuIzni=$true; Save-BakimAyarlari $ayar
             if (-not (Get-BakimAyarlari).HataRaporuIzni) { throw 'Consent not persisted.' }
             # Synthetic event only, on the dedicated development PR, never on release or normal CI.

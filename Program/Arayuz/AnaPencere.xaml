@@ -257,8 +257,6 @@
                     <TextBlock Text=" · " Foreground="#5F5F5F" VerticalAlignment="Center"/>
                     <TextBlock x:Name="MenuKullanici" Text="-" Foreground="#5F5F5F" VerticalAlignment="Center"/>
                     <Border Width="1" Background="#D4D4D4" Margin="10,2,10,2"/>
-                    <TextBlock Text="Yönetici" Foreground="#5F5F5F" VerticalAlignment="Center"/>
-                    <Border Width="1" Background="#D4D4D4" Margin="10,2,10,2"/>
                     <TextBlock x:Name="SurumMetni" Text="Sürüm 4.0" Foreground="#5F5F5F" VerticalAlignment="Center"/>
                 </StackPanel>
             </Grid>
@@ -962,6 +960,9 @@
                                 <TextBlock Text="gün sonra sil (0 = hiç silme)" VerticalAlignment="Center"/>
                             </StackPanel>
                             <Button x:Name="BtnAyarKaydet" Content="Ayarları Kaydet" Style="{StaticResource AnaDugme}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                            <TextBlock Text="Bakım özeti" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
+                            <CheckBox x:Name="AyarBakimOzeti" Content="Bakım bitince özetini geliştiriciye gönder"/>
+                            <TextBlock Text="Bilgisayar adı, Windows ve program sürümü, yapılan adımlar ve sonuçları, C: diskinin doluluğu gönderilir (Sentry üzerinden). Dosyalarınız ve kullanıcı adınız gönderilmez. İstediğiniz zaman kapatıp Ayarları Kaydet'e basabilirsiniz." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <TextBlock Text="Hata raporlama" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
                             <CheckBox x:Name="AyarHataRaporu" Content="Hata raporlarının Sentry'ye gönderilmesine izin ver"/>
                             <TextBlock Text="Yalnızca uygulama ve Windows sürümü, işlem kategorisi, sayısal hata kodu ve zaman gönderilir. Kişisel dosya yolları, kullanıcı adı ve hata günlüğü gönderilmez. Sentry bağlantı sırasında IP adresini görebilir. İzni istediğiniz zaman kaldırıp ayarları kaydedebilirsiniz." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,8"/>

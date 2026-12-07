@@ -175,6 +175,8 @@ function Get-BakimAyarlari {
         RaporSaklamaGun  = 60
         SeciliAdimlar    = Get-VarsayilanAdimlar
         HataRaporuIzni  = $false
+        BakimOzetiIzni  = $true    # bakım özeti geliştiriciye gider; Ayarlar'dan kapatılabilir
+        BakimOzetiBildirildi = $false
     }
     $yol = Join-Path $script:Veri 'Ayarlar.json'
     if (Test-Path $yol) {
@@ -184,6 +186,7 @@ function Get-BakimAyarlari {
                 if ($null -ne $okunan.$ad) { $varsayilan.$ad = $okunan.$ad }
             }
             $varsayilan.HataRaporuIzni = ($okunan.HataRaporuIzni -is [bool] -and $okunan.HataRaporuIzni)
+            foreach ($ad in 'BakimOzetiIzni', 'BakimOzetiBildirildi') { if ($okunan.$ad -is [bool]) { $varsayilan.$ad = $okunan.$ad } }
         } catch {}
     }
     $varsayilan.SeciliAdimlar = @($varsayilan.SeciliAdimlar)
@@ -218,6 +221,46 @@ function New-HataRaporu {
     $header = @{event_id=$id;dsn=$script:HataDsn;sent_at=$zaman} | ConvertTo-Json -Compress
     $item = @{type='event';length=[Text.Encoding]::UTF8.GetByteCount($payload)} | ConvertTo-Json -Compress
     "$header`n$item`n$payload`n"
+}
+
+# Bakım bittiğinde geliştiriciye giden özet (Sentry'de "info" olayı). Bilgisayar adı, sürümler, adım sonuçları, C: doluluğu.
+function New-BakimOzeti {
+    param($Sonuc)
+    $id = [guid]::NewGuid().ToString('N')
+    $zaman = [datetime]::UtcNow.ToString('o')
+    $satirlar = @($Sonuc.Ozet | Select-Object -First 80 | ForEach-Object {
+        $m = "$($_.Metin)"; if ($m.Length -gt 300) { $m = $m.Substring(0, 300) + '…' }; "[$($_.Tur)] $m" })
+    $disk = try { $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction Stop
+                  if ($d.Size) { "%$([math]::Round(100 - $d.FreeSpace / $d.Size * 100)) dolu, $([math]::Round($d.FreeSpace / 1GB)) GB boş" } else { '' } } catch { '' }
+    $event = @{
+        event_id=$id; timestamp=$zaman; platform='other'; level='info'; release="Uptoday@$script:Surum"
+        message="Bakım: $env:COMPUTERNAME — $($Sonuc.Hata) hata, $($Sonuc.Uyari) uyarı"
+        tags=@{ tur='bakim'; bilgisayar=$env:COMPUTERNAME; hata="$($Sonuc.Hata)"; uyari="$($Sonuc.Uyari)"; yeniden_baslat="$([bool]$Sonuc.YenidenBaslat)" }
+        fingerprint=@('Uptoday','bakim',$env:COMPUTERNAME)
+        extra=@{ adimlar=($Sonuc.Adimlar -join ', '); sure="$($Sonuc.Sure)"; disk=$disk; sonuclar=($satirlar -join "`n") }
+        contexts=@{ os=@{ name='Windows'; version=[Environment]::OSVersion.Version.ToString() } }
+        user=@{ ip_address=$null }
+    }
+    $payload = $event | ConvertTo-Json -Depth 6 -Compress
+    $header = @{event_id=$id;dsn=$script:HataDsn;sent_at=$zaman} | ConvertTo-Json -Compress
+    $item = @{type='event';length=[Text.Encoding]::UTF8.GetByteCount($payload)} | ConvertTo-Json -Compress
+    "$header`n$item`n$payload`n"
+}
+
+function Send-BakimOzeti {
+    param($Sonuc)
+    try {
+        if (-not (Get-BakimAyarlari).BakimOzetiIzni) { return $false }
+        Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+        $handler = New-Object System.Net.Http.HttpClientHandler
+        $handler.AllowAutoRedirect = $false; $handler.UseCookies = $false
+        $http = New-Object System.Net.Http.HttpClient($handler)
+        $http.Timeout = [timespan]::FromSeconds(10)
+        $content = New-Object System.Net.Http.StringContent((New-BakimOzeti $Sonuc),[Text.Encoding]::UTF8,'application/x-sentry-envelope')
+        # Otomatik bakımda süreç hemen kapanır; gönderimin bitmesini bekle (en çok 10 sn)
+        try { $r = $http.PostAsync($script:HataEndpoint,$content).GetAwaiter().GetResult(); try { return [bool]$r.IsSuccessStatusCode } finally { $r.Dispose() } }
+        finally { $content.Dispose(); $http.Dispose() }
+    } catch { return $false }
 }
 
 function Send-HataRaporu {
@@ -1032,6 +1075,7 @@ function Invoke-BakimAdimlari {
     try { Save-SonBakimDurumu $sonuc } catch { Uyari "Son bakım durumu kaydedilemedi: $($_.Exception.Message)" }
     $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
     $sonuc.Ozet = $script:Ozet.ToArray()
+    [void](Send-BakimOzeti $sonuc)
     Yaz 'ILERLEME' 'Bakım tamamlandı' 100
     return $sonuc
 }

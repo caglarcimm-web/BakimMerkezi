@@ -26,7 +26,7 @@ Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.
 
 ## Gizlilik ve lisans
 
-Program kişisel veri toplamaz; ağ bağlantılarının tam listesi: [GIZLILIK.md](GIZLILIK.md).
+Bakım bitince kısa bir özet geliştiriciye gönderilir (Ayarlar'dan kapatılabilir); ağ bağlantılarının ve gönderilenlerin tam listesi: [GIZLILIK.md](GIZLILIK.md).
 Lisans: [MIT](LICENSE).
 
 ## Geliştirme
