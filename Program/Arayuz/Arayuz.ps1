@@ -162,7 +162,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnHataTest', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnHataTest', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -173,13 +173,10 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
     $UI.BtnDurdur.IsEnabled = $true
-    # Durum çubuğu hep görünür; boştayken "Hazır" yazar
-    $gorunum = if ($Mesgul) { 'Visible' } else { 'Collapsed' }
-    $UI.DurumIlerleme.Visibility = $gorunum
-    $UI.BtnDurdur.Visibility = $gorunum
+    # Süren işlem kutusu başlık bandında; boştayken gizli
+    $UI.IsKutusu.Visibility = if ($Mesgul) { 'Visible' } else { 'Collapsed' }
     $UI.DurumIlerleme.IsIndeterminate = $true
-    $UI.DurumIkon.Text = [string][char]$(if ($Mesgul) { 0xE895 } else { 0xE73E })
-    $UI.DurumMetni.Text = if ($Mesgul) { "$Metin..." } else { 'Hazır' }
+    $UI.DurumMetni.Text = if ($Mesgul) { "$Metin..." } else { '' }
 }
 
 # ------------------------------------------------------------ İşlem kaydı -------
@@ -301,7 +298,7 @@ function Show-Sayfa([string]$Ad) {
     $UI.SayfaAciklama.Text = $script:Sayfalar[$Ad][2]
     $UI.SayfaIkon.Text     = [string][char]$script:Sayfalar[$Ad][3]
     switch ($Ad) {
-        'Genel' { if (-not $script:Is -and ((Get-Date) - $script:SonOzetZamani).TotalSeconds -gt 60) { Start-SistemOzeti } }
+        'Genel' { if (-not $script:Is -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti } }   # yalnızca bir işlem durumu değiştirdiyse yeniden oku
         'Rapor' { Update-RaporListesi }
         'Donanim' { if (-not $script:Is -or $script:Is.Baslik -ne 'Donanım ayrıntıları') { Restore-DonanimTablosu } }
         'Baslangic' { if (-not $script:BaslangicTablosu -and -not $script:Is) { Start-BaslangicTarama } }
@@ -413,6 +410,7 @@ function Start-DonanimTarama {
 function Update-GenelBakis($o) {
     if (-not $o) { return }
     $script:SonOzetZamani = Get-Date
+    $UI.OzetZamani.Text = 'Son okuma: ' + $script:SonOzetZamani.ToString('HH:mm')
 
     # Sağlık puanı
     $UI.PuanMetin.Text = "$($o.Puan)"
@@ -462,8 +460,7 @@ function Update-GenelBakis($o) {
         }
     }
     $UI.BilgiAcikKalma.Text  = "$($o.AcikGun) gün $($o.AcikSaat) saat önce"
-    $UI.MenuBilgisayar.Text  = $o.Bilgisayar
-    $UI.MenuKullanici.Text   = $o.Kullanici
+
 
     # Güvenlik ve durum
     $UI.DurumPanel.Children.Clear()
@@ -1320,6 +1317,7 @@ foreach ($dugme in $UI.AracPanel.Children) {
 $UI.BtnRaporAc.Add_Click({      Invoke-Guvenli { Open-SeciliRapor } })
 $UI.RaporGrid.Add_MouseDoubleClick({ Invoke-Guvenli { Open-SeciliRapor } })
 $UI.BtnRaporKlasoru.Add_Click({ Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-RaporKlasoru)`"" } })
+$UI.BtnOzetYenile.Add_Click({  Invoke-Guvenli { Update-Ozet } })
 $UI.BtnRaporYenile.Add_Click({  Invoke-Guvenli { Update-RaporListesi } })
 
 $UI.BtnHaftalikKur.Add_Click({ Invoke-Guvenli { Save-HaftalikAyar } })
@@ -1414,7 +1412,6 @@ function Test-HesapUyumu {
     if (-not $oturum -or $oturum -ieq $ben) { return }
     $script:FarkliHesap = $oturum
     foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false; $UI[$d].ToolTip = "$oturum hesabında kullanılamaz (program $ben olarak çalışıyor)" }
-    $UI.MenuKullanici.Text = "$($ben.Split('\')[-1]) (oturum: $($oturum.Split('\')[-1]))"
     Show-Kutu ("Uptoday $ben hesabıyla çalışıyor, ancak oturum $oturum hesabında açık.`n`n" +
                "Yönetici izni sorulduğunda başka bir hesabın şifresi girildiği için uygulama kaldırma, kalıntı klasörü silme ve haftalık bakım kapatıldı; " +
                "bunlar yanlış hesaba uygulanırdı. Windows güncellemeleri, sağlık kontrolü ve temizlik kullanılabilir.`n`n" +
@@ -1423,9 +1420,7 @@ function Test-HesapUyumu {
 
 $Pencere.Add_Loaded({
     Invoke-Guvenli {
-        $UI.SurumMetni.Text = "Sürüm $(Get-BakimSurumu)"; $UI.HakkindaSurum.Text = "Sürüm $(Get-BakimSurumu)"
-        $UI.MenuBilgisayar.Text = $env:COMPUTERNAME
-        $UI.MenuKullanici.Text = $env:USERNAME
+        $UI.HakkindaSurum.Text = "Sürüm $(Get-BakimSurumu)"
         Test-HesapUyumu
         $UI.AramaKutusu.Text = ''
         $kayitli = @((Get-BakimAyarlari).SeciliAdimlar)
