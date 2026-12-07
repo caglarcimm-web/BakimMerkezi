@@ -10,6 +10,8 @@ on:
       - '.github/workflows/yayin.yml'
       - 'Testler/**'
       - 'Kaynak/Derle.ps1'
+      - 'Kaynak/Kurulum.iss'
+      - 'Kaynak/KurulumDerle.ps1'
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,7 @@ jobs:
     outputs:
       version: ${{ steps.paket.outputs.version }}
       sha256: ${{ steps.paket.outputs.sha256 }}
+      setup_sha256: ${{ steps.kurulum.outputs.setup_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -64,10 +67,22 @@ jobs:
           $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Kurulum sihirbazi
+        id: kurulum
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
+          $setup = (.\Kaynak\KurulumDerle.ps1 | Select-Object -Last 1)
+          Copy-Item -LiteralPath $setup -Destination .
+          $sha = (Get-FileHash -LiteralPath (Split-Path $setup -Leaf) -Algorithm SHA256).Hash.ToLowerInvariant()
+          "setup_sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bakim-merkezi-paket
-          path: BakimMerkezi-*.zip
+          path: |
+            BakimMerkezi-*.zip
+            BakimMerkezi-Kurulum-*.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -89,11 +104,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.derle-ve-test.outputs.version }}
           EXPECTED_SHA: ${{ needs.derle-ve-test.outputs.sha256 }}
+          SETUP_SHA: ${{ needs.derle-ve-test.outputs.setup_sha256 }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           ZIP="BakimMerkezi-${VERSION}.zip"
+          SETUP="BakimMerkezi-Kurulum-${VERSION}.exe"
           printf '%s  %s\n' "$EXPECTED_SHA" "$ZIP" | sha256sum --check
+          printf '%s  %s\n' "$SETUP_SHA" "$SETUP" | sha256sum --check
           TAG="v${VERSION}"
           RELEASES="$(gh release list --limit 100 --json tagName,isDraft,isPrerelease)"
           if jq -e --arg tag "$TAG" '.[] | select(.tagName == $tag)' <<< "$RELEASES" >/dev/null; then
@@ -110,6 +128,6 @@ jobs:
             echo "Bu etiket zaten var; otomatik olarak degistirilmeyecek." >&2
             exit 1
           fi
-          printf 'Windows PowerShell 5.1 otomatik testleri basarili.\n\nSHA-256: `%s`\n\nKaynak commit: `%s`\n' "$EXPECTED_SHA" "$GITHUB_SHA" > release-notes.md
-          gh release create "$TAG" "$ZIP" --title "Bakim Merkezi $VERSION" --notes-file release-notes.md --generate-notes --target "$GITHUB_SHA" --latest
+          printf 'Windows PowerShell 5.1 otomatik testleri basarili.\n\nKurulum: BakimMerkezi-Kurulum-%s.exe\n\nSHA-256 (zip): `%s`\n\nKaynak commit: `%s`\n' "$VERSION" "$EXPECTED_SHA" "$GITHUB_SHA" > release-notes.md
+          gh release create "$TAG" "$ZIP" "$SETUP" --title "Bakim Merkezi $VERSION" --notes-file release-notes.md --generate-notes --target "$GITHUB_SHA" --latest
           gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fx "$ZIP"
