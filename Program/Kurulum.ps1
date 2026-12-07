@@ -2,8 +2,8 @@
 <#
     Uptoday - Kurulum / Kaldırma
     ---------------------------------------------
-    Kur.cmd bu betiği çağırır. Program şuraya kurulur:  %ProgramFiles%\Bakim Merkezi
-    Ayarlar ve raporlar şurada tutulur:                %ProgramData%\BakimMerkezi
+    Kur.cmd bu betiği çağırır. Program şuraya kurulur:  %ProgramFiles%\Uptoday
+    Ayarlar ve raporlar şurada tutulur:                %ProgramData%\Uptoday
     Başlat menüsü ve masaüstü kısayolu oluşturur, "Yüklü uygulamalar" listesine ekler.
     Kaldırma: Ayarlar > Uygulamalar > Yüklü uygulamalar > Uptoday > Kaldır
               (veya: Kurulum.ps1 -Kaldir)
@@ -16,10 +16,15 @@ param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0,
 $ErrorActionPreference = 'Stop'
 $UrunAdi   = 'Uptoday'
 $KisaAd    = 'Uptoday'
-$Hedef     = Join-Path $env:ProgramFiles 'Bakim Merkezi'
-$Veri      = Join-Path $env:ProgramData 'BakimMerkezi'
-$Anahtar   = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi'
-$GorevAdi  = 'Bilgisayar Bakim Araci'
+$Hedef     = Join-Path $env:ProgramFiles 'Uptoday'
+$Veri      = Join-Path $env:ProgramData 'Uptoday'
+$Anahtar   = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday'
+$GorevAdi  = 'Uptoday'
+# 5.4'ten önceki ("Bakım Merkezi") konumlar: kurulumda yenilerine taşınır, kaldırmada silinir
+$EskiHedef    = Join-Path $env:ProgramFiles 'Bakim Merkezi'
+$EskiVeri     = Join-Path $env:ProgramData 'BakimMerkezi'
+$EskiAnahtar  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi'
+$EskiGorevAdi = 'Bilgisayar Bakim Araci'
 $Kisayollar = @(
     (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$KisaAd.lnk"),
     (Join-Path $env:PUBLIC "Desktop\$KisaAd.lnk")
@@ -50,8 +55,8 @@ if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
 function Close-AcikProgram {
     if ($BekleId) { try { Wait-Process -Id $BekleId -Timeout 60 -ErrorAction Stop } catch {} }
     $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and
-                       $_.CommandLine.IndexOf("$Hedef\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+        Where-Object { $k = $_.CommandLine; $_.ProcessId -ne $PID -and $k -and
+                       ($Hedef, $EskiHedef | Where-Object { $k.IndexOf("$_\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 }) })
     if (-not $acik.Count) { return $true }
     if ($Sessiz) { throw 'Uptoday henüz kapanmadı; güncelleme ertelendi.' }
     if ($Sihirbaz) { throw 'Uptoday şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
@@ -66,23 +71,24 @@ try {
     if ($Kaldir) {
         if ((Show-Mesaj "$UrunAdi bu bilgisayardan kaldırılsın mı?" 'Question' 'YesNo') -ne 'Yes') { exit }
         if (-not (Close-AcikProgram)) { exit }
-        Unregister-ScheduledTask -TaskName $GorevAdi -Confirm:$false -ErrorAction SilentlyContinue
+        foreach ($g in $GorevAdi, $EskiGorevAdi) { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction SilentlyContinue }
         foreach ($k in $Kisayollar + $EskiKisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
-        Remove-Item -Path $Anahtar -Recurse -Force -ErrorAction SilentlyContinue
-        if ((Test-Path $Veri) -and (Show-Mesaj "Ayarlar ve bakım raporları da silinsin mi?`n`n$Veri" 'Question' 'YesNo') -eq 'Yes') {
-            Remove-Item -LiteralPath $Veri -Recurse -Force -ErrorAction SilentlyContinue
+        foreach ($a in $Anahtar, $EskiAnahtar) { Remove-Item -Path $a -Recurse -Force -ErrorAction SilentlyContinue }
+        $veriler = @($Veri, $EskiVeri | Where-Object { Test-Path -LiteralPath $_ })
+        if ($veriler.Count -and (Show-Mesaj "Ayarlar ve bakım raporları da silinsin mi?`n`n$($veriler -join "`n")" 'Question' 'YesNo') -eq 'Yes') {
+            foreach ($v in $veriler) { Remove-Item -LiteralPath $v -Recurse -Force -ErrorAction SilentlyContinue }
         }
         # Bu betik program klasöründen çalıştığı için klasörü birkaç saniye sonra ayrı bir işlem siler
         Set-Location $env:TEMP
         Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -WindowStyle Hidden `
-            -ArgumentList "/c ping 127.0.0.1 -n 4 >nul & rmdir /s /q `"$Hedef`""
+            -ArgumentList "/c ping 127.0.0.1 -n 4 >nul & rmdir /s /q `"$Hedef`" & rmdir /s /q `"$EskiHedef`""
         [void](Show-Mesaj "$UrunAdi kaldırıldı.")
         exit
     }
 
     # ================================================================ KURULUM ====
-    $kaynak = Split-Path (Split-Path $PSCommandPath)   # BakimMerkezi.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'BakimMerkezi.exe', 'OKUBENI.txt', 'Program\BakimAraci.ps1', 'Program\Kurulum.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
+    $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\BakimAraci.ps1', 'Program\Kurulum.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
     }
     if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
@@ -90,6 +96,7 @@ try {
     $surum = '?'
     if ((Get-Content (Join-Path $kaynak 'Program\Motor\BakimMotoru.psm1') -Raw -Encoding UTF8) -match "\`$script:Surum\s*=\s*'([^']+)'") { $surum = $Matches[1] }
     $eski = (Get-ItemProperty -Path $Anahtar -ErrorAction SilentlyContinue).DisplayVersion
+    if (-not $eski) { $eski = (Get-ItemProperty -Path $EskiAnahtar -ErrorAction SilentlyContinue).DisplayVersion }
     $eskiV = $eski -as [version]; $yeniV = $surum -as [version]
     $soru = if ($eski -and $eskiV -and $yeniV -and $eskiV -eq $yeniV) { "$UrunAdi $eski zaten kurulu. Yeniden kurulsun mu? (Ayarlarınız korunur.)" }
             elseif ($eski -and $eskiV -and $yeniV -and $eskiV -gt $yeniV) { "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" }
@@ -100,7 +107,7 @@ try {
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
     # Önce yanına kopyala, sonra değiştir: kopyalama yarıda kalırsa eski kurulum bozulmaz
     New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
-    $ogeler = @('Program','BakimMerkezi.exe','OKUBENI.txt')
+    $ogeler = @('Program','Uptoday.exe','OKUBENI.txt')
     # Önceki güncellemelerden kalan geçici klasörleri temizle; kurulum eksiksizse yedeklere gerek yoktur
     if (-not ($ogeler | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Hedef $_)) })) {
         Get-ChildItem -LiteralPath $Hedef -Directory -Force | Where-Object Name -match '^(Hazirlik|OncekiSurum)-[0-9a-f]{32}$' |
@@ -131,8 +138,8 @@ try {
     }
     Remove-Item -LiteralPath $yeniKlasor, $yedekKlasor -Recurse -Force -ErrorAction SilentlyContinue
     Get-ChildItem -LiteralPath (Join-Path $Hedef 'Program') -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
-    Unblock-File -LiteralPath (Join-Path $Hedef 'BakimMerkezi.exe') -ErrorAction SilentlyContinue
-    $exe = Join-Path $Hedef 'BakimMerkezi.exe'
+    Unblock-File -LiteralPath (Join-Path $Hedef 'Uptoday.exe') -ErrorAction SilentlyContinue
+    $exe = Join-Path $Hedef 'Uptoday.exe'
 
     # Kısayollar
     foreach ($k in $EskiKisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
@@ -156,12 +163,28 @@ try {
     foreach ($a in 'NoModify', 'NoRepair') { New-ItemProperty -Path $Anahtar -Name $a -Value 1 -PropertyType DWord -Force | Out-Null }
     New-ItemProperty -Path $Anahtar -Name EstimatedSize -Value $boyutKB -PropertyType DWord -Force | Out-Null
 
-    # Haftalık bakım açıksa yeni konumu kullanacak şekilde yeniden kaydet
-    if (Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue) {
+    # Ayarlar ve raporlar (ProgramData\BakimMerkezi -> ProgramData\Uptoday) program ilk açılışta Initialize-Bakim ile taşınır.
+
+    # Haftalık bakım açıksa (eski veya yeni adla) yeni konumu ve adı kullanacak şekilde yeniden kaydet
+    $eskiGorev = Get-ScheduledTask -TaskName $EskiGorevAdi -ErrorAction SilentlyContinue
+    if ($eskiGorev -or (Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue)) {
         Import-Module (Join-Path $Hedef 'Program\Motor\BakimMotoru.psm1') -Force -DisableNameChecking
         Initialize-Bakim -Kok (Join-Path $Hedef 'Program')
-        $h = Get-HaftalikBakim
-        if ($null -ne $h.Gun -and $h.Saat) { Set-HaftalikBakim -Gun $h.Gun -Saat $h.Saat -BetikYolu (Join-Path $Hedef 'Program\BakimAraci.ps1') }
+        $h = Get-HaftalikBakim -GorevAdi $(if ($eskiGorev) { $EskiGorevAdi } else { $GorevAdi })
+        if ($null -ne $h.Gun -and $h.Saat) {
+            Set-HaftalikBakim -Gun $h.Gun -Saat $h.Saat -BetikYolu (Join-Path $Hedef 'Program\BakimAraci.ps1')
+            if ($eskiGorev) { Unregister-ScheduledTask -TaskName $EskiGorevAdi -Confirm:$false -ErrorAction SilentlyContinue }
+        }
+    }
+
+    # Eski kurulum kaydını ve klasörünü kaldır (program dosyaları artık yeni klasörde)
+    Remove-Item -Path $EskiAnahtar -Recurse -Force -ErrorAction SilentlyContinue
+    if ((Test-Path -LiteralPath $EskiHedef) -and $EskiHedef -ine $Hedef) {
+        Remove-Item -LiteralPath $EskiHedef -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $EskiHedef) {   # kilitli bir dosya kaldıysa birkaç saniye sonra yeniden dene
+            Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -WindowStyle Hidden `
+                -ArgumentList "/c ping 127.0.0.1 -n 6 >nul & rmdir /s /q `"$EskiHedef`""
+        }
     }
 
     if ($Sessiz) { Start-Process -FilePath $exe; exit 0 }

@@ -2,7 +2,7 @@
 <#
     Uptoday - Başlatıcı
     ------------------------------------
-    Programı açmak için üst klasördeki BakimMerkezi.exe kullanılır (bu betiği çağırır).
+    Programı açmak için üst klasördeki Uptoday.exe kullanılır (bu betiği çağırır).
       (parametresiz)  -> pencereli arayüz açılır
       -Otomatik       -> arayüzsüz tam bakım yapar (haftalık zamanlanmış görev bunu kullanır),
                          bitince Windows bildirimi gösterir ve raporu açar.
@@ -21,7 +21,7 @@ function Test-Yonetici {
 
 function Show-BaslangicHatasi([string]$Metin) {
     try {
-        $raporlar = Join-Path $env:ProgramData 'BakimMerkezi\Raporlar'
+        $raporlar = Join-Path $env:ProgramData 'Uptoday\Raporlar'
         New-Item -ItemType Directory -Path $raporlar -Force | Out-Null
         Add-Content -Path (Join-Path $raporlar 'Hata.log') -Value "$(Get-Date -Format 's')  $Metin" -Encoding UTF8
     } catch {}
@@ -43,7 +43,7 @@ if (-not (Test-Yonetici)) {
 }
 
 # Aynı anda iki kopya (iki pencere ya da pencere + haftalık görev) çalışmasın
-$script:TekKopya = New-Object System.Threading.Mutex($false, 'Global\BakimMerkezi')
+$script:TekKopya = New-Object System.Threading.Mutex($false, 'Global\Uptoday')
 $sahip = $false
 try { $sahip = $script:TekKopya.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
 if (-not $sahip) {
@@ -126,6 +126,6 @@ try {
 } catch {
     [void](Send-HataRaporu -Bolum Baslangic -Kod $_.Exception.HResult -Bekle)
     Show-BaslangicHatasi ("Arayüz açılamadı:`n$($_.Exception.Message)`n`n$($_.InvocationInfo.PositionMessage)`n`n" +
-                          "Arayüzsüz bakım için: BakimMerkezi.exe -Otomatik")
+                          "Arayüzsüz bakım için: Uptoday.exe -Otomatik")
     exit 1
 }

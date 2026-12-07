@@ -1,7 +1,7 @@
 # Gizlilik / Privacy
 
 Uptoday kişisel veri toplamaz. Bakım raporları, ayarlar ve kayıtlar yalnızca bilgisayarınızda
-(`C:\ProgramData\BakimMerkezi`) tutulur ve hiçbir yere gönderilmez.
+(`C:\ProgramData\Uptoday`) tutulur ve hiçbir yere gönderilmez.
 
 Programın kendisinin yaptığı ağ bağlantıları:
 

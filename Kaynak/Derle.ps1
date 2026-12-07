@@ -1,10 +1,10 @@
 ﻿#Requires -Version 5.1
-# BakimMerkezi.exe ve simgesini üretir. Windows'ta hazır gelen .NET Framework derleyicisini kullanır; indirme gerekmez.
+# Uptoday.exe ve simgesini üretir. Windows'ta hazır gelen .NET Framework derleyicisini kullanır; indirme gerekmez.
 #   powershell -ExecutionPolicy Bypass -File Kaynak\Derle.ps1
 $ErrorActionPreference = 'Stop'
 $kaynak = $PSScriptRoot
 $kok    = Split-Path $kaynak
-$simge  = Join-Path $kok 'Program\BakimMerkezi.ico'
+$simge  = Join-Path $kok 'Program\Uptoday.ico'
 
 # --- Simge: mavi kare üzerinde beyaz anahtar (Segoe MDL2 "Repair" glifi), PNG içeren çok boyutlu ICO
 Add-Type -AssemblyName System.Drawing
@@ -43,8 +43,8 @@ Write-Host "Simge: $simge"
 # --- Başlatıcı exe
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-$exe = Join-Path $kok 'BakimMerkezi.exe'
+$exe = Join-Path $kok 'Uptoday.exe'
 & $csc /nologo /target:winexe /optimize+ /codepage:65001 "/out:$exe" "/win32icon:$simge" `
-    "/win32manifest:$(Join-Path $kaynak 'BakimMerkezi.manifest')" /reference:System.Windows.Forms.dll (Join-Path $kaynak 'Baslatici.cs')
+    "/win32manifest:$(Join-Path $kaynak 'Uptoday.manifest')" /reference:System.Windows.Forms.dll (Join-Path $kaynak 'Baslatici.cs')
 if ($LASTEXITCODE -ne 0) { throw "Derleme başarısız (kod $LASTEXITCODE)" }
 Write-Host "Başlatıcı: $exe"

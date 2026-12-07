@@ -1,9 +1,9 @@
 ﻿#Requires -Version 5.1
 # Kurulum sihirbazını derler: cikti\Uptoday-Kurulum-<sürüm>.exe
-# Gereken: Inno Setup 6 (https://jrsoftware.org/isinfo.php) ve önceden Kaynak\Derle.ps1 ile üretilmiş BakimMerkezi.exe
+# Gereken: Inno Setup 6 (https://jrsoftware.org/isinfo.php) ve önceden Kaynak\Derle.ps1 ile üretilmiş Uptoday.exe
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
-if (-not (Test-Path (Join-Path $kok 'BakimMerkezi.exe'))) { throw 'Önce Kaynak\Derle.ps1 ile BakimMerkezi.exe derlenmeli.' }
+if (-not (Test-Path (Join-Path $kok 'Uptoday.exe'))) { throw 'Önce Kaynak\Derle.ps1 ile Uptoday.exe derlenmeli.' }
 
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1

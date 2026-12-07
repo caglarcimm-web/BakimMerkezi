@@ -12,9 +12,9 @@ $Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReade
 # Görev çubuğunda PowerShell yerine programın kendi adı ve simgesi görünsün
 try {
     Add-Type -Namespace BakimMerkezi -Name Kabuk -MemberDefinition '[DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);' -ErrorAction Stop
-    [void][BakimMerkezi.Kabuk]::SetCurrentProcessExplicitAppUserModelID('BakimMerkezi.Uygulama')
+    [void][BakimMerkezi.Kabuk]::SetCurrentProcessExplicitAppUserModelID('Uptoday.Uygulama')
 } catch {}
-$SimgeYolu = Join-Path $Kok 'BakimMerkezi.ico'
+$SimgeYolu = Join-Path $Kok 'Uptoday.ico'
 if (Test-Path $SimgeYolu) { try { $Pencere.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$SimgeYolu) } catch {} }
 
 $UI = @{}

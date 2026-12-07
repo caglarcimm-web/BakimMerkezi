@@ -246,7 +246,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
     if ($donanimGercek.Count -ne 10) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
     if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
     # Isolated CI registry fixture; never points to the host's actual startup keys.
-    $testRoot = 'HKCU:\Software\BakimMerkezi-Integration-' + [guid]::NewGuid().ToString('N')
+    $testRoot = 'HKCU:\Software\Uptoday-Integration-' + [guid]::NewGuid().ToString('N')
     $testRun = Join-Path $testRoot 'Run'; $testApproval = Join-Path $testRoot 'Approval'
     $testData = Join-Path $env:RUNNER_TEMP ('BakimRegistry-' + [guid]::NewGuid().ToString('N'))
     New-Item -Path $testRoot -ErrorAction Stop | Out-Null
@@ -304,6 +304,20 @@ foreach ($r in @(@{A='https://github.com/caglarcimm-web/BakimMerkezi/releases/do
     $mesaj = try { Get-GuncellemePaketi -Yeni ([pscustomobject]@{ZipAdres=$r.A;ZipOzet='gecersiz';Surum='9.9'}); '' } catch { $_.Exception.Message }
     $reddedildi = $mesaj -like '*beklenmeyen*'
     if ($reddedildi -eq $r.K) { throw "Guncelleme adresi denetimi hatali: $($r.A)" }
+}
+# Eski ad (ProgramData\BakimMerkezi) ayar klasoru bir kez Uptoday'e tasinir; sahte ProgramData ile, sistem degismez
+$gercekPD = $env:ProgramData
+$sahtePD = Join-Path ([IO.Path]::GetTempPath()) ('UptodayGecis-' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Path (Join-Path $sahtePD 'BakimMerkezi') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $sahtePD 'BakimMerkezi\Durum.json') -Value '{"SonRapor":"C:\\ProgramData\\BakimMerkezi\\Raporlar\\r.html"}' -Encoding UTF8
+    $env:ProgramData = $sahtePD
+    Initialize-Bakim -Kok (Join-Path $kok 'Program')
+    $durum = Get-Content -LiteralPath (Join-Path $sahtePD 'Uptoday\Durum.json') -Raw -ErrorAction Stop
+    if ((Test-Path -LiteralPath (Join-Path $sahtePD 'BakimMerkezi')) -or $durum -notlike '*ProgramData\\Uptoday\\Raporlar*') { throw 'Eski veri klasoru tasinmadi.' }
+} finally {
+    $env:ProgramData = $gercekPD
+    Remove-Item -LiteralPath $sahtePD -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0

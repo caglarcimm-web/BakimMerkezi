@@ -32,7 +32,7 @@ Lisans: [MIT](LICENSE).
 ## Geliştirme
 
 - `Program\` — PowerShell + WPF uygulaması (`Motor\BakimMotoru.psm1` bakım işlemleri, `Arayuz\` pencere)
-- `Kaynak\` — `BakimMerkezi.exe` başlatıcısının kaynağı; `Kaynak\Derle.ps1` ile derlenir (Windows'taki yerleşik C# derleyicisi)
+- `Kaynak\` — `Uptoday.exe` başlatıcısının kaynağı; `Kaynak\Derle.ps1` ile derlenir (Windows'taki yerleşik C# derleyicisi)
 - `Kaynak\Kurulum.iss` — kurulum sihirbazı (Inno Setup 6); `Kaynak\KurulumDerle.ps1` ile derlenir
 
 Yeni sürüm: `BakimMotoru.psm1` içindeki `$script:Surum` değerini ve `Kaynak\` içindeki exe/manifest sürümünü artırıp
