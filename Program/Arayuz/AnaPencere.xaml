@@ -899,11 +899,19 @@
                 <TabItem x:Name="AracSekmeWindows" Header="Windows uygulamaları">
                     <Border x:Name="GereksizKart" Style="{StaticResource Kart}" Margin="6">
                         <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                             <StackPanel>
                             <TextBlock Text="Gereksiz Windows uygulamaları" Style="{StaticResource KartBaslik}"/>
                             <TextBlock Style="{StaticResource Soluk}" Margin="0,-4,0,8"
                                        Text="Windows ile birlikte gelen, çoğu kişinin kullanmadığı uygulamalar. &quot;Önerilir&quot; olanlar seçili gelir; &quot;İsteğe bağlı&quot; olanları kullanmıyorsanız siz seçin. Yalnızca sizin hesabınızdan kaldırılır; çoğu Microsoft Store'dan geri yüklenebilir (geri yüklenemeyenler belirtilir)."/>
+                            <StackPanel x:Name="GereksizIslemPaneli" Margin="0,4,0,6">
+                                <TextBlock x:Name="GereksizOzet" Text="Listelemek için &quot;Tara&quot;ya basın." Style="{StaticResource Soluk}" Margin="0,0,0,6"/>
+                                <WrapPanel>
+                                <Button x:Name="BtnGereksizTara" Content="Tara" Style="{StaticResource IkincilDugme}"/>
+                                <Button x:Name="BtnGereksizKaldir" Content="Seçilenleri Kaldır..." IsEnabled="False" Style="{StaticResource TehlikeDugme}"/>
+                                <Button x:Name="BtnGereksizStore" Content="Kaldırılanları geri yükle..." Style="{StaticResource IkincilDugme}"/>
+                                </WrapPanel>
+                            </StackPanel>
                             </StackPanel>
                             <DataGrid Grid.Row="1" x:Name="GereksizGrid">
                                 <DataGrid.Columns>
@@ -920,14 +928,6 @@
                                     <DataGridTextColumn Header="Açıklama" Binding="{Binding Aciklama}" Width="*" IsReadOnly="True"/>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <StackPanel Grid.Row="2" Margin="0,8,0,0">
-                                <TextBlock x:Name="GereksizOzet" Text="Listelemek için &quot;Tara&quot;ya basın." Style="{StaticResource Soluk}" Margin="0,0,0,6"/>
-                                <WrapPanel>
-                                <Button x:Name="BtnGereksizTara" Content="Tara" Style="{StaticResource IkincilDugme}"/>
-                                <Button x:Name="BtnGereksizKaldir" Content="Seçilenleri Kaldır..." Style="{StaticResource TehlikeDugme}"/>
-                                <Button x:Name="BtnGereksizStore" Content="Kaldırılanları geri yükle..." Style="{StaticResource IkincilDugme}"/>
-                                </WrapPanel>
-                            </StackPanel>
                         </Grid>
                     </Border>
                 </TabItem>
@@ -938,12 +938,12 @@
                             <StackPanel>
                             <TextBlock Text="Sistem denetimi" Style="{StaticResource KartBaslik}"/>
                             <TextBlock Style="{StaticResource Soluk}" TextWrapping="Wrap" Text="Windows hizmetlerini ve geçersiz başlangıç kayıtlarını inceleyin. Bu tarama hiçbir hizmeti durdurmaz veya kayıt silmez."/>
-                            <WrapPanel Margin="0,10,0,6">
+                            <WrapPanel Margin="0,4,0,2">
                                 <Button x:Name="BtnSistemDenetimi" Content="Denetle" Style="{StaticResource AnaDugme}"/>
                                 <TextBlock x:Name="SistemDenetimOzet" Text="Henüz denetlenmedi." VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </WrapPanel>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="Windows hizmetleri" FontWeight="SemiBold" Margin="0,10,0,5"/>
+                            <TextBlock Grid.Row="1" Text="Windows hizmetleri" FontWeight="SemiBold" Margin="0,3,0,2"/>
                             <DataGrid Grid.Row="2" x:Name="HizmetGrid" IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Hizmet" Binding="{Binding Ad}" Width="2*"/>
@@ -953,7 +953,7 @@
                                     <DataGridTextColumn Header="Dosya" Binding="{Binding Dosya}" Width="3*"/>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <TextBlock Grid.Row="3" Text="Başlangıç kalıntısı adayları" FontWeight="SemiBold" Margin="0,14,0,5"/>
+                            <TextBlock Grid.Row="3" Text="Başlangıç kalıntısı adayları" FontWeight="SemiBold" Margin="0,4,0,2"/>
                             <DataGrid Grid.Row="4" x:Name="KalintiBaslangicGrid" IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Kayıt" Binding="{Binding Ad}" Width="1.5*"/>
@@ -964,30 +964,9 @@
                             </DataGrid>
                             <WrapPanel Grid.Row="5" Margin="0,8,0,0">
                                 <Button x:Name="BtnBaslangicKalintiSil" Content="Seçili onay kalıntısını kaldır" IsEnabled="False" Style="{StaticResource IkincilDugme}"/>
-                                <TextBlock Text="Yalnızca karşılığı olmayan başlangıç onay kayıtları kaldırılabilir. Dosyalar silinmez; kayıt yedeklenir." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <TextBlock Text="Dosyalar silinmez; kayıt yedeklenir." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="270" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </WrapPanel>
                         </Grid>
-                    </Border>
-                </TabItem>
-                <TabItem x:Name="AracSekmeHizli" Header="Hızlı araçlar">
-                    <Border Style="{StaticResource Kart}" Margin="6" VerticalAlignment="Top">
-                        <StackPanel>
-                            <TextBlock Text="Hızlı araçlar" Style="{StaticResource KartBaslik}"/>
-                            <WrapPanel x:Name="AracPanel">
-                                <Button Tag="geriyukleme"   Content="Geri yükleme noktası oluştur" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="ms-settings:windowsupdate" Content="Windows Update ayarları" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="ms-windows-store://downloadsandupdates" Content="Microsoft Store güncellemeleri" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="intel"         Content="Intel sürücü tarayıcısı" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="devmgmt.msc"   Content="Aygıt Yöneticisi" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="taskmgr.exe"   Content="Görev Yöneticisi" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="ms-settings:startupapps" Content="Başlangıç uygulamaları" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="ms-settings:appsfeatures" Content="Yüklü uygulamalar" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="cleanmgr.exe"  Content="Disk Temizleme" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="rstrui.exe"    Content="Sistem Geri Yükleme" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="perfmon.exe /rel" Content="Güvenilirlik İzleyicisi" Style="{StaticResource IkincilDugme}"/>
-                                <Button Tag="windowsdefender:" Content="Windows Güvenliği" Style="{StaticResource IkincilDugme}"/>
-                            </WrapPanel>
-                        </StackPanel>
                     </Border>
                 </TabItem>
                 <TabItem x:Name="AracSekmeTemizlik" Header="Temizlik">
@@ -1060,6 +1039,27 @@
                                 <Button x:Name="BtnKlasorSil" Content="Seçili Klasörü Sil" Style="{StaticResource TehlikeDugme}"/>
                             </WrapPanel>
                         </Grid>
+                    </Border>
+                </TabItem>
+                <TabItem x:Name="AracSekmeHizli" Header="Hızlı araçlar">
+                    <Border Style="{StaticResource Kart}" Margin="6" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="Hızlı araçlar" Style="{StaticResource KartBaslik}"/>
+                            <WrapPanel x:Name="AracPanel">
+                                <Button Tag="geriyukleme"   Content="Geri yükleme noktası oluştur" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="ms-settings:windowsupdate" Content="Windows Update ayarları" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="ms-windows-store://downloadsandupdates" Content="Microsoft Store güncellemeleri" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="intel"         Content="Intel sürücü tarayıcısı" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="devmgmt.msc"   Content="Aygıt Yöneticisi" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="taskmgr.exe"   Content="Görev Yöneticisi" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="ms-settings:startupapps" Content="Başlangıç uygulamaları" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="ms-settings:appsfeatures" Content="Yüklü uygulamalar" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="cleanmgr.exe"  Content="Disk Temizleme" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="rstrui.exe"    Content="Sistem Geri Yükleme" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="perfmon.exe /rel" Content="Güvenilirlik İzleyicisi" Style="{StaticResource IkincilDugme}"/>
+                                <Button Tag="windowsdefender:" Content="Windows Güvenliği" Style="{StaticResource IkincilDugme}"/>
+                            </WrapPanel>
+                        </StackPanel>
                     </Border>
                 </TabItem>
             </TabControl>

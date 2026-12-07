@@ -162,7 +162,8 @@ function Complete-Is {
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama durduruldu.'; Restore-DonanimTablosu }
         if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $script:SonOzetZamani = [datetime]::MinValue; $UI.PuanBaslik.Text = 'Okuma durduruldu'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden okuyabilirsiniz.' }
         if ($is.Baslik -eq 'Uygulamalar kaldırılıyor') { Start-GereksizTarama }
-        elseif ($is.Baslik -eq 'Uygulama kaldırılıyor') { Start-KuruluTarama }
+        elseif ($is.Baslik -eq 'Uygulama kaldırılıyor') { Show-Kutu 'Bekleme durduruldu. Harici yükleyici hâlâ çalışıyor olabilir; tamamlanınca listeyi yeniden tarayın.' 'Warning'; Start-KuruluTarama }
+        elseif ($is.Baslik -eq 'Gelişmiş temizlik uygulanıyor') { Start-TemizlikTarama }
         return
     }
     if ($Sync.Hata) {
@@ -189,6 +190,7 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     Update-KalintiSilDugmesi
     Update-TemizlikSecim
     Update-KuruluSecim
+    Update-GereksizSecim
     # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
@@ -810,20 +812,24 @@ function Start-KuruluKaldir {
     [void](Start-Is -Baslik 'Uygulama kaldırılıyor' -Parametre $p -Kod {
         $durum=Remove-KuruluProgram $P
         $envanter=Get-KuruluProgramlar
-        $kalintilar=@()
-        if ($durum -eq 'Tamam' -and $P.Ad.Length -ge 3) { $kalintilar=@(Find-ProgramKalinti -Aranan $P.Ad) }
-        $Sync.Sonuc=[pscustomobject]@{Durum=$durum;Envanter=$envanter;Kalintilar=$kalintilar;Ad=$P.Ad}
+        $kalintilar=@(); $kalintiHata=$false
+        if ($durum -eq 'Tamam' -and $P.Ad.Length -ge 3) {
+            try { $kalintilar=@(Find-ProgramKalinti -Aranan $P.Ad) }
+            catch { $kalintiHata=$true }
+        }
+        $Sync.Sonuc=[pscustomobject]@{Durum=$durum;Envanter=$envanter;Kalintilar=$kalintilar;Ad=$P.Ad;KalintiHata=$kalintiHata}
     } -Bitince {
         if (-not $Sync.Sonuc) { return }
         $r=$Sync.Sonuc
         Set-KuruluTablosu $r.Envanter
         if ($r.Durum -eq 'Tamam') {
-            $script:SonArama=$r.Ad; $UI.AramaKutusu.Text=$r.Ad
+            $script:SonArama=$r.Ad; $script:SonTaramaTuru='Arama'; $UI.AramaKutusu.Text=$r.Ad
             $UI.MenuArac.IsChecked=$true
             $UI.AracSekmeKalinti.IsSelected=$true
             Set-AramaTablosu $r.Kalintilar
             $UI.AramaGrid.BringIntoView()
-            Show-Kutu "Uygulama kaldırıldı. Kalıntı incelemesi tamamlandı; hiçbir kalıntı otomatik silinmedi."
+            if ($r.KalintiHata) { Show-Kutu "Uygulama kaldırıldı ancak kalıntı taraması tamamlanamadı. Yeniden tarayabilirsiniz." 'Warning' }
+            else { Show-Kutu "Uygulama kaldırıldı. Kalıntı incelemesi tamamlandı; hiçbir kalıntı otomatik silinmedi." }
         } elseif ($r.Durum -eq 'Iptal') { Show-Kutu 'Kaldırma iptal edildi.' }
         else { Show-Kutu "Kaldırma doğrulanamadı ($($r.Durum)). Listeyi yenileyip kontrol edin." 'Warning' }
     })
@@ -946,6 +952,11 @@ function Invoke-Arac([string]$Komut) {
 # ------------------------------------------------------------ Gereksiz uygulamalar
 $script:GereksizTablosu = $null
 
+function Update-GereksizSecim {
+    $secili = if ($script:GereksizTablosu) { @($script:GereksizTablosu.Rows | Where-Object { $_['Sec'] -eq $true }).Count } else { 0 }
+    $UI.BtnGereksizKaldir.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and $secili -gt 0)
+}
+
 function Set-GereksizTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
@@ -960,6 +971,8 @@ function Set-GereksizTablosu($Liste) {
     }
     $script:GereksizTablosu = $t
     $UI.GereksizGrid.ItemsSource = $t.DefaultView
+    $t.add_ColumnChanged({ Update-GereksizSecim })
+    Update-GereksizSecim
     $oneri = @($Liste | Where-Object { $_ -and $_.Oneri -eq 'Önerilir' }).Count
     $UI.GereksizOzet.Text = if ($t.Rows.Count -eq 0) { 'Kaldırma listesinde uygulama bulunamadı.' }
         elseif ($oneri) { "$($t.Rows.Count) uygulama bulundu; $oneri tanesi öneri listesinde." }
@@ -974,7 +987,7 @@ function Start-GereksizTarama {
 }
 
 function Start-GereksizKaldirma {
-    if ($script:Is) { return }
+    if ($script:Is -or $script:FarkliHesap) { return }
     if (-not $script:GereksizTablosu) { Show-Kutu 'Önce "Tara" ile listeyi oluşturun.'; return }
     [void]$UI.GereksizGrid.CommitEdit(); [void]$UI.GereksizGrid.CommitEdit()
     $secili = @($script:GereksizTablosu.Rows | Where-Object { $_['Sec'] -eq $true } |

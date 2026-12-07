@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -86,7 +86,7 @@ try {
         $Pencere.Content.UpdateLayout()
     }
     Show-Sayfa 'Arac'
-    Assert-Test ($UI.SayfaArac.Items.Count -eq 5 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeKalinti) 'Tools tabs order incorrect.'
+    Assert-Test ($UI.SayfaArac.Items.Count -eq 5 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeSistem -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[3] -eq $UI.AracSekmeKalinti -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeHizli) 'Tools tabs order incorrect.'
     foreach ($test in @(
         @{Tab='AracSekmeWindows';Grid='GereksizGrid'},
         @{Tab='AracSekmeSistem';Grid='HizmetGrid'},
@@ -98,6 +98,16 @@ try {
         $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,960,600))
         $Pencere.Content.UpdateLayout()
         Assert-Test ($UI[$test.Grid].Visibility -eq 'Visible' -and $UI[$test.Grid].ActualHeight -gt 60) "Tools table collapsed or too small: $($test.Grid)"
+        if ($test.Grid -eq 'GereksizGrid') {
+            $origin = [System.Windows.Point]::new(0,0)
+            $toolbarY = $UI.GereksizIslemPaneli.TranslatePoint($origin,$UI.GereksizKart).Y
+            $gridY = $UI.GereksizGrid.TranslatePoint($origin,$UI.GereksizKart).Y
+            Assert-Test ($toolbarY -lt $gridY -and $UI.GereksizIslemPaneli.ActualHeight -gt 0) 'Windows apps toolbar is not above the table.'
+        }
+        $Pencere.Content.Measure([System.Windows.Size]::new(910,480))
+        $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,910,480))
+        $Pencere.Content.UpdateLayout()
+        Assert-Test ($UI[$test.Grid].ActualHeight -gt 60) "Compact tools table too small: $($test.Grid)"
     }
     $UI.AracSekmeHizli.IsSelected=$true
     $Pencere.Content.UpdateLayout()
@@ -156,6 +166,11 @@ try {
     Assert-Test ($UI.BaslangicGrid.Items.Count -eq 1) 'Startup list failed.'
     Set-GereksizTablosu @([pscustomobject]@{Ad='Test';Oneri='Test';Aciklama='Test';Paket='Test';Pfn='Test';GeriYuklenebilir=$true})
     Assert-Test ($UI.GereksizGrid.Items.Count -eq 1 -and $UI.GereksizOzet.Text -notmatch '\b0\b') 'App removal list failed.'
+    Assert-Test (-not $UI.BtnGereksizKaldir.IsEnabled) 'Windows removal enabled without selection.'
+    $script:GereksizTablosu.Rows[0]['Sec']=$true
+    Assert-Test ($UI.BtnGereksizKaldir.IsEnabled) 'Windows removal disabled with selection.'
+    $script:GereksizTablosu.Rows[0]['Sec']=$false
+    Assert-Test (-not $UI.BtnGereksizKaldir.IsEnabled) 'Windows removal enabled after deselection.'
     Set-AramaTablosu @([pscustomobject]@{Tur='Test';Ad='Test';Bilgi='Test';Konum='Test'})
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1) 'Search result list failed.'
     $UI.BtnDiskIncele.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
