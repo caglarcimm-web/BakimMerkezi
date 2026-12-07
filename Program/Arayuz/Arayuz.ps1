@@ -162,11 +162,13 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara', 'BtnHataTest', 'BtnDiskIncele')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara', 'BtnHataTest', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
     Update-KalintiSilDugmesi
+    Update-TemizlikSecim
+    Update-KuruluSecim
     # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
@@ -282,7 +284,7 @@ $Zamanlayici.Add_Tick({
 $script:Sayfalar = [ordered]@{
     Genel    = @('SayfaGenel',    'Genel Bakış',  'Bilgisayarınızın genel durumu')
     Bakim    = @('SayfaBakim',    'Bakım',        'Güncelleme, sağlık kontrolü ve temizlik')
-    Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamaların güncelleme durumu')
+    Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamalar, güncellemeler ve kaldırma')
     Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayar açılırken kendiliğinden başlayan programlar')
     Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz Windows uygulamaları, program arama ve Windows araçları')
     Donanim  = @('SayfaDonanim',  'Donanım',      'Bilgisayarınızın temel donanım bileşenleri')
@@ -713,6 +715,72 @@ function Start-SeciliGuncelleme {
         })
 }
 
+$script:KuruluEnvanter = $null
+function Update-KuruluSecim {
+    $p=$UI.KuruluGrid.SelectedItem
+    $hazir=-not $script:Is -and -not $script:FarkliHesap
+    $UI.BtnKuruluKaldir.IsEnabled=[bool]($hazir -and $p -and $p.Yontem -in 'MSI','Store')
+    $UI.BtnKuruluKalinti.IsEnabled=[bool]($hazir -and $p -and $p.Ad.Length -ge 3)
+}
+
+function Update-KuruluFiltre {
+    if (-not $script:KuruluEnvanter) { return }
+    $q=$UI.KuruluFiltre.Text.Trim()
+    $liste=@($script:KuruluEnvanter.Liste | Where-Object { -not $q -or $_.Ad.IndexOf($q,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Yayinci.IndexOf($q,[StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    $UI.KuruluGrid.ItemsSource=$liste
+    $UI.KuruluOzet.Text="$($liste.Count) / $(@($script:KuruluEnvanter.Liste).Count) uygulama"
+    if ($script:KuruluEnvanter.Kismi) { $UI.KuruluOzet.Text += ' · Envanter kısmi; bazı kaynaklar okunamadı.' }
+    Update-KuruluSecim
+}
+
+function Set-KuruluTablosu($Sonuc) {
+    $script:KuruluEnvanter=$Sonuc
+    Update-KuruluFiltre
+}
+
+function Start-KuruluTarama {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $UI.KuruluOzet.Text='Kurulu uygulamalar taranıyor...'
+    [void](Start-Is -Baslik 'Kurulu uygulamalar taranıyor' -Kod { $Sync.Sonuc=Get-KuruluProgramlar } -Bitince { if ($Sync.Sonuc) { Set-KuruluTablosu $Sync.Sonuc } })
+}
+
+function Start-KuruluKalinti {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $p=$UI.KuruluGrid.SelectedItem
+    if (-not $p -or $p.Ad.Length -lt 3) { return }
+    $UI.AramaKutusu.Text=$p.Ad
+    $UI.MenuArac.IsChecked=$true
+    Start-ProgramArama
+    $UI.AramaGrid.BringIntoView()
+}
+
+function Start-KuruluKaldir {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $p=$UI.KuruluGrid.SelectedItem
+    if (-not $p -or $p.Yontem -notin 'MSI','Store') { return }
+    if (-not (Confirm-Kutu "'$($p.Ad)' kaldırılacak. Uygulama verileri de kaybolabilir. İşlem geri alınamayabilir. Devam edilsin mi?")) { return }
+    $UI.KuruluOzet.Text="Kaldırılıyor: $($p.Ad)"
+    [void](Start-Is -Baslik 'Uygulama kaldırılıyor' -Parametre $p -Kod {
+        $durum=Remove-KuruluProgram $P
+        $envanter=Get-KuruluProgramlar
+        $kalintilar=@()
+        if ($durum -eq 'Tamam' -and $P.Ad.Length -ge 3) { $kalintilar=@(Find-ProgramKalinti -Aranan $P.Ad) }
+        $Sync.Sonuc=[pscustomobject]@{Durum=$durum;Envanter=$envanter;Kalintilar=$kalintilar;Ad=$P.Ad}
+    } -Bitince {
+        if (-not $Sync.Sonuc) { return }
+        $r=$Sync.Sonuc
+        Set-KuruluTablosu $r.Envanter
+        if ($r.Durum -eq 'Tamam') {
+            $script:SonArama=$r.Ad; $UI.AramaKutusu.Text=$r.Ad
+            $UI.MenuArac.IsChecked=$true
+            Set-AramaTablosu $r.Kalintilar
+            $UI.AramaGrid.BringIntoView()
+            Show-Kutu "Uygulama kaldırıldı. Kalıntı incelemesi tamamlandı; hiçbir kalıntı otomatik silinmedi."
+        } elseif ($r.Durum -eq 'Iptal') { Show-Kutu 'Kaldırma iptal edildi.' }
+        else { Show-Kutu "Kaldırma doğrulanamadı ($($r.Durum)). Listeyi yenileyip kontrol edin." 'Warning' }
+    })
+}
+
 # ------------------------------------------------------------ Araçlar -----------
 $script:AramaTablosu = $null
 $script:SonArama = ''
@@ -756,6 +824,52 @@ function Start-DiskInceleme {
     $script:SonArama = 'Disk temizlik adayları'
     $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
     [void](Start-Is -Baslik 'Disk temizlik adayları' -Kod { $Sync.Sonuc = @(Get-GelismisDiskIncelemesi) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
+}
+
+function Update-TemizlikSecim {
+    $secili = @($UI.TemizlikGrid.SelectedItems)
+    $bayt = ($secili | Measure-Object -Property Bayt -Sum).Sum
+    $UI.TemizlikSecim.Text = if ($secili.Count) { ('{0} dosya seçildi · yaklaşık {1:N2} MB' -f $secili.Count,($bayt/1MB)) } else { 'Seçili dosya yok.' }
+    $hazir = -not $script:Is -and -not $script:FarkliHesap
+    $UI.BtnTemizlikTum.IsEnabled = [bool]($hazir -and $UI.TemizlikGrid.Items.Count -gt 0)
+    $UI.BtnTemizlikSecimYok.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
+    $UI.BtnTemizlikUygula.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
+}
+
+function Set-TemizlikTablosu($Sonuc) {
+    $UI.TemizlikGrid.ItemsSource = @($Sonuc.Dosyalar)
+    $UI.TemizlikGrid.UnselectAll()
+    $bayt = ($Sonuc.Dosyalar | Measure-Object -Property Bayt -Sum).Sum
+    $UI.TemizlikOzet.Text = ('{0} uygun dosya · yaklaşık {1:N2} MB' -f @($Sonuc.Dosyalar).Count,($bayt/1MB))
+    if ($Sonuc.Kismi) { $UI.TemizlikOzet.Text += ' · Tarama kısmi; erişilemeyen veya sınır dışında kalan konumlar olabilir.' }
+    Update-TemizlikSecim
+}
+
+function Start-TemizlikTarama {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $UI.TemizlikGrid.ItemsSource = $null
+    $UI.TemizlikOzet.Text = 'Adaylar taranıyor...'
+    [void](Start-Is -Baslik 'Gelişmiş temizlik taraması' -Kod { $Sync.Sonuc = Find-TemizlikDosyalari } -Bitince { if ($Sync.Sonuc) { Set-TemizlikTablosu $Sync.Sonuc } })
+}
+
+function Start-SeciliTemizlik {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $secili = @($UI.TemizlikGrid.SelectedItems)
+    if (-not $secili.Count) { return }
+    $bayt = ($secili | Measure-Object -Property Bayt -Sum).Sum
+    if (-not (Confirm-Kutu ('{0} seçili geçici dosya (yaklaşık {1:N2} MB) KALICI olarak silinecek. Değişen veya kullanımda olan dosyalar atlanacak. Devam edilsin mi?' -f $secili.Count,($bayt/1MB)))) { return }
+    $UI.TemizlikGrid.ItemsSource = $null
+    $UI.TemizlikOzet.Text = 'Seçili dosyalar işleniyor...'
+    [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -Parametre $secili -Kod {
+        $sonuc = Remove-TemizlikDosyalari -Secilen $P
+        $Sync.Sonuc = [pscustomobject]@{ Islem=$sonuc; Tarama=(Find-TemizlikDosyalari) }
+    } -Bitince {
+        if ($Sync.Sonuc) {
+            Set-TemizlikTablosu $Sync.Sonuc.Tarama
+            $r = $Sync.Sonuc.Islem
+            Show-Kutu ('{0} dosya silindi, {1} atlandı. Silinen dosyaların toplam boyutu: {2:N2} MB.' -f $r.Silinen,$r.Atlanan,($r.Bayt/1MB))
+        }
+    })
 }
 
 function Get-SeciliArama {
@@ -1140,6 +1254,12 @@ $UI.AyrintiGoster.Add_Click({
 
 $UI.BtnUygulamaTara.Add_Click({     Invoke-Guvenli { Start-UygulamaTarama } })
 $UI.BtnUygulamaGuncelle.Add_Click({ Invoke-Guvenli { Start-SeciliGuncelleme } })
+$UI.BtnKuruluTara.Add_Click({ Invoke-Guvenli { Start-KuruluTarama } })
+$UI.BtnKuruluKaldir.Add_Click({ Invoke-Guvenli { Start-KuruluKaldir } })
+$UI.BtnKuruluKalinti.Add_Click({ Invoke-Guvenli { Start-KuruluKalinti } })
+$UI.BtnKuruluAyarlar.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
+$UI.KuruluFiltre.Add_TextChanged({ Invoke-Guvenli { Update-KuruluFiltre } })
+$UI.KuruluGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KuruluSecim } })
 
 $UI.BtnAra.Add_Click({ Invoke-Guvenli { Start-ProgramArama } })
 $UI.AramaKutusu.Add_KeyDown({
@@ -1158,6 +1278,11 @@ $UI.BtnKonumAc.Add_Click({
 $UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
 $UI.BtnGelismisKalinti.Add_Click({ Invoke-Guvenli { Start-GelismisKalintiTarama } })
 $UI.BtnDiskIncele.Add_Click({ Invoke-Guvenli { Start-DiskInceleme } })
+$UI.BtnTemizlikTara.Add_Click({ Invoke-Guvenli { Start-TemizlikTarama } })
+$UI.BtnTemizlikTum.Add_Click({ Invoke-Guvenli { if (-not $script:Is -and -not $script:FarkliHesap) { $UI.TemizlikGrid.SelectAll() } } })
+$UI.BtnTemizlikSecimYok.Add_Click({ Invoke-Guvenli { $UI.TemizlikGrid.UnselectAll() } })
+$UI.BtnTemizlikUygula.Add_Click({ Invoke-Guvenli { Start-SeciliTemizlik } })
+$UI.TemizlikGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-TemizlikSecim } })
 $UI.BtnKlasorSil.Add_Click({
     Invoke-Guvenli {
         $r = Get-SeciliArama
@@ -1281,7 +1406,7 @@ $Pencere.Add_PreviewKeyDown({
 # Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
 # uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
 $script:FarkliHesap = $null
-$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnBaslangicAc', 'BtnBaslangicKapat')
+$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti')
 function Test-HesapUyumu {
     $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName)" } catch { '' }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name

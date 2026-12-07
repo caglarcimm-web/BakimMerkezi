@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme'
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -52,6 +52,17 @@ function Get-DonanimAyrintilari { $script:TestScanCount++; [pscustomobject]@{Bas
 function Save-DonanimKaydi($Liste) { $script:TestInventory = [pscustomobject]@{Tarih=(Get-Date).ToString('o');Liste=$Liste}; $script:TestInventory }
 function Get-DonanimKaydi { $script:TestInventory }
 function Get-GelismisDiskIncelemesi { [pscustomobject]@{Tur='İnceleme';Ad='Test cache';Bilgi='10 MB';Konum='Test:\Cache'} }
+$script:TestUninstall=0
+function Get-KuruluProgramlar {
+    $lst=@([pscustomobject]@{Ad='Protected Runtime';Yayinci='Microsoft';Yontem='Korunuyor';Kimlik='Protected';Surum='1'})
+    if (-not $script:TestUninstall) { $lst+= [pscustomobject]@{Ad='Test Application';Yayinci='Acme';Yontem='MSI';Kimlik='Test';Surum='1'} }
+    [pscustomobject]@{Liste=$lst;Kismi=$false}
+}
+function Remove-KuruluProgram($Secim) { if ($Secim.Kimlik -ne 'Test') { throw 'Unexpected removal target.' }; $script:TestUninstall++; 'Tamam' }
+function Find-ProgramKalinti($Aranan) { [pscustomobject]@{Tur='İnceleme adayı';Ad=$Aranan;Bilgi='Test';Konum='Test:\Leftover'} }
+$script:TestCleanCount=0
+function Find-TemizlikDosyalari { [pscustomobject]@{Dosyalar=@([pscustomobject]@{Ad='test.tmp';Konum='Test:\test.tmp';Bayt=1MB;Boyut='1 MB'});Kismi=$false} }
+function Remove-TemizlikDosyalari($Secilen) { $script:TestCleanCount++; [pscustomobject]@{Silinen=1;Atlanan=0;Bayt=1MB} }
 function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.lnk' -or $Onay -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return 'TestBackup.json' }
 function Start-SistemDenetimi { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
@@ -60,7 +71,7 @@ $source = Get-Content (Join-Path $program 'Arayuz\Arayuz.ps1') -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele)\.Add_Click\(' -or $_ -match '^\$UI\.KalintiBaslangicGrid\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     foreach ($page in $script:Sayfalar.Keys) {
@@ -109,6 +120,21 @@ try {
     Assert-Test ($UI.UygulamaGrid.Items.Count -eq 0) 'Empty update list not empty.'
     Set-UygulamaTablosu @([pscustomobject]@{Id='test.id';Ad='Test';Kurulu='1';Yeni='2';Tur='Temel'})
     Assert-Test ($UI.UygulamaGrid.Items.Count -eq 1 -and $UI.UygulamaOzet.Text -notmatch '\b0\b') 'Update list or summary failed.'
+    $UI.BtnKuruluTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.KuruluGrid.Items.Count -eq 2 -and -not $UI.BtnKuruluKaldir.IsEnabled) 'Installed app preview failed.'
+    $UI.KuruluGrid.SelectedIndex=0
+    Assert-Test (-not $UI.BtnKuruluKaldir.IsEnabled) 'Protected app removal enabled.'
+    $UI.KuruluFiltre.Text='Acme'
+    Assert-Test ($UI.KuruluGrid.Items.Count -eq 1) 'Installed app filter failed.'
+    $UI.KuruluGrid.SelectedIndex=0
+    Assert-Test ($UI.BtnKuruluKaldir.IsEnabled) 'Supported app removal disabled.'
+    $script:TestConfirm=$false
+    $UI.BtnKuruluKaldir.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestUninstall -eq 0) 'Uninstall ran without confirmation.'
+    $script:TestConfirm=$true
+    $UI.BtnKuruluKaldir.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestUninstall -eq 1 -and $UI.AramaGrid.Items.Count -eq 1) 'Uninstall did not refresh residue results.'
+    $script:TestConfirm=$false
     Set-BaslangicTablosu @([pscustomobject]@{Ad='Test';Kayit='Test';Acik=$true;Yayinci='Test';Oneri='Test';Aciklama='Test';Onay='';Dosya=''})
     Assert-Test ($UI.BaslangicGrid.Items.Count -eq 1) 'Startup list failed.'
     Set-GereksizTablosu @([pscustomobject]@{Ad='Test';Oneri='Test';Aciklama='Test';Paket='Test';Pfn='Test';GeriYuklenebilir=$true})
@@ -117,6 +143,17 @@ try {
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1) 'Search result list failed.'
     $UI.BtnDiskIncele.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1 -and $UI.AramaGrid.Items[0].Tur -eq 'İnceleme') 'Disk inspection button failed.'
+    $UI.BtnTemizlikTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.TemizlikGrid.Items.Count -eq 1 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Cleanup preview selected files automatically.'
+    $UI.BtnTemizlikTum.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.BtnTemizlikUygula.IsEnabled) 'Cleanup selection failed.'
+    $script:TestConfirm=$false
+    $UI.BtnTemizlikUygula.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestCleanCount -eq 0) 'Cleanup ran without confirmation.'
+    $script:TestConfirm=$true
+    $UI.BtnTemizlikUygula.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestCleanCount -eq 1 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Confirmed cleanup failed to refresh.'
+    $script:TestConfirm=$false
     $UI.KalintiBaslangicGrid.ItemsSource = @([pscustomobject]@{Ad='Test.lnk';Silinebilir=$false;Konum='Test:\Approval'},[pscustomobject]@{Ad='Orphan.lnk';Silinebilir=$true;Konum='Test:\Approval'})
     $UI.KalintiBaslangicGrid.SelectedIndex=0; Update-KalintiSilDugmesi
     Assert-Test (-not $UI.BtnBaslangicKalintiSil.IsEnabled) 'Non-orphan removal enabled.'

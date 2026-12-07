@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.0.1'
+$script:Surum   = '5.1'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -714,6 +714,69 @@ function Invoke-UygulamaBakimi {
     }
 }
 
+# Registry and Store inventory only; do not query Win32_Product (it can repair MSI installations).
+function ConvertTo-KuruluProgram($Kayit,[string]$Kapsam) {
+    if (-not $Kayit.DisplayName -or $Kayit.SystemComponent -eq 1 -or $Kayit.ReleaseType -match 'Update|Hotfix|Security Update') { return }
+    $boyut = $null
+    try { if ($null -ne $Kayit.EstimatedSize -and [int64]$Kayit.EstimatedSize -gt 0) { $boyut = [int64]$Kayit.EstimatedSize * 1KB } } catch {}
+    $tarih = [datetime]::MinValue
+    $tarihMetni = if ([datetime]::TryParseExact("$($Kayit.InstallDate)",'yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$tarih)) { $tarih.ToString('dd.MM.yyyy') } else { 'Bilinmiyor' }
+    $msi = $Kapsam -eq 'Bilgisayar' -and $Kayit.WindowsInstaller -eq 1 -and $Kayit.PSChildName -match '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
+    $korunan = $Kayit.NoRemove -eq 1 -or $Kayit.DisplayName -match '(?i)^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Bakım Merkezi|Bakim Merkezi)' -or $Kayit.DisplayName -match '(?i)\b(driver|chipset|firmware|bluetooth|wireless|wi-?fi|wlan|ethernet|audio|graphics|touchpad|thunderbolt|management engine|serial io|rapid storage)\b' -or "$($Kayit.Publisher)" -match '(?i)^(Intel|Advanced Micro Devices|AMD|NVIDIA|Realtek|Qualcomm|MediaTek|Broadcom|Synaptics|ELAN|Dolby|Waves)\b'
+    $yontem = if ($korunan) { 'Korunuyor' } elseif ($msi) { 'MSI' } else { 'Ayarlar' }
+    [pscustomobject]@{Kimlik="$($Kayit.PSPath)";Ad="$($Kayit.DisplayName)";Surum="$($Kayit.DisplayVersion)";Yayinci="$($Kayit.Publisher)";Kapsam=$Kapsam;Tur=$(if ($msi) {'MSI'} else {'Masaüstü'});BoyutBayt=$boyut;Boyut=$(if($null -ne $boyut){('{0:N1} MB' -f ($boyut/1MB))}else{'Bilinmiyor'});Tarih=$tarihMetni;Yontem=$yontem;UrunKodu="$($Kayit.PSChildName)";Paket='';Pfn=''}
+}
+
+function Get-KuruluProgramlar {
+    $liste = New-Object 'System.Collections.Generic.List[object]'
+    $kismi=$false
+    $kaynaklar=@(
+        @{Yol='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall';Kapsam='Bilgisayar'},
+        @{Yol='HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall';Kapsam='Bilgisayar'},
+        @{Yol='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall';Kapsam='Kullanıcı'}
+    )
+    foreach ($k in $kaynaklar) {
+        try {
+            if (-not (Test-Path -LiteralPath $k.Yol -ErrorAction Stop)) { continue }
+            foreach ($anahtar in Get-ChildItem -LiteralPath $k.Yol -ErrorAction Stop) {
+                try {
+                    $p=Get-ItemProperty -LiteralPath $anahtar.PSPath -ErrorAction Stop
+                    $o=ConvertTo-KuruluProgram $p $k.Kapsam
+                    if ($o) { $liste.Add($o) }
+                } catch { $kismi=$true }
+            }
+        } catch { $kismi=$true }
+    }
+    try {
+        foreach ($p in Get-AppxPackage -ErrorAction Stop | Where-Object { -not $_.IsFramework -and -not $_.IsResourcePackage }) {
+            $izinli= -not $p.NonRemovable -and ($script:GereksizListe | Where-Object { Test-Desen $p.Name $_[0] } | Select-Object -First 1)
+            $yontem=if ($p.NonRemovable) {'Korunuyor'} elseif ($izinli) {'Store'} else {'Ayarlar'}
+            $liste.Add([pscustomobject]@{Kimlik="Appx:$($p.PackageFullName)";Ad="$($p.Name)";Surum="$($p.Version)";Yayinci="$($p.Publisher)";Kapsam='Kullanıcı';Tur='Store';BoyutBayt=$null;Boyut='Bilinmiyor';Tarih='Bilinmiyor';Yontem=$yontem;UrunKodu='';Paket="$($p.PackageFullName)";Pfn="$($p.PackageFamilyName)"})
+        }
+    } catch { $kismi=$true }
+    [pscustomobject]@{Liste=@($liste.ToArray() | Sort-Object Ad,Kimlik -Unique);Kismi=$kismi}
+}
+
+function Remove-KuruluProgram($Secim) {
+    # Always resolve the selected identity again. Never execute registry uninstall strings.
+    $envanter=Get-KuruluProgramlar
+    $p=@($envanter.Liste | Where-Object { $_.Kimlik -eq $Secim.Kimlik -and $_.Ad -eq $Secim.Ad -and $_.Surum -eq $Secim.Surum })
+    if ($p.Count -ne 1 -or $p[0].Yontem -notin 'MSI','Store') { return 'Dogrulanamadi' }
+    $p=$p[0]
+    if ($p.Yontem -eq 'MSI') {
+        if ($p.Kapsam -ne 'Bilgisayar' -or $p.UrunKodu -notmatch '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$') { return 'Dogrulanamadi' }
+        $kod=(Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/x',$p.UrunKodu,'/norestart') -Wait -PassThru -ErrorAction Stop).ExitCode
+        if ($kod -eq 1602) { return 'Iptal' }
+        if ($kod -notin 0,1605,3010) { return "Hata:$kod" }
+        if ($kod -eq 3010) { $script:YenidenBaslatGerekli=$true }
+    } else {
+        if (-not (Remove-GereksizUygulama -Paket $p.Paket -Ad $p.Ad -Pfn $p.Pfn)) { return 'Hata' }
+    }
+    $son=Get-KuruluProgramlar
+    if ($son.Kismi -or ($son.Liste | Where-Object Kimlik -eq $p.Kimlik)) { return 'Dogrulanamadi' }
+    return 'Tamam'
+}
+
 # --- Sağlık kontrolü -------------------------------------------------------------------
 function Invoke-SaglikKontrolu {
     Yaz 'ADIM' 'Windows sağlık kontrolü'
@@ -1210,6 +1273,128 @@ function Get-GelismisDiskIncelemesi {
             [pscustomobject]@{Tur='İnceleme';Ad=$d.Name;Konum=$d.FullName;Bilgi=('Eski RarSFX kurulum klasörü | {0:N1} MB{1}' -f ($o.Bayt/1MB),$(if ($o.Eksik) {' (kısmi)'} else {''}))}
         }
     }
+}
+
+# Advanced cleanup: a deliberately narrow, explicit file-only allowlist.
+function Get-TemizlikKokleri {
+    if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Temp' }
+    if ($env:SystemRoot) { Join-Path $env:SystemRoot 'Temp' }
+}
+
+function Test-TemizlikYolu([string]$Yol) {
+    try {
+        $tam = [IO.Path]::GetFullPath($Yol)
+        if ($tam -notmatch '^[A-Za-z]:\\' -or $tam.Substring(2).Contains(':')) { return $false }
+        $kok = @(Get-TemizlikKokleri | Where-Object { $tam.StartsWith(([IO.Path]::GetFullPath($_).TrimEnd('\') + '\'),[StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
+        if (-not $kok) { return $false }
+        $dizin = [IO.Path]::GetDirectoryName($tam)
+        while ($dizin) {
+            $oge = Get-Item -LiteralPath $dizin -Force -ErrorAction Stop
+            if (-not $oge.PSIsContainer -or ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { return $false }
+            $dizin = [IO.Path]::GetDirectoryName($dizin)
+        }
+        return $true
+    } catch { return $false }
+}
+
+function Get-TemizlikDosya([string]$Yol) {
+    if (-not (Test-TemizlikYolu $Yol)) { return }
+    try {
+        $f = Get-Item -LiteralPath $Yol -Force -ErrorAction Stop
+        $yasak = [IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::ReadOnly
+        if ($f.PSIsContainer -or ($f.Attributes -band $yasak) -or $f.Extension -notin '.tmp','.temp' -or $f.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) { return }
+        [pscustomobject]@{ Konum=$f.FullName; Ad=$f.Name; Bayt=[int64]$f.Length; SonYazma=$f.LastWriteTimeUtc.Ticks; Olusturma=$f.CreationTimeUtc.Ticks; Boyut=('{0:N2} MB' -f ($f.Length/1MB)) }
+    } catch {}
+}
+
+function Find-TemizlikDosyalari {
+    $liste = New-Object 'System.Collections.Generic.List[object]'
+    $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
+    $eksik = $false; $sayac = 0
+    foreach ($kok in @(Get-TemizlikKokleri)) {
+        if (Test-Path -LiteralPath $kok -PathType Container) { $kuyruk.Enqueue($kok) }
+    }
+    while ($kuyruk.Count -gt 0 -and $liste.Count -lt 1000) {
+        $dizin = $kuyruk.Dequeue()
+        # Validate all ancestors, including the root, before enumerating.
+        if (-not (Test-TemizlikYolu (Join-Path $dizin 'Kontrol.tmp'))) { $eksik=$true; continue }
+        try {
+            foreach ($oge in Get-ChildItem -LiteralPath $dizin -Force -ErrorAction Stop) {
+                if (++$sayac -gt 20000 -or $liste.Count -ge 1000) { $eksik=$true; $kuyruk.Clear(); break }
+                if ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
+                if ($oge.PSIsContainer) { $kuyruk.Enqueue($oge.FullName); continue }
+                if ($oge.Extension -notin '.tmp','.temp' -or $oge.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) { continue }
+                $aday = Get-TemizlikDosya $oge.FullName
+                if ($aday) { $liste.Add($aday) }
+            }
+        } catch { $eksik=$true }
+    }
+    if ($kuyruk.Count -gt 0 -or $liste.Count -ge 1000) { $eksik=$true }
+    [pscustomobject]@{ Dosyalar=$liste.ToArray(); Kismi=$eksik }
+}
+
+function Remove-TemizlikDosyalari {
+    param([Parameter(Mandatory)]$Secilen)
+    # Delete by a locked handle, not by a path that can change after validation.
+    if (-not ('BakimMerkezi.SafeTempFile' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace BakimMerkezi {
+    public static class SafeTempFile {
+        [StructLayout(LayoutKind.Sequential)]
+        struct Info {
+            public uint Attributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+            public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct Disposition { public byte DeleteFile; }
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Info info);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle handle, int infoClass, ref Disposition disposition, uint size);
+        static long Ticks(System.Runtime.InteropServices.ComTypes.FILETIME t) {
+            return DateTime.FromFileTimeUtc(((long)t.dwHighDateTime << 32) | (uint)t.dwLowDateTime).Ticks;
+        }
+        public static bool Remove(string path, long bytes, long write, long creation) {
+            using (SafeFileHandle h = CreateFile(path, 0x10080, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero)) {
+                if (h.IsInvalid) return false;
+                StringBuilder resolved = new StringBuilder(32768);
+                uint n = GetFinalPathNameByHandle(h, resolved, (uint)resolved.Capacity, 0);
+                if (n == 0 || n >= resolved.Capacity) return false;
+                string real = resolved.ToString();
+                if (!real.StartsWith(@"\\?\", StringComparison.Ordinal)) return false;
+                if (!String.Equals(real.Substring(4), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) return false;
+                Info i;
+                if (!GetFileInformationByHandle(h, out i)) return false;
+                const uint forbidden = 0x1 | 0x4 | 0x10 | 0x400 | 0x1000;
+                if ((i.Attributes & forbidden) != 0 || i.Links != 1 || (((long)i.SizeHigh << 32) | i.SizeLow) != bytes || Ticks(i.Write) != write || Ticks(i.Creation) != creation) return false;
+                Disposition d = new Disposition { DeleteFile=1 };
+                return SetFileInformationByHandle(h, 4, ref d, (uint)Marshal.SizeOf(typeof(Disposition)));
+            }
+        }
+    }
+}
+'@
+    }
+    $silinen=0; $atlanan=0; $bayt=[int64]0
+    foreach ($kayit in @($Secilen | Select-Object -First 1000)) {
+        $f = Get-TemizlikDosya $kayit.Konum
+        if (-not $f -or $f.Bayt -ne $kayit.Bayt -or $f.SonYazma -ne $kayit.SonYazma -or $f.Olusturma -ne $kayit.Olusturma) { $atlanan++; continue }
+        try {
+            if (-not [BakimMerkezi.SafeTempFile]::Remove($f.Konum,$f.Bayt,$f.SonYazma,$f.Olusturma)) { $atlanan++; continue }
+            $silinen++; $bayt += $f.Bayt
+        } catch { $atlanan++ }
+    }
+    [pscustomobject]@{ Silinen=$silinen; Atlanan=$atlanan; Bayt=$bayt }
 }
 
 # Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,

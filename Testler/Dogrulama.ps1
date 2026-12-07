@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
 $motor = Join-Path $kok 'Program\Motor\BakimMotoru.psm1'
@@ -30,6 +30,28 @@ $ornek.FizikselDisk[0].Tur='SSD'
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 85) { throw 'SSD wear not evaluated.' }
 Write-Host 'Adaptive maintenance conditions passed.'
+& (Get-Module BakimMotoru) {
+    $raw=[pscustomobject]@{DisplayName='Test Application';DisplayVersion='1.2';Publisher='Test';EstimatedSize=2048;InstallDate='20260101';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Application';SystemComponent=0;NoRemove=0}
+    $program=ConvertTo-KuruluProgram $raw 'Bilgisayar'
+    if ($program.Yontem -ne 'MSI' -or $program.BoyutBayt -ne 2MB -or $program.Tarih -ne '01.01.2026') { throw 'Installed application mapping failed.' }
+    if ((ConvertTo-KuruluProgram $raw 'User').Yontem -eq 'MSI') { throw 'Per-user application wrongly enabled for elevated MSI removal.' }
+    $raw.NoRemove=1
+    if ((ConvertTo-KuruluProgram $raw 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Protected application removal exposed.' }
+    $surucu=[pscustomobject]@{DisplayName='Intel(R) Wireless Bluetooth(R)';Publisher='Intel Corporation';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Bluetooth';SystemComponent=0;NoRemove=0}
+    if ((ConvertTo-KuruluProgram $surucu 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Hardware software exposed for removal.' }
+    $script:TestInstalled=$program
+    $script:TestUninstallCalls=0
+    function Get-KuruluProgramlar { [pscustomobject]@{Liste=@($script:TestInstalled | Where-Object { $_ });Kismi=$false} }
+    function Start-Process {
+        [CmdletBinding()]param($FilePath,$ArgumentList,[switch]$Wait,[switch]$PassThru)
+        if ($FilePath -ne (Join-Path $env:SystemRoot 'System32\msiexec.exe') -or ($ArgumentList -join ' ') -ne '/x {12345678-1234-1234-1234-123456789012} /norestart') { throw 'Unexpected installer command.' }
+        $script:TestUninstallCalls++; $script:TestInstalled=$null
+        [pscustomobject]@{ExitCode=0}
+    }
+    if ((Remove-KuruluProgram ([pscustomobject]@{Kimlik='Different';Ad=$program.Ad;Surum=$program.Surum})) -ne 'Dogrulanamadi' -or $script:TestUninstallCalls) { throw 'Unverified app removal accepted.' }
+    if ((Remove-KuruluProgram $program) -ne 'Tamam' -or $script:TestUninstallCalls -ne 1) { throw 'Validated MSI removal flow failed.' }
+}
+Write-Host 'Installed application inventory and mocked uninstall passed.'
 Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | ForEach-Object {
     $t = $null; $e = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
@@ -181,6 +203,34 @@ Write-Host 'Hardware inventory persistence passed.'
     if ($results.Count -ne 4 -or ($results | Where-Object Ad -eq 'RarSFX-new') -or -not ($results | Where-Object Ad -eq 'RarSFX-old')) { throw 'Disk inspection classification failed.' }
 }
 Write-Host 'Read-only disk inspection passed.'
+$cleanupRoot=Join-Path ([IO.Path]::GetTempPath()) ('BakimCleanup-' + [guid]::NewGuid().ToString('N'))
+$cleanupInside=Join-Path $cleanupRoot 'Allowed'
+$cleanupNested=Join-Path $cleanupInside 'Nested'
+[void][IO.Directory]::CreateDirectory($cleanupNested)
+$cleanupFiles=@((Join-Path $cleanupInside 'old.tmp'),(Join-Path $cleanupNested 'changed.temp'),(Join-Path $cleanupNested 'locked.tmp'),(Join-Path $cleanupInside 'fresh.tmp'),(Join-Path $cleanupInside 'data.txt'),(Join-Path $cleanupRoot 'outside.tmp'))
+try {
+    foreach ($p in $cleanupFiles) { [IO.File]::WriteAllText($p,'test'); [IO.File]::SetLastWriteTimeUtc($p,[datetime]::UtcNow.AddDays(-10)) }
+    [IO.File]::SetLastWriteTimeUtc($cleanupFiles[3],[datetime]::UtcNow)
+    & (Get-Module BakimMotoru) {
+        param($root,$files)
+        function Get-TemizlikKokleri { $root }
+        $scan=Find-TemizlikDosyalari
+        if ($scan.Dosyalar.Count -ne 3 -or ($scan.Dosyalar | Where-Object { $_.Konum -eq $files[5] })) { throw 'Cleanup scanner expanded beyond its allowlist.' }
+        [IO.File]::AppendAllText($files[1],'modified')
+        $lock=[IO.File]::Open($files[2],[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try {
+            $r=Remove-TemizlikDosyalari -Secilen $scan.Dosyalar
+            if ($r.Silinen -ne 1 -or $r.Atlanan -ne 2 -or $r.Bayt -ne 4) { throw "Cleanup safety failed: deleted=$($r.Silinen) skipped=$($r.Atlanan) bytes=$($r.Bayt)" }
+        } finally { $lock.Dispose() }
+        if ([IO.File]::Exists($files[0]) -or -not ([IO.File]::Exists($files[1]) -and [IO.File]::Exists($files[2]) -and [IO.File]::Exists($files[3]) -and [IO.File]::Exists($files[4]) -and [IO.File]::Exists($files[5]))) { throw 'Cleanup file preservation failed.' }
+    } $cleanupInside $cleanupFiles
+} finally {
+    foreach ($p in $cleanupFiles) { [IO.File]::Delete($p) }
+    [IO.Directory]::Delete($cleanupNested)
+    [IO.Directory]::Delete($cleanupInside)
+    [IO.Directory]::Delete($cleanupRoot)
+}
+Write-Host 'Isolated advanced cleanup passed.'
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8
@@ -189,6 +239,9 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
 }
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
     & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
+    $kuruluGercek=Get-KuruluProgramlar
+    if (-not $kuruluGercek.Liste.Count -or ($kuruluGercek.Liste | Where-Object { -not $_.Ad -or -not $_.Kimlik })) { throw 'Windows installed app inventory incomplete.' }
+    Write-Host 'Real Windows installed app inventory passed.'
     $donanimGercek = @(Get-DonanimAyrintilari)
     if ($donanimGercek.Count -ne 10) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
     if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
