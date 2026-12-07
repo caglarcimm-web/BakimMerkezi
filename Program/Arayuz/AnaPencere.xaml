@@ -693,6 +693,36 @@
                         </StackPanel>
                     </Border>
 
+                    <Border Style="{StaticResource Kart}" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Sistem denetimi" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock Style="{StaticResource Soluk}" TextWrapping="Wrap" Text="Windows hizmetlerini ve geçersiz başlangıç kayıtlarını inceleyin. Bu tarama hiçbir hizmeti durdurmaz veya kayıt silmez."/>
+                            <WrapPanel Margin="0,10,0,6">
+                                <Button x:Name="BtnSistemDenetimi" Content="Denetle" Style="{StaticResource AnaDugme}"/>
+                                <TextBlock x:Name="SistemDenetimOzet" Text="Henüz denetlenmedi." VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </WrapPanel>
+                            <TextBlock Text="Windows hizmetleri" FontWeight="SemiBold" Margin="0,10,0,5"/>
+                            <DataGrid x:Name="HizmetGrid" Height="240" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Hizmet" Binding="{Binding Ad}" Width="2*"/>
+                                    <DataGridTextColumn Header="Durum" Binding="{Binding Durum}" Width="80"/>
+                                    <DataGridTextColumn Header="Başlangıç" Binding="{Binding Baslangic}" Width="90"/>
+                                    <DataGridTextColumn Header="Değerlendirme" Binding="{Binding Oneri}" Width="2*"/>
+                                    <DataGridTextColumn Header="Dosya" Binding="{Binding Dosya}" Width="3*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="Başlangıç kalıntısı adayları" FontWeight="SemiBold" Margin="0,14,0,5"/>
+                            <DataGrid x:Name="KalintiBaslangicGrid" Height="180" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Kayıt" Binding="{Binding Ad}" Width="1.5*"/>
+                                    <DataGridTextColumn Header="Kaynak" Binding="{Binding Kaynak}" Width="*"/>
+                                    <DataGridTextColumn Header="Açıklama" Binding="{Binding Aciklama}" Width="2*"/>
+                                    <DataGridTextColumn Header="Konum" Binding="{Binding Konum}" Width="3*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+
                     <Border x:Name="GereksizKart" Style="{StaticResource Kart}" Margin="0,10,0,0">
                         <StackPanel>
                             <TextBlock Text="Gereksiz Windows uygulamaları" Style="{StaticResource KartBaslik}"/>

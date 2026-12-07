@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '4.5'
+$script:Surum   = '4.6'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -1074,6 +1074,66 @@ function Get-ProgramYolu([string]$Komut) {
     return ($k -split ' ')[0]
 }
 
+# Yalnizca kesin olarak yerel bir dosyaya isaret eden kayitlari degerlendir.
+# Bagil komutlar, UNC, bilinmeyen degiskenler ve erisim hatalari sonuc vermez.
+function Get-YolDenetimi([string]$Komut) {
+    $yol = Get-ProgramYolu $Komut
+    if ($yol -notmatch '^[A-Za-z]:\\' -or $yol -match '%' -or $yol -match '[*?]' -or $yol -notmatch '\.(exe|com|bat|cmd|ps1|vbs|js|lnk|sys|dll)$') { return 'Belirsiz' }
+    try {
+        $kok = [IO.Path]::GetPathRoot($yol)
+        if (-not (Test-Path -LiteralPath $kok -PathType Container -ErrorAction Stop)) { return 'Belirsiz' }
+        $dosya = Get-Item -LiteralPath $yol -ErrorAction Stop
+        if ($dosya.PSIsContainer) { return 'Belirsiz' }
+        return 'Mevcut'
+    } catch [System.Management.Automation.ItemNotFoundException] { return 'Bulunamadi' }
+    catch { return 'Belirsiz' }
+}
+
+function Get-HizmetDenetimi {
+    $liste = @(Get-CimInstance Win32_Service -ErrorAction Stop)
+    foreach ($s in $liste) {
+        $durum = Get-YolDenetimi $s.PathName
+        $oneri = if ($durum -eq 'Bulunamadi') { 'Dosya bulunamadı; inceleyin' }
+                 elseif ($s.StartMode -eq 'Auto' -and $s.State -ne 'Running') { 'Otomatik, şu an çalışmıyor; normal olabilir' }
+                 else { 'Bilgi' }
+        [pscustomobject]@{ Ad = $s.DisplayName; Kayit = $s.Name; Durum = $s.State; Baslangic = $s.StartMode; Oneri = $oneri; Dosya = $s.PathName; Incele = ($oneri -ne 'Bilgi') }
+    }
+}
+
+function Get-BaslangicKalintilari {
+    foreach ($s in $script:BaslangicKaynaklari) {
+        $kayitlar = @()
+        if ($s.Yol -and (Test-Path -LiteralPath $s.Yol -ErrorAction Stop)) {
+            if ($s.Tur -eq 'Kayit') {
+                $anahtar = Get-Item -LiteralPath $s.Yol -ErrorAction Stop
+                $kayitlar = @($anahtar.GetValueNames() | Where-Object { $_ })
+                foreach ($ad in $kayitlar) {
+                    $komut = [string]$anahtar.GetValue($ad)
+                    if ((Get-YolDenetimi $komut) -eq 'Bulunamadi') {
+                        [pscustomobject]@{ Ad = $ad; Kaynak = $s.Kaynak; Aciklama = 'Hedef dosyası bulunamadı; inceleyin'; Konum = $komut }
+                    }
+                }
+            } else {
+                $dosyalar = @(Get-ChildItem -LiteralPath $s.Yol -File -Force -ErrorAction Stop | Where-Object Name -ne 'desktop.ini')
+                $kayitlar = @($dosyalar | ForEach-Object Name)
+                $kabuk = New-Object -ComObject WScript.Shell
+                foreach ($f in $dosyalar | Where-Object Extension -eq '.lnk') {
+                    try { $hedef = $kabuk.CreateShortcut($f.FullName).TargetPath } catch { continue }
+                    if ($hedef -and (Get-YolDenetimi ('"' + $hedef + '"')) -eq 'Bulunamadi') {
+                        [pscustomobject]@{ Ad = $f.Name; Kaynak = $s.Kaynak; Aciklama = 'Kısayolun hedefi bulunamadı; inceleyin'; Konum = $f.FullName }
+                    }
+                }
+            }
+        }
+        if (Test-Path -LiteralPath $s.Onay -ErrorAction Stop) {
+            $onay = Get-Item -LiteralPath $s.Onay -ErrorAction Stop
+            foreach ($ad in @($onay.GetValueNames() | Where-Object { $_ -and $_ -notin $kayitlar })) {
+                [pscustomobject]@{ Ad = $ad; Kaynak = $s.Kaynak; Aciklama = 'Başlangıç onayı var, ilgili kayıt yok; inceleyin'; Konum = $s.Onay }
+            }
+        }
+    }
+}
+
 function Get-BaslangicProgramlari {
     $kabuk = New-Object -ComObject WScript.Shell
     $sonuc = New-Object System.Collections.Generic.List[object]
@@ -1091,12 +1151,13 @@ function Get-BaslangicProgramlari {
         }
         foreach ($g in $girdiler) {
             $exe = Get-ProgramYolu $g.Komut
-            $var = $exe -and (Test-Path -LiteralPath $exe -PathType Leaf)
+            $yolDurumu = Get-YolDenetimi $g.Komut
+            $var = $yolDurumu -eq 'Mevcut'
             $bilgi = if ($var) { (Get-Item -LiteralPath $exe).VersionInfo } else { $null }
             $gorunen = if ($bilgi -and $bilgi.FileDescription -and $bilgi.FileDescription.Trim().Length -gt 2) { $bilgi.FileDescription.Trim() } else { [IO.Path]::GetFileNameWithoutExtension($g.Ad) }
             $durum = $onay.($g.Ad)
             $acik = -not ($durum -is [byte[]] -and $durum.Length -gt 0 -and ($durum[0] -band 1))
-            $oneri = if (-not $var) { @('Kapatılabilir', 'Programın dosyası bulunamadı (kaldırılmış olabilir).') } else { Get-BaslangicOnerisi "$($g.Ad) $exe $gorunen" }
+            $oneri = if ($yolDurumu -eq 'Bulunamadi') { @('İnceleyin', 'Hedef dosyası bulunamadı; kaldırılmış olabilir.') } else { Get-BaslangicOnerisi "$($g.Ad) $exe $gorunen" }
             $sonuc.Add([pscustomobject]@{
                 Ad = $gorunen; Kayit = $g.Ad; Acik = $acik; Yayinci = if ($bilgi) { "$($bilgi.CompanyName)".Trim() } else { '' }
                 Oneri = $oneri[0]; Aciklama = $oneri[1]; Kaynak = $s.Kaynak; Onay = $s.Onay; Dosya = $exe; Komut = $g.Komut

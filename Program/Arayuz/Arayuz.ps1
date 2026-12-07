@@ -151,7 +151,7 @@ function Complete-Is {
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
 }
 
-$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil',
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi',
                            'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
@@ -686,7 +686,7 @@ function Set-BaslangicTablosu($Liste) {
     [void]$t.Columns.Add('Sec', [bool])
     foreach ($k in 'Durum', 'Ad', 'Yayinci', 'Oneri', 'Aciklama', 'Kayit', 'Onay', 'Dosya') { [void]$t.Columns.Add($k, [string]) }
     # Önce açık olanlar, onların içinde önce kapatılabilecekler
-    $sira = @{ 'Kapatılabilir' = 0; 'İsteğe bağlı' = 1; 'Kapatmayın' = 2 }
+    $sira = @{ 'İnceleyin' = 0; 'Kapatılabilir' = 1; 'İsteğe bağlı' = 2; 'Kapatmayın' = 3 }
     foreach ($p in @($Liste | Where-Object { $_ } | Sort-Object @{ e = { -not $_.Acik } }, @{ e = { $sira[$_.Oneri] } }, Ad)) {
         $r = $t.NewRow(); $r['Sec'] = $false
         $r['Durum'] = if ($p.Acik) { 'Açık' } else { 'Kapalı' }
@@ -723,6 +723,25 @@ function Set-SeciliBaslangic([bool]$Acik) {
     $ne = if ($Acik) { 'açılışta başlayacak' } else { 'artık açılışta başlamayacak' }
     if ($hata) { Show-Kutu "$($secili.Count - $hata) program $ne; $hata program değiştirilemedi." 'Warning' }
     else { Show-Kutu "$($secili.Count) program $ne. Değişiklik bir sonraki açılışta geçerli olur." }
+}
+
+function Start-SistemDenetimi {
+    if ($script:Is) { return }
+    $UI.SistemDenetimOzet.Text = 'Denetleniyor...'
+    $UI.HizmetGrid.ItemsSource = $null
+    $UI.KalintiBaslangicGrid.ItemsSource = $null
+    [void](Start-Is -Baslik 'Sistem denetimi' -Kod {
+        $Sync.Sonuc = [pscustomobject]@{
+            Hizmetler = @(Get-HizmetDenetimi | Sort-Object @{e={-not $_.Incele}}, Ad)
+            Kalintilar = @(Get-BaslangicKalintilari | Sort-Object Ad)
+        }
+    } -Bitince {
+        if ($Sync.Hata -or -not $Sync.Sonuc) { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.'; return }
+        $UI.HizmetGrid.ItemsSource = @($Sync.Sonuc.Hizmetler)
+        $UI.KalintiBaslangicGrid.ItemsSource = @($Sync.Sonuc.Kalintilar)
+        $incele = @($Sync.Sonuc.Hizmetler | Where-Object Incele).Count
+        $UI.SistemDenetimOzet.Text = "$(@($Sync.Sonuc.Hizmetler).Count) hizmet; $incele inceleme adayı; $(@($Sync.Sonuc.Kalintilar).Count) başlangıç kalıntısı adayı."
+    })
 }
 
 # ------------------------------------------------------------ Güncelleme --------
@@ -970,6 +989,7 @@ $UI.BtnHaricListe.Add_Click({ Invoke-Guvenli { Open-ListeDosyasi 'HaricTutulanla
 $UI.BtnKlasorAc.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-VeriKlasoru)`"" } })
 
 $UI.BtnBaslangicTara.Add_Click({   Invoke-Guvenli { Start-BaslangicTarama } })
+$UI.BtnSistemDenetimi.Add_Click({ Invoke-Guvenli { Start-SistemDenetimi } })
 $UI.BtnBaslangicKapat.Add_Click({  Invoke-Guvenli { Set-SeciliBaslangic $false } })
 $UI.BtnBaslangicAc.Add_Click({     Invoke-Guvenli { Set-SeciliBaslangic $true } })
 $UI.BtnBaslangicGorev.Add_Click({  Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\System32\Taskmgr.exe" -ArgumentList '/0 /startup' } })

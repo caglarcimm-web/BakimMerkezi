@@ -22,6 +22,15 @@ $modul = Get-Module BakimMotoru
     if (-not $hata) { throw 'Taninmayan winget cikisi reddedilmedi.' }
     function winget.exe { $global:LASTEXITCODE = $script:WingetGuncelYok }
     if (@(Get-WingetTablosu).Count -ne 0) { throw 'Bos guncelleme sonucu hatali.' }
+    if ((Get-YolDenetimi 'cmd.exe /c echo test') -ne 'Belirsiz') { throw 'Bagil komut yanlis siniflandirildi.' }
+    if ((Get-YolDenetimi '\\server\share\test.exe') -ne 'Belirsiz') { throw 'Ag yolu yanlis siniflandirildi.' }
+    function Get-CimInstance { param($ClassName) @([pscustomobject]@{DisplayName='Test';Name='Test';PathName='cmd.exe';StartMode='Auto';State='Stopped'}) }
+    $hizmet = @(Get-HizmetDenetimi)
+    if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
+}
+[xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
+foreach ($ad in 'BtnSistemDenetimi','HizmetGrid','KalintiBaslangicGrid','SistemDenetimOzet') {
+    if (-not ($xaml.SelectNodes('//*') | Where-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') -eq $ad })) { throw "Arayuz eksik: $ad" }
 }
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0
