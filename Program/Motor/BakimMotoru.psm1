@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 <#
-    Bilgisayar Bakım Merkezi - Bakım Motoru
+    Uptoday - Bakım Motoru
     ---------------------------------------
     Tüm bakım işlemleri burada. Arayüz (Arayuz.ps1) ve otomatik/konsol modu (BakimAraci.ps1)
     bu modülü kullanır. Modül ekrana doğrudan yazmaz; her mesajı Initialize-Bakim ile verilen
@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.2'
+$script:Surum   = '5.3'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -65,9 +65,9 @@ function Protect-VeriKlasoru {
     while ($kuyruk.Count -gt 0) {
         $yol = $kuyruk.Dequeue()
         $oge = Get-Item -LiteralPath $yol -Force -ErrorAction Stop
-        if ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Bakım Merkezi veri klasörü bağlantı içeriyor; işlem durduruldu.' }
+        if ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Uptoday veri klasörü bağlantı içeriyor; işlem durduruldu.' }
         foreach ($alt in Get-ChildItem -LiteralPath $yol -Force -ErrorAction Stop) {
-            if ($alt.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Bakım Merkezi veri klasörü bağlantı içeriyor; işlem durduruldu.' }
+            if ($alt.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Uptoday veri klasörü bağlantı içeriyor; işlem durduruldu.' }
             if ($alt.PSIsContainer) { $kuyruk.Enqueue($alt.FullName) }
         }
     }
@@ -510,7 +510,7 @@ function Invoke-GeriYuklemeNoktasi {
     if ($engel) { Uyari "Geri yükleme noktası ertelendi: $engel"; return }
     try {
         Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue
-        Checkpoint-Computer -Description "Bakim Merkezi $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable uyarilar
+        Checkpoint-Computer -Description "Uptoday $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable uyarilar
         if ($uyarilar) { Bilgi 'Son 24 saat içinde zaten bir geri yükleme noktası var; yenisi oluşturulmadı.'; Tamam 'Geri yükleme noktası mevcut (son 24 saat).' }
         else { Tamam 'Geri yükleme noktası oluşturuldu.' }
     } catch {
@@ -522,7 +522,7 @@ function Invoke-WindowsUpdate {
     Yaz 'ADIM' 'Windows Update'
     try {
         $oturum = New-Object -ComObject Microsoft.Update.Session
-        $oturum.ClientApplicationID = 'Bilgisayar Bakim Merkezi'
+        $oturum.ClientApplicationID = 'Uptoday'
         # "Microsoft Update" hizmeti: Office vb. diğer Microsoft ürünleri de güncellensin
         try {
             $sm = New-Object -ComObject Microsoft.Update.ServiceManager
@@ -722,7 +722,7 @@ function ConvertTo-KuruluProgram($Kayit,[string]$Kapsam) {
     $tarih = [datetime]::MinValue
     $tarihMetni = if ([datetime]::TryParseExact("$($Kayit.InstallDate)",'yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$tarih)) { $tarih.ToString('dd.MM.yyyy') } else { 'Bilinmiyor' }
     $msi = $Kapsam -eq 'Bilgisayar' -and $Kayit.WindowsInstaller -eq 1 -and $Kayit.PSChildName -match '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
-    $korunan = $Kayit.NoRemove -eq 1 -or $Kayit.DisplayName -match '(?i)^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Bakım Merkezi|Bakim Merkezi)' -or $Kayit.DisplayName -match '(?i)\b(driver|chipset|firmware|bluetooth|wireless|wi-?fi|wlan|ethernet|audio|graphics|touchpad|thunderbolt|management engine|serial io|rapid storage)\b' -or "$($Kayit.Publisher)" -match '(?i)^(Intel|Advanced Micro Devices|AMD|NVIDIA|Realtek|Qualcomm|MediaTek|Broadcom|Synaptics|ELAN|Dolby|Waves)\b'
+    $korunan = $Kayit.NoRemove -eq 1 -or $Kayit.DisplayName -match '(?i)^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Uptoday|Bakim Merkezi)' -or $Kayit.DisplayName -match '(?i)\b(driver|chipset|firmware|bluetooth|wireless|wi-?fi|wlan|ethernet|audio|graphics|touchpad|thunderbolt|management engine|serial io|rapid storage)\b' -or "$($Kayit.Publisher)" -match '(?i)^(Intel|Advanced Micro Devices|AMD|NVIDIA|Realtek|Qualcomm|MediaTek|Broadcom|Synaptics|ELAN|Dolby|Waves)\b'
     $yontem = if ($korunan) { 'Korunuyor' } elseif ($msi) { 'MSI' } else { 'Ayarlar' }
     [pscustomobject]@{Kimlik="$($Kayit.PSPath)";Ad="$($Kayit.DisplayName)";Surum="$($Kayit.DisplayVersion)";Yayinci="$($Kayit.Publisher)";Kapsam=$Kapsam;Tur=$(if ($msi) {'MSI'} else {'Masaüstü'});BoyutBayt=$boyut;Boyut=$(if($null -ne $boyut){('{0:N1} MB' -f ($boyut/1MB))}else{'Bilinmiyor'});Tarih=$tarihMetni;Yontem=$yontem;UrunKodu="$($Kayit.PSChildName)";Paket='';Pfn=''}
 }
@@ -1049,7 +1049,7 @@ table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px 10px
 th{color:#6b7280;font-weight:600}.rozet{display:inline-block;min-width:54px;text-align:center;color:#fff;border-radius:6px;padding:2px 6px;font-size:12px}
 code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
 </style></head><body>
-<div class="kutu"><h1>Bilgisayar Bakım Raporu</h1>
+<div class="kutu"><h1>Uptoday Bakım Raporu</h1>
 <div class="alt">$(ConvertTo-Html2 $env:COMPUTERNAME) &middot; $(Get-Date -Format 'dd.MM.yyyy HH:mm') &middot; süre: $($Sonuc.Sure)</div>
 <h2 style="margin-top:14px">$genel</h2></div>
 <div class="kutu"><h2>Sonuçlar</h2><table>
@@ -1060,7 +1060,7 @@ code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
     [void]$sb.Append('</table></div>')
 
     if ($Sonuc.Bekleyen.Count) {
-        [void]$sb.Append("<div class='kutu'><h2>Güncellemesi olan uygulamalar (otomatik güncellenmedi)</h2><p class='alt'>Bakım Merkezi &gt; Uygulamalar sayfasından seçip güncelleyebilirsiniz.</p>")
+        [void]$sb.Append("<div class='kutu'><h2>Güncellemesi olan uygulamalar (otomatik güncellenmedi)</h2><p class='alt'>Uptoday &gt; Uygulamalar sayfasından seçip güncelleyebilirsiniz.</p>")
         [void]$sb.Append('<table><tr><th>Uygulama</th><th>Kurulu</th><th>Yeni</th><th>Id</th></tr>')
         foreach ($p in ($Sonuc.Bekleyen | Sort-Object Ad)) {
             [void]$sb.Append("<tr><td>$(ConvertTo-Html2 $p.Ad)</td><td>$(ConvertTo-Html2 $p.Kurulu)</td><td><b>$(ConvertTo-Html2 $p.Yeni)</b></td><td><code>$(ConvertTo-Html2 $p.Id)</code></td></tr>")
@@ -1074,7 +1074,7 @@ code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
         }
         [void]$sb.Append('</table></div>')
     }
-    [void]$sb.Append("<div class='kutu alt' style='font-size:12px'>Bilgisayar Bakım Merkezi $script:Surum</div></body></html>")
+    [void]$sb.Append("<div class='kutu alt' style='font-size:12px'>Uptoday $script:Surum</div></body></html>")
     [System.IO.File]::WriteAllText($yol, $sb.ToString(), (New-Object System.Text.UTF8Encoding $true))
     return $yol
 }
@@ -1120,7 +1120,7 @@ function Get-KlasorKorumaNedeni {
     if ($oge -and ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'Bağlantı (junction) klasörü' }
     if ($null -eq $KurulumKlasorleri) { $KurulumKlasorleri = Get-KurulumKlasorleri }
     $tam = $Yol.TrimEnd('\')
-    if ($script:Veri -and $tam -ieq $script:Veri.TrimEnd('\')) { return 'Bakım Merkezi''nin kendi ayar klasörü' }
+    if ($script:Veri -and $tam -ieq $script:Veri.TrimEnd('\')) { return 'Uptoday''in kendi ayar klasörü' }
     $sade = ConvertTo-SadeAd $ad
     foreach ($k in $KurulumKlasorleri) {
         if ($k -ieq $tam -or $k.StartsWith("$tam\", [StringComparison]::OrdinalIgnoreCase) -or ($k -match '^[A-Za-z]:\\' -and $tam.StartsWith($k.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))) { return 'Kurulu bir program bu klasörü kullanıyor' }
@@ -1559,7 +1559,7 @@ function Set-HaftalikBakim {
     $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi' -ErrorAction SilentlyContinue).InstallLocation
     $beklenen = Join-Path $env:ProgramFiles 'Bakim Merkezi'
     if (-not $kurulu -or $kurulu.TrimEnd('\') -ine $beklenen -or -not (Test-Path -LiteralPath (Join-Path $beklenen 'Program\BakimAraci.ps1') -PathType Leaf)) {
-        throw 'Haftalık bakım için Bakım Merkezi önce Program Files klasörüne kurulmalıdır.'
+        throw 'Haftalık bakım için Uptoday önce Program Files klasörüne kurulmalıdır.'
     }
     $BetikYolu = Join-Path $beklenen 'Program\BakimAraci.ps1'
     $eylem = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$BetikYolu`" -Otomatik"
@@ -1567,7 +1567,7 @@ function Set-HaftalikBakim {
     $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4)
     $kim   = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-544' -RunLevel Highest   # oturum açmış herhangi bir yönetici
     Register-ScheduledTask -TaskName $script:GorevAdi -Action $eylem -Trigger $tetik -Settings $ayar -Principal $kim `
-        -Description 'Bilgisayar Bakım Merkezi - haftalık tam bakım' -Force -ErrorAction Stop | Out-Null
+        -Description 'Uptoday - haftalık tam bakım' -Force -ErrorAction Stop | Out-Null
 }
 
 function Remove-HaftalikBakim {
@@ -1761,6 +1761,8 @@ function Set-BaslangicDurumu {
 # GitHub deposu ("kullanıcı/depo"). Boşsa denetim yapılmaz. Sürümler GitHub Releases'ta
 # "v4.3" gibi etiketlerle yayımlanır; program yeni sürümü kendisi indirip doğrular ve kurar.
 $script:GuncellemeKaynagi = 'caglarcimm-web/BakimMerkezi'
+# Depo "Uptoday" adına taşınınca GitHub eski adresi yönlendirir ve indirme adresleri yeni adla gelir; ikisi de kabul edilir
+$script:GuncellemeDepolari = @('caglarcimm-web/BakimMerkezi', 'caglarcimm-web/Uptoday')
 function Get-GuncellemeKaynagi { $script:GuncellemeKaynagi }
 
 function Get-YeniSurum {
@@ -1794,7 +1796,7 @@ function Get-GuncellemePaketi {
     $adres = [uri]"$($Yeni.ZipAdres)"
     # Yalnızca GitHub'dan, bu programın kendi deposundan indir
     if ($adres.Scheme -ne 'https' -or $adres.Host -ne 'github.com' -or
-        -not $adres.AbsolutePath.StartsWith("/$script:GuncellemeKaynagi/releases/download/", [StringComparison]::OrdinalIgnoreCase)) {
+        -not ($script:GuncellemeDepolari | Where-Object { $adres.AbsolutePath.StartsWith("/$_/releases/download/", [StringComparison]::OrdinalIgnoreCase) })) {
         throw "Güncelleme dosyası beklenmeyen bir adreste: $adres"
     }
     if ($Yeni.ZipOzet -notmatch '^[0-9a-fA-F]{64}$') { throw 'Güncelleme dosyasının doğrulama özeti (SHA-256) yok; güvenlik için otomatik kurulmadı.' }
@@ -1802,7 +1804,7 @@ function Get-GuncellemePaketi {
     $klasor = Join-Path $script:Veri ('Guncelleme-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $klasor -ErrorAction Stop | Out-Null
     $zip = Join-Path $klasor 'paket.zip'
-    Bilgi "İndiriliyor: Bakım Merkezi $($Yeni.Surum)"
+    Bilgi "İndiriliyor: Uptoday $($Yeni.Surum)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $eskiIlerleme = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirmeyi çok yavaşlatır
     try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'BakimMerkezi' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }

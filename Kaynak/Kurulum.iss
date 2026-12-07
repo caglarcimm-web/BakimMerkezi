@@ -1,5 +1,5 @@
-﻿; Bilgisayar Bakım Merkezi - kurulum sihirbazı (Inno Setup 6)
-; Tek dosyalık BakimMerkezi-Kurulum-<sürüm>.exe üretir. Dosyaları kendisi kopyalamaz: paketi geçici
+﻿; Uptoday - kurulum sihirbazı (Inno Setup 6)
+; Tek dosyalık Uptoday-Kurulum-<sürüm>.exe üretir. Dosyaları kendisi kopyalamaz: paketi geçici
 ; klasöre açıp Program\Kurulum.ps1 -Sihirbaz'ı çalıştırır, böylece zip, Kur.cmd ve uygulama içi güncelleme
 ; ile aynı kurulum mantığı kullanılır (kaldırma da Windows "Yüklü uygulamalar" kaydından yapılır).
 ; Derleme: ISCC.exe /DSurum=5.2 Kaynak\Kurulum.iss   (önce Kaynak\Derle.ps1 ile BakimMerkezi.exe üretilmeli)
@@ -8,14 +8,14 @@
   #error Surum tanımlı değil. ISCC /DSurum=<sürüm> ile derleyin.
 #endif
 #define Kok ".."
-#define UrunAdi "Bilgisayar Bakım Merkezi"
+#define UrunAdi "Uptoday"
 
 [Setup]
 AppId={{6F1C2B7E-4D3A-4E8B-9A51-BAC1E5A0B2D4}
 AppName={#UrunAdi}
 AppVersion={#Surum}
 AppVerName={#UrunAdi} {#Surum}
-AppPublisher=Bakım Merkezi
+AppPublisher=Uptoday
 AppPublisherURL=https://github.com/caglarcimm-web/BakimMerkezi
 AppSupportURL=https://github.com/caglarcimm-web/BakimMerkezi/issues
 VersionInfoVersion={#Surum}
@@ -32,7 +32,7 @@ WizardStyle=modern
 WizardSizePercent=110
 SetupIconFile={#Kok}\Program\BakimMerkezi.ico
 OutputDir={#Kok}\cikti
-OutputBaseFilename=BakimMerkezi-Kurulum-{#Surum}
+OutputBaseFilename=Uptoday-Kurulum-{#Surum}
 Compression=lzma2/max
 SolidCompression=yes
 ShowLanguageDialog=no
@@ -42,8 +42,8 @@ MinVersion=10.0
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [Messages]
-WelcomeLabel2=Bu sihirbaz [name/ver] sürümünü bilgisayarınıza kuracak.%n%nBakım Merkezi Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler ve uygulamalarınızı güncel tutar.%n%nDaha önce kurduysanız yeni sürüme yükseltilir; ayarlarınız ve raporlarınız korunur.
-FinishedLabelNoIcons=[name] bilgisayarınıza kuruldu.%n%nProgramı Başlat menüsünden veya masaüstündeki "Bakım Merkezi" simgesinden açabilirsiniz.
+WelcomeLabel2=Bu sihirbaz [name/ver] sürümünü bilgisayarınıza kuracak.%n%nUptoday Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler ve uygulamalarınızı güncel tutar.%n%nDaha önce kurduysanız yeni sürüme yükseltilir; ayarlarınız ve raporlarınız korunur.
+FinishedLabelNoIcons=[name] bilgisayarınıza kuruldu.%n%nProgramı Başlat menüsünden veya masaüstündeki "Uptoday" simgesinden açabilirsiniz.
 
 [Files]
 ; dontcopy: yalnızca PrepareToInstall'da geçici klasöre açılır
@@ -52,7 +52,7 @@ Source: "{#Kok}\OKUBENI.txt"; DestDir: "{tmp}\paket"; Flags: dontcopy
 Source: "{#Kok}\Program\*"; DestDir: "{tmp}\paket\Program"; Flags: dontcopy recursesubdirs
 
 [Run]
-Filename: "{code:ProgramExe}"; Description: "Bakım Merkezi'ni şimdi başlat"; Flags: postinstall nowait skipifsilent
+Filename: "{code:ProgramExe}"; Description: "Uptoday'i şimdi başlat"; Flags: postinstall nowait skipifsilent
 
 [Code]
 function HedefKlasor: String;
@@ -86,7 +86,7 @@ begin
   Result := '';
   if FindWindowByWindowName('{#UrunAdi}') <> 0 then
   begin
-    Result := 'Bakım Merkezi şu anda açık. Programı kapatıp "Geri", ardından "İleri" düğmesine basarak yeniden deneyin.';
+    Result := 'Uptoday şu anda açık. Programı kapatıp "Geri", ardından "İleri" düğmesine basarak yeniden deneyin.';
     Exit;
   end;
 

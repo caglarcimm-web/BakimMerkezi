@@ -296,5 +296,14 @@ $ozet = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program')
 if ($ozet.Eksik -or $ozet.Bayt -le 0) { throw 'Klasor ozeti hatali.' }
 $sinirli = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program') -AzamiOge 1
 if (-not $sinirli.Eksik) { throw 'Tarama siniri uygulanmadi.' }
+# Guncelleme yalnizca bu programin deposundan (eski veya yeni adiyla) kabul edilir
+foreach ($r in @(@{A='https://github.com/caglarcimm-web/BakimMerkezi/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$true},
+                 @{A='https://github.com/caglarcimm-web/Uptoday/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$true},
+                 @{A='https://github.com/baskasi/Uptoday/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$false},
+                 @{A='https://example.com/caglarcimm-web/Uptoday/releases/download/v9.9/x.zip';K=$false})) {
+    $mesaj = try { Get-GuncellemePaketi -Yeni ([pscustomobject]@{ZipAdres=$r.A;ZipOzet='gecersiz';Surum='9.9'}); '' } catch { $_.Exception.Message }
+    $reddedildi = $mesaj -like '*beklenmeyen*'
+    if ($reddedildi -eq $r.K) { throw "Guncelleme adresi denetimi hatali: $($r.A)" }
+}
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0

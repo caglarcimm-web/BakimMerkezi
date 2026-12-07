@@ -1,4 +1,6 @@
-# Bilgisayar Bakım Merkezi
+# Uptoday
+
+*Eski adı: Bilgisayar Bakım Merkezi.*
 
 Windows için tek tıkla bilgisayar bakımı: Windows güncellemeleri, sistem sağlığı (DISM, SFC, disk, Defender),
 geçici dosya temizliği, uygulama güncellemeleri (winget), gereksiz Windows uygulamaları ve başlangıç programları.
@@ -10,9 +12,9 @@ Windows PowerShell 5.1 + WPF, MIT licensed.*
 
 ## Kurulum
 
-1. [Son sürümden](../../releases/latest) `BakimMerkezi-Kurulum-<sürüm>.exe` dosyasını indirip çalıştırın.
+1. [Son sürümden](../../releases/latest) `Uptoday-Kurulum-<sürüm>.exe` dosyasını indirip çalıştırın.
 2. Yönetici iznine "Evet" deyin ve sihirbazı izleyin.
-3. Program Başlat menüsüne ve masaüstüne "Bakım Merkezi" olarak eklenir.
+3. Program Başlat menüsüne ve masaüstüne "Uptoday" olarak eklenir.
 
 Kurulu program yeni sürümleri kendisi bulur ve "Şimdi güncelle" ile kurar; ayarlar korunur.
 Zip ile kurulum da desteklenir: zip'i çıkarıp `Kur.cmd`'yi çalıştırın.

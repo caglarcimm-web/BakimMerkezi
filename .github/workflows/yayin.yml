@@ -82,7 +82,7 @@ jobs:
           name: bakim-merkezi-paket
           path: |
             BakimMerkezi-*.zip
-            BakimMerkezi-Kurulum-*.exe
+            Uptoday-Kurulum-*.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -109,7 +109,7 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
           ZIP="BakimMerkezi-${VERSION}.zip"
-          SETUP="BakimMerkezi-Kurulum-${VERSION}.exe"
+          SETUP="Uptoday-Kurulum-${VERSION}.exe"
           printf '%s  %s\n' "$EXPECTED_SHA" "$ZIP" | sha256sum --check
           printf '%s  %s\n' "$SETUP_SHA" "$SETUP" | sha256sum --check
           TAG="v${VERSION}"
@@ -128,6 +128,6 @@ jobs:
             echo "Bu etiket zaten var; otomatik olarak degistirilmeyecek." >&2
             exit 1
           fi
-          printf 'Windows PowerShell 5.1 otomatik testleri basarili.\n\nKurulum: BakimMerkezi-Kurulum-%s.exe\n\nSHA-256 (zip): `%s`\n\nKaynak commit: `%s`\n' "$VERSION" "$EXPECTED_SHA" "$GITHUB_SHA" > release-notes.md
-          gh release create "$TAG" "$ZIP" "$SETUP" --title "Bakim Merkezi $VERSION" --notes-file release-notes.md --generate-notes --target "$GITHUB_SHA" --latest
+          printf 'Windows PowerShell 5.1 otomatik testleri basarili.\n\nKurulum: Uptoday-Kurulum-%s.exe\n\nSHA-256 (zip): `%s`\n\nKaynak commit: `%s`\n' "$VERSION" "$EXPECTED_SHA" "$GITHUB_SHA" > release-notes.md
+          gh release create "$TAG" "$ZIP" "$SETUP" --title "Uptoday $VERSION" --notes-file release-notes.md --generate-notes --target "$GITHUB_SHA" --latest
           gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fx "$ZIP"

@@ -1,4 +1,4 @@
-﻿# Bilgisayar Bakım Merkezi - Arayüz
+﻿# Uptoday - Arayüz
 # BakimAraci.ps1 tarafından çağrılır ($Kok, $BetikYolu, $MotorYolu hazır ve motor yüklü olmalı).
 # Uzun işlemler arka planda ayrı bir PowerShell çalışma alanında yürür; pencere donmaz.
 
@@ -35,10 +35,10 @@ function Get-Firca([string]$Renk) {
 }
 
 function Show-Kutu([string]$Metin, [string]$Ikon = 'Information') {
-    [void][System.Windows.MessageBox]::Show($Pencere, $Metin, 'Bakım Merkezi', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]$Ikon)
+    [void][System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]$Ikon)
 }
 function Confirm-Kutu([string]$Metin) {
-    $c = [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Bakım Merkezi', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question)
+    $c = [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question)
     return ($c -eq [System.Windows.MessageBoxResult]::Yes)
 }
 
@@ -1070,7 +1070,7 @@ $script:GuncellemeAdresi = $null
 function Show-GuncellemeBandi($Yeni) {
     if (-not $Yeni -or $script:GuncellemeGizli) { $UI.GuncellemeBant.Visibility = 'Collapsed'; return }
     $script:GuncellemeAdresi = $Yeni.Adres; $script:YeniSurumBilgisi = $Yeni
-    $UI.GuncellemeMetni.Text = "Bakım Merkezi'nin yeni sürümü var: $($Yeni.Surum) (kullandığınız: $(Get-BakimSurumu)). Güncelleme birkaç saniye sürer; ayarlarınız korunur."
+    $UI.GuncellemeMetni.Text = "Uptoday'in yeni sürümü var: $($Yeni.Surum) (kullandığınız: $(Get-BakimSurumu)). Güncelleme birkaç saniye sürer; ayarlarınız korunur."
     $UI.GuncellemeBant.Visibility = 'Visible'
 }
 function Start-GuncellemeDenetimi {
@@ -1081,13 +1081,13 @@ function Start-GuncellemeDenetimi {
             if ($Sync.YeniSurum) {
                 $script:GuncellemeGizli = $false; Show-GuncellemeBandi $Sync.YeniSurum
                 Start-GuncellemeKurulumu $Sync.YeniSurum
-            } else { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu "Bakım Merkezi güncel (sürüm $(Get-BakimSurumu))." }
+            } else { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu "Uptoday güncel (sürüm $(Get-BakimSurumu))." }
         })
 }
 
 # Yeni sürümü indirir, doğrular, programı kapatıp kurulumu sessizce yapar; kurulum bitince program yeniden açılır
 function Start-GuncellemeKurulumu($Yeni) {
-    if (-not (Confirm-Kutu ("Bakım Merkezi $($Yeni.Surum) sürümüne güncellensin mi? (Kullandığınız: $(Get-BakimSurumu))`n`n" +
+    if (-not (Confirm-Kutu ("Uptoday $($Yeni.Surum) sürümüne güncellensin mi? (Kullandığınız: $(Get-BakimSurumu))`n`n" +
             'Yeni sürüm indirilip doğrulanacak, program kapanıp birkaç saniye içinde yeniden açılacak. Ayarlarınız ve raporlarınız korunur.'))) { return }
     [void](Start-Is -Baslik 'Güncelleme indiriliyor' -Kod {
             try {
@@ -1097,7 +1097,7 @@ function Start-GuncellemeKurulumu($Yeni) {
             } catch { $Sync.GuncellemeBetigi = $null; $Sync.GuncellemeHatasi = $_.Exception.Message }
         } -Bitince {
             if ($Sync.GuncellemeHatasi) { Show-Kutu "Güncelleme yapılamadı:`n`n$($Sync.GuncellemeHatasi)`n`nDaha sonra tekrar deneyin." 'Warning'; return }
-            if (-not $Sync.GuncellemeBetigi) { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu 'Bakım Merkezi zaten güncel.'; return }
+            if (-not $Sync.GuncellemeBetigi) { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu 'Uptoday zaten güncel.'; return }
             Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden `
                 -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($Sync.GuncellemeBetigi)`" -Sessiz -BekleId $PID"
             $Pencere.Close()
@@ -1221,8 +1221,8 @@ function Start-TamBakim {
 }
 # Uygulamaların kaydetme sorabilmesi için zorla kapatmadan, 30 sn sonra yeniden başlat
 function Restart-Bilgisayar {
-    Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/r /t 30 /c "Bakım Merkezi: bilgisayar 30 saniye içinde yeniden başlatılacak."' -WindowStyle Hidden
-    $c = [System.Windows.MessageBox]::Show($Pencere, "Bilgisayar 30 saniye içinde yeniden başlatılacak. Açık dosyalarınızı kaydedin.`n`nVazgeçmek için İptal'e basın.", 'Bakım Merkezi', 'OKCancel', 'Information')
+    Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/r /t 30 /c "Uptoday: bilgisayar 30 saniye içinde yeniden başlatılacak."' -WindowStyle Hidden
+    $c = [System.Windows.MessageBox]::Show($Pencere, "Bilgisayar 30 saniye içinde yeniden başlatılacak. Açık dosyalarınızı kaydedin.`n`nVazgeçmek için İptal'e basın.", 'Uptoday', 'OKCancel', 'Information')
     if ($c -eq [System.Windows.MessageBoxResult]::Cancel) {        Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/a' -WindowStyle Hidden
     }
 }
@@ -1304,7 +1304,7 @@ function Start-KlasorSilme([string]$Yol, [bool]$Kalici) {
             Set-AramaTablosu $Sync.Sonuc
             if ($Sync.SilmeSonucu -eq 'Buyuk') {
                 $yol = $Sync.SilmeParametresi
-                $c = [System.Windows.MessageBox]::Show($Pencere, "Bu klasör Geri Dönüşüm Kutusu'na sığmayacak kadar büyük:`n`n$yol`n`nSilinirse GERİ ALINAMAZ. Kalıcı olarak silinsin mi?", 'Bakım Merkezi', 'YesNo', 'Warning', 'No')
+                $c = [System.Windows.MessageBox]::Show($Pencere, "Bu klasör Geri Dönüşüm Kutusu'na sığmayacak kadar büyük:`n`n$yol`n`nSilinirse GERİ ALINAMAZ. Kalıcı olarak silinsin mi?", 'Uptoday', 'YesNo', 'Warning', 'No')
                 if ($c -eq [System.Windows.MessageBoxResult]::Yes) { Start-KlasorSilme $yol $true }
             }
         })
@@ -1391,7 +1391,7 @@ $UI.MnProgramAra.Add_Click({ Invoke-Guvenli {
 $UI.MnUygulamaTara.Add_Click({   Invoke-Guvenli { $UI.MenuUygulama.IsChecked = $true; Start-UygulamaTarama } })
 $UI.MnGuncelleme.Add_Click({     Invoke-Guvenli { if (-not (Get-GuncellemeKaynagi)) { Show-Kutu "Bu kopyada güncelleme denetimi ayarlanmamış.`n`nKullandığınız sürüm: $(Get-BakimSurumu)"; return }; if ($script:Is) { Show-Kutu 'Şu anda bir işlem sürüyor. Bitince tekrar deneyin.'; return }; Start-GuncellemeDenetimi } })
 $UI.MnOkubeni.Add_Click({        Invoke-Guvenli { $y = Join-Path (Split-Path $Kok) 'OKUBENI.txt'; if (Test-Path $y) { Open-Adres $y } else { Show-Kutu 'OKUBENI.txt bulunamadı.' 'Warning' } } })
-$UI.MnHakkinda.Add_Click({       Invoke-Guvenli { Show-Kutu "Bilgisayar Bakım Merkezi $(Get-BakimSurumu)`n`nWindows güncelleme, sağlık kontrolü, temizlik ve uygulama bakımı.`n`nProgram klasörü: $(Split-Path $Kok)`nAyarlar ve raporlar: $(Get-VeriKlasoru)" } })
+$UI.MnHakkinda.Add_Click({       Invoke-Guvenli { Show-Kutu "Uptoday $(Get-BakimSurumu)`n`nWindows güncelleme, sağlık kontrolü, temizlik ve uygulama bakımı.`n`nProgram klasörü: $(Split-Path $Kok)`nAyarlar ve raporlar: $(Get-VeriKlasoru)" } })
 
 # Klavye kısayolları: F5 yenile, Ctrl+1..8 sayfalar
 $Pencere.Add_PreviewKeyDown({
@@ -1414,7 +1414,7 @@ function Test-HesapUyumu {
     $script:FarkliHesap = $oturum
     foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false; $UI[$d].ToolTip = "$oturum hesabında kullanılamaz (program $ben olarak çalışıyor)" }
     $UI.MenuKullanici.Text = "$($ben.Split('\')[-1]) (oturum: $($oturum.Split('\')[-1]))"
-    Show-Kutu ("Bakım Merkezi $ben hesabıyla çalışıyor, ancak oturum $oturum hesabında açık.`n`n" +
+    Show-Kutu ("Uptoday $ben hesabıyla çalışıyor, ancak oturum $oturum hesabında açık.`n`n" +
                "Yönetici izni sorulduğunda başka bir hesabın şifresi girildiği için uygulama kaldırma, kalıntı klasörü silme ve haftalık bakım kapatıldı; " +
                "bunlar yanlış hesaba uygulanırdı. Windows güncellemeleri, sağlık kontrolü ve temizlik kullanılabilir.`n`n" +
                "Bu işlemler için yönetici hesabıyla oturum açın.") 'Warning'
