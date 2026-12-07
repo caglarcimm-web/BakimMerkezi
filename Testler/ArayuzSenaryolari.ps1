@@ -130,7 +130,7 @@ try {
     Assert-Test ($script:TestRemoval -eq 1 -and $script:TestRefresh -eq 1) 'Confirmed orphan button failed to invoke mocked operation/refresh.'
     Set-DonanimTablosu @([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})},[pscustomobject]@{Baslik='Unavailable';Durum='Unknown';Kayitlar=@()})
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 2) 'Hardware category UI failed.'
-    Assert-Test ($UI.DonanimPanel.Children[0] -is [System.Windows.Controls.Border] -and $UI.DonanimPanel.Children[0].Child.Children[0].Text -eq 'CPU') 'Hardware cards not directly visible.'
+    Assert-Test (@($UI.DonanimPanel.Children | Where-Object { $_ -is [System.Windows.Controls.Border] -and $_.Child.Children[0].Text -eq 'CPU' }).Count -eq 1) 'Hardware cards not directly visible.'
     $fixture = @(
         [pscustomobject]@{Baslik='İşlemci';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Intel Core i9 Processor';Bilgi='24 çekirdek · 32 mantıksal işlemci · 5.80 GHz'})}
         [pscustomobject]@{Baslik='Ekran kartları';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='NVIDIA GeForce RTX';Bilgi='Sürücü: 32.0 · 2560 x 1440 · 144 Hz'})}
