@@ -29,8 +29,32 @@ $modul = Get-Module BakimMotoru
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
-foreach ($ad in 'BtnSistemDenetimi','HizmetGrid','KalintiBaslangicGrid','SistemDenetimOzet') {
+$adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
+if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
+$arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8
+foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
+    if ($ref.Groups[1].Value -notin $adlar) { throw "Baglantisi olmayan arayuz kontrolu: $($ref.Groups[1].Value)" }
+}
+if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
+    Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+    $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }
+    $pencere.Close()
+    if ((Test-Yonetici) -and $env:RUNNER_TEMP) {
+        $testVeri = Join-Path $env:RUNNER_TEMP ('BakimTest-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $testVeri -ErrorAction Stop | Out-Null
+        New-Item -ItemType File -Path (Join-Path $testVeri 'test.txt') -ErrorAction Stop | Out-Null
+        & $modul { param($yol) $script:Veri = $yol; Protect-VeriKlasoru } $testVeri
+        $izin = Get-Acl -LiteralPath $testVeri
+        if (-not $izin.AreAccessRulesProtected) { throw 'Veri klasoru erisim kurallari korunmuyor.' }
+    }
+}
+foreach ($ad in 'BtnSistemDenetimi','HizmetGrid','KalintiBaslangicGrid','SistemDenetimOzet','BtnGelismisKalinti') {
     if (-not ($xaml.SelectNodes('//*') | Where-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') -eq $ad })) { throw "Arayuz eksik: $ad" }
 }
+$ozet = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program')
+if ($ozet.Eksik -or $ozet.Bayt -le 0) { throw 'Klasor ozeti hatali.' }
+$sinirli = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program') -AzamiOge 1
+if (-not $sinirli.Eksik) { throw 'Tarama siniri uygulanmadi.' }
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0

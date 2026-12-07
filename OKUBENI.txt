@@ -1,4 +1,4 @@
-﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 4.6
+﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 4.7
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -47,6 +47,7 @@ SAYFALAR
   Uygulamalar  Güncellemesi olan uygulamalar; istediklerinizi seçip güncelleyin
   Başlangıç    Bilgisayarla birlikte açılan programlar; gereksizleri kapatın (silinmez, geri açılabilir)
   Araçlar      Gereksiz Windows uygulamaları, program / kalıntı arama, Windows araçları
+              Sistem denetimi ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)
   Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
   Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
 

@@ -91,7 +91,7 @@ $script:Is = $null
 $IsOnEki = @'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'Continue'
-Import-Module $MotorYolu -Force -DisableNameChecking
+Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop
 Initialize-Bakim -Kok $Kok -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
 $P = $Sync.Parametre
 '@
@@ -111,7 +111,7 @@ function Start-Is {
 
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
-    $betik = $IsOnEki + "`ntry {`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String) }"
+    $betik = "try {`n" + $IsOnEki + "`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String) }"
     [void]$ps.AddScript($betik)
 
     $script:Is = @{ PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Bitince = $Bitince; Baslik = $Baslik; Durduruldu = $false }
@@ -130,7 +130,7 @@ function Stop-Is {
 function Complete-Is {
     $is = $script:Is
     $script:Is = $null
-    try { [void]$is.PS.EndInvoke($is.Handle) } catch {}
+    try { [void]$is.PS.EndInvoke($is.Handle) } catch { if (-not $is.Durduruldu) { $Sync.Hata = ($_ | Out-String) } }
     try { $is.PS.Dispose(); $is.Runspace.Close(); $is.Runspace.Dispose() } catch {}
     Receive-Kuyruk
     Set-Mesgul $false
@@ -147,11 +147,16 @@ function Complete-Is {
         $ilkSatir = ("$($Sync.Hata)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
         Add-LogSatiri ([pscustomobject]@{ Tur = 'HATA'; Metin = "Beklenmeyen hata: $ilkSatir"; Zaman = Get-Date })
         Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: Raporlar\Hata.log" 'Error'
+        if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Bakım tamamlanamadı.' }
+        if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
+        if ($is.Baslik -like 'Uygulamalar*') { $UI.UygulamaOzet.Text = 'Uygulama işlemi tamamlanamadı.' }
+        if ($is.Baslik -like 'Başlangıç*') { $UI.BaslangicOzet.Text = 'Başlangıç taraması tamamlanamadı.' }
+        return
     }
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
 }
 
-$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi',
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir',
                            'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
@@ -568,6 +573,18 @@ function Start-ProgramArama {
     [void](Start-Is -Baslik "'$aranan' aranıyor" -Parametre $aranan -Kod { $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
 
+function Start-GelismisKalintiTarama {
+    if ($script:Is) { return }
+    $script:SonArama = 'Gelişmiş kalıntı taraması'
+    $script:AramaTablosu = $null
+    $UI.AramaGrid.ItemsSource = $null
+    [void](Start-Is -Baslik 'Gelişmiş kalıntı taraması' -Kod { $Sync.Sonuc = @(Find-GelismisKalinti) } -Bitince {
+        if ($Sync.Hata) { return }
+        Set-AramaTablosu $Sync.Sonuc
+        if (@($Sync.Sonuc).Count -gt 0) { Show-Kutu " $(@($Sync.Sonuc).Count) inceleme adayı bulundu. Klasörlerin kullanılmadığı kesin değildir; otomatik silme yapılmaz." 'Information' }
+    })
+}
+
 function Set-AramaTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     foreach ($k in 'Tur', 'Ad', 'Bilgi', 'Konum') { [void]$t.Columns.Add($k, [string]) }
@@ -941,6 +958,7 @@ $UI.BtnKonumAc.Add_Click({
     }
 })
 $UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
+$UI.BtnGelismisKalinti.Add_Click({ Invoke-Guvenli { Start-GelismisKalintiTarama } })
 $UI.BtnKlasorSil.Add_Click({
     Invoke-Guvenli {
         $r = Get-SeciliArama
@@ -1033,7 +1051,10 @@ $UI.MnSeciliBakim.Add_Click({    Invoke-Guvenli { $UI.MenuBakim.IsChecked = $tru
 $UI.MnGeriYukleme.Add_Click({    Invoke-Guvenli { Invoke-Arac 'geriyukleme' } })
 $UI.MnYenile.Add_Click({         Invoke-Guvenli { Update-Ozet } })
 $UI.MnGereksiz.Add_Click({       Invoke-Guvenli { Show-GereksizBolumu } })
-$UI.MnProgramAra.Add_Click({     Invoke-Guvenli { $UI.MenuArac.IsChecked = $true; [void]$UI.AramaKutusu.Focus() } })
+$UI.MnProgramAra.Add_Click({ Invoke-Guvenli {
+    $UI.MenuArac.IsChecked = $true
+    [void]$Pencere.Dispatcher.BeginInvoke([action]{ $UI.AramaKutusu.BringIntoView(); [void]$UI.AramaKutusu.Focus() }, [System.Windows.Threading.DispatcherPriority]::Loaded)
+} })
 $UI.MnUygulamaTara.Add_Click({   Invoke-Guvenli { $UI.MenuUygulama.IsChecked = $true; Start-UygulamaTarama } })
 $UI.MnGuncelleme.Add_Click({     Invoke-Guvenli { if (-not (Get-GuncellemeKaynagi)) { Show-Kutu "Bu kopyada güncelleme denetimi ayarlanmamış.`n`nKullandığınız sürüm: $(Get-BakimSurumu)"; return }; if ($script:Is) { Show-Kutu 'Şu anda bir işlem sürüyor. Bitince tekrar deneyin.'; return }; Start-GuncellemeDenetimi } })
 $UI.MnOkubeni.Add_Click({        Invoke-Guvenli { $y = Join-Path (Split-Path $Kok) 'OKUBENI.txt'; if (Test-Path $y) { Open-Adres $y } else { Show-Kutu 'OKUBENI.txt bulunamadı.' 'Warning' } } })
