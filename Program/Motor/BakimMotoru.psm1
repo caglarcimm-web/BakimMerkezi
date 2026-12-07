@@ -278,7 +278,7 @@ function Get-BakimDurumu {
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
         $guc = [System.Windows.Forms.SystemInformation]::PowerStatus
-        $pilDusuk = ($guc.PowerLineStatus -eq 'Offline' -and $guc.BatteryLifePercent -ge 0 -and $guc.BatteryLifePercent -le 0.20)
+        $pilDusuk = ($guc.PowerLineStatus -eq 'Offline' -and -not ($guc.BatteryChargeStatus -band [System.Windows.Forms.BatteryChargeStatus]::NoSystemBattery) -and $guc.BatteryLifePercent -ge 0 -and $guc.BatteryLifePercent -le 0.20)
     } catch {}
     $bos = $null
     try {
@@ -323,8 +323,8 @@ function Get-SistemOzeti {
             Harf       = $_.DeviceID
             Etiket     = $_.VolumeName
             ToplamGB   = [math]::Round($toplam / 1GB, 0)
-            BosGB      = if ($null -ne $_.FreeSpace) { [math]::Round($_.FreeSpace / 1GB, 1) }
-            DoluYuzde  = if ($null -ne $_.FreeSpace) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) }
+            BosGB      = $(if ($null -ne $_.FreeSpace) { [math]::Round($_.FreeSpace / 1GB, 1) } else { $null })
+            DoluYuzde  = $(if ($null -ne $_.FreeSpace) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) } else { $null })
         }
     })
 
@@ -373,7 +373,7 @@ function Get-SistemOzeti {
         Islemci        = "$($cpu.Name)".Trim()
         IslemciUretici = "$($cpu.Manufacturer)"
         RamGB          = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-        RamKullanim    = if ($null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) { [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100) }
+        RamKullanim    = $(if ($null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) { [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100) } else { $null })
         EkranKartlari  = $ekranKartlari
         AcikGun        = $acik.Days
         AcikSaat       = $acik.Hours
@@ -773,13 +773,14 @@ function Invoke-SaglikKontrolu {
         if ($mp.AMRunningMode -and "$($mp.AMRunningMode)" -ne 'Normal') {
             Bildir "Defender normal modda değil ($($mp.AMRunningMode)). Etkin güvenlik sağlayıcısını Windows Güvenliği üzerinden doğrulayın."
         } else {
-            if ($mp.RealTimeProtectionEnabled) { Tamam 'Defender gerçek zamanlı koruma açık, tanımlar güncel.' }
-            else { Hata 'Defender gerçek zamanlı koruma KAPALI!' }
+            if ($mp.RealTimeProtectionEnabled -eq $true) { Tamam 'Defender gerçek zamanlı koruma açık, tanımlar güncel.' }
+            elseif ($mp.RealTimeProtectionEnabled -eq $false) { Hata 'Defender gerçek zamanlı koruma KAPALI!' }
+            else { Uyari 'Defender gerçek zamanlı koruma durumu doğrulanamadı.' }
             $engel = Get-BakimAdimiEngeli 'VirusTarama' (Get-BakimDurumu)
             if ($engel) { Uyari "Hızlı tarama ertelendi: $engel" } else {
             Bilgi 'Hızlı virüs taraması yapılıyor...'
             Start-MpScan -ScanType QuickScan -ErrorAction Stop
-            $tehdit = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddDays(-1) })
+            $tehdit = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddDays(-1) })
             if ($tehdit.Count) { Hata "Son 24 saatte $($tehdit.Count) tehdit algılandı! Windows Güvenliği'ni açın." }
             else { Tamam 'Hızlı virüs taramasında tehdit bulunmadı.' }
             }
