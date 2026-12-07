@@ -52,6 +52,33 @@ $modul = Get-Module BakimMotoru
         if ($sonMesaj.Tur -ne 'ILERLEME' -or $sonMesaj.Yuzde -ne 100) { throw 'Bakim ilerlemesi tamamlanmadi.' }
         if (-not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ILERLEME' -and $_.Yuzde -eq -1 })) { throw 'Rapor hazirligi belirsiz ilerleme ile gosterilmedi.' }
     } finally { $script:Cikis = $oncekiCikis }
+    # Use a nonexistent test provider/key and mocks: no real registry operation.
+    $gercekKaynaklar = $script:BaslangicKaynaklari
+    $script:TestOnay = 'Test:\FakeApproval'
+    $script:BaslangicKaynaklari = @(@{Onay=$script:TestOnay})
+    $script:TestOrphan=$false; $script:TestBackup=$false; $script:TestDeleted=$false
+    function Get-BaslangicKalintilari { if ($script:TestOrphan -and -not $script:TestDeleted) { [pscustomobject]@{Silinebilir=$true;Ad='Test.lnk';Konum=$script:TestOnay} } }
+    function Get-VeriKlasoru { Join-Path $env:TEMP ('NeverWrite-' + [guid]::NewGuid().ToString('N')) }
+    function New-Item { [CmdletBinding()]param($ItemType,$Path,[switch]$Force) }
+    function Get-Item {
+        [CmdletBinding()]param($LiteralPath,[switch]$Force)
+        if ($LiteralPath -ne $script:TestOnay) { return [pscustomobject]@{Attributes=[IO.FileAttributes]::Directory} }
+        $fake=[pscustomobject]@{}
+        $fake | Add-Member ScriptMethod GetValueKind { param($n) [Microsoft.Win32.RegistryValueKind]::Binary }
+        $fake | Add-Member ScriptMethod GetValue { param($n) ,([byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)) }
+        $fake | Add-Member ScriptMethod GetValueNames { if (-not $script:TestDeleted) { 'Test.lnk' } }
+        return $fake
+    }
+    function Set-Content { [CmdletBinding()]param($LiteralPath,$Encoding,[Parameter(ValueFromPipeline)]$Value) process { $script:TestBackup=$true } }
+    function Remove-ItemProperty { [CmdletBinding()]param($LiteralPath,$Name) if (-not $script:TestBackup -or $LiteralPath -ne $script:TestOnay -or $Name -ne 'Test.lnk') { throw 'Unsafe removal attempt.' }; $script:TestDeleted=$true }
+    try {
+        $reddedildi=$false
+        try { Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk' | Out-Null } catch { $reddedildi=$true }
+        if (-not $reddedildi -or $script:TestDeleted) { throw 'Valid startup record not protected.' }
+        $script:TestOrphan=$true
+        $backup=Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk'
+        if (-not $backup -or -not $script:TestBackup -or -not $script:TestDeleted) { throw 'Orphan removal/backup test failed.' }
+    } finally { $script:BaslangicKaynaklari = $gercekKaynaklar }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })

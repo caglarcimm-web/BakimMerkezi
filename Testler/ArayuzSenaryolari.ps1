@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul'
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -98,5 +98,13 @@ try {
     Assert-Test ($UI.GereksizGrid.Items.Count -eq 1 -and $UI.GereksizOzet.Text -notmatch '\b0\b') 'App removal list failed.'
     Set-AramaTablosu @([pscustomobject]@{Tur='Test';Ad='Test';Bilgi='Test';Konum='Test'})
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1) 'Search result list failed.'
+    $UI.KalintiBaslangicGrid.ItemsSource = @([pscustomobject]@{Ad='Test.lnk';Silinebilir=$false},[pscustomobject]@{Ad='Orphan.lnk';Silinebilir=$true})
+    $UI.KalintiBaslangicGrid.SelectedIndex=0; Update-KalintiSilDugmesi
+    Assert-Test (-not $UI.BtnBaslangicKalintiSil.IsEnabled) 'Non-orphan removal enabled.'
+    $UI.KalintiBaslangicGrid.SelectedIndex=1; Update-KalintiSilDugmesi
+    Assert-Test ($UI.BtnBaslangicKalintiSil.IsEnabled) 'Orphan removal disabled.'
+    $script:Is = @{Baslik='Test'}; Update-KalintiSilDugmesi
+    Assert-Test (-not $UI.BtnBaslangicKalintiSil.IsEnabled) 'Removal enabled during other work.'
+    $script:Is=$null
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }

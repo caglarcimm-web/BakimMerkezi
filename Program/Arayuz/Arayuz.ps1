@@ -163,6 +163,7 @@ $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', '
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
+    Update-KalintiSilDugmesi
     # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
@@ -832,6 +833,24 @@ function Start-SistemDenetimi {
     })
 }
 
+function Update-KalintiSilDugmesi {
+    $secili = $UI.KalintiBaslangicGrid.SelectedItem
+    $UI.BtnBaslangicKalintiSil.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and $secili -and $secili.Silinebilir)
+}
+
+function Start-BaslangicKalintiSilme {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $secili = $UI.KalintiBaslangicGrid.SelectedItem
+    if (-not $secili -or -not $secili.Silinebilir) { Show-Kutu 'Kaldırılabilir bir başlangıç onay kalıntısı seçin.' 'Warning'; return }
+    if (-not (Confirm-Kutu "'$($secili.Ad)' başlangıç onay kaydı kaldırılacak. Dosyalar silinmeyecek ve kayıt yedeklenecek. Devam edilsin mi?")) { return }
+    [void](Start-Is -Baslik 'Başlangıç kalıntısı kaldırılıyor' -Parametre @{Onay=$secili.Konum;Ad=$secili.Ad} -Kod {
+        $Sync.Sonuc = Remove-BaslangicOnayKalintisi -Onay $P.Onay -Ad $P.Ad
+    } -Bitince {
+        if ($Sync.Sonuc) { Show-Kutu "Başlangıç onay kalıntısı kaldırıldı.`nYedek: $($Sync.Sonuc)" }
+        Start-SistemDenetimi
+    })
+}
+
 # ------------------------------------------------------------ Güncelleme --------
 $script:GuncellemeAdresi = $null
 function Show-GuncellemeBandi($Yeni) {
@@ -1083,6 +1102,8 @@ $UI.BtnKlasorAc.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:Sys
 
 $UI.BtnBaslangicTara.Add_Click({   Invoke-Guvenli { Start-BaslangicTarama } })
 $UI.BtnSistemDenetimi.Add_Click({ Invoke-Guvenli { Start-SistemDenetimi } })
+$UI.KalintiBaslangicGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KalintiSilDugmesi } })
+$UI.BtnBaslangicKalintiSil.Add_Click({ Invoke-Guvenli { Start-BaslangicKalintiSilme } })
 $UI.BtnBaslangicKapat.Add_Click({  Invoke-Guvenli { Set-SeciliBaslangic $false } })
 $UI.BtnBaslangicAc.Add_Click({     Invoke-Guvenli { Set-SeciliBaslangic $true } })
 $UI.BtnBaslangicGorev.Add_Click({  Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\System32\Taskmgr.exe" -ArgumentList '/0 /startup' } })
