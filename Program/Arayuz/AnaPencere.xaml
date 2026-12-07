@@ -6,8 +6,62 @@
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display">
 
+    <!-- Windows'un başlık çubuğu yerine programın kendi üst bandı; kenardan boyutlandırma ve yaslama çalışır -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="76" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
     <Window.Resources>
         <FontFamily x:Key="Ikon">Segoe MDL2 Assets</FontFamily>
+
+        <!-- Pencere düğmeleri (küçült / büyüt / kapat) -->
+        <Style x:Key="BaslikDugme" TargetType="Button">
+            <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BaslikKutu" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BaslikKutu" Property="Background" Value="#26FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BaslikKutu" Property="Background" Value="#40FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="KapatDugme" TargetType="Button" BasedOn="{StaticResource BaslikDugme}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="KapatKutu" Background="{TemplateBinding Background}">
+                            <ContentPresenter x:Name="KapatIcerik" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="KapatKutu" Property="Background" Value="#E81123"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="KapatKutu" Property="Background" Value="#F1707A"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <!-- Renkler: lacivert (#0F1E3D) yan menü, turkuaz (#14B8A6) vurgu -->
         <!-- Bölüm kartı: yuvarlak köşe, hafif gölge -->
@@ -157,7 +211,7 @@
 
         <Style TargetType="TextBox">
             <Setter Property="Padding" Value="4,3"/>
-            <Setter Property="BorderBrush" Value="#ABADB3"/>
+            <Setter Property="BorderBrush" Value="#CBD5E1"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="MinHeight" Value="24"/>
         </Style>
@@ -175,9 +229,107 @@
             <Setter Property="Height" Value="14"/>
         </Style>
 
-        <Style TargetType="Menu">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="FontSize" Value="12"/>
+        <!-- Sekmeler: hap biçimli düğmeler -->
+        <Style TargetType="TabControl">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <DockPanel>
+                            <TabPanel DockPanel.Dock="Top" IsItemsHost="True" Margin="0,0,0,10"/>
+                            <ContentPresenter ContentSource="SelectedContent"/>
+                        </DockPanel>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="SekmeKutu" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="16" Padding="16,6" Margin="0,0,8,0">
+                            <ContentPresenter x:Name="SekmeYazi" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="#475569" TextElement.FontSize="12.5"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SekmeKutu" Property="BorderBrush" Value="#14B8A6"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="SekmeKutu" Property="Background">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#0E7490" Offset="0"/>
+                                            <GradientStop Color="#0F766E" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="SekmeKutu" Property="BorderBrush" Value="Transparent"/>
+                                <Setter TargetName="SekmeYazi" Property="TextElement.Foreground" Value="White"/>
+                                <Setter TargetName="SekmeYazi" Property="TextElement.FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- İnce, yuvarlak kaydırma çubukları -->
+        <Style x:Key="KaydirmaBosluk" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="KaydirmaTutamak" TargetType="Thumb">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Tutamak" Background="#CBD5E1" CornerRadius="4" Margin="2"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tutamak" Property="Background" Value="#94A3B8"/></Trigger>
+                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Tutamak" Property="Background" Value="#14B8A6"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="MinWidth" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource KaydirmaBosluk}"/></Track.DecreaseRepeatButton>
+                            <Track.Thumb><Thumb Style="{StaticResource KaydirmaTutamak}"/></Track.Thumb>
+                            <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource KaydirmaBosluk}"/></Track.IncreaseRepeatButton>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto"/>
+                    <Setter Property="MinWidth" Value="0"/>
+                    <Setter Property="Height" Value="12"/>
+                    <Setter Property="MinHeight" Value="12"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Track x:Name="PART_Track">
+                                    <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Style="{StaticResource KaydirmaBosluk}"/></Track.DecreaseRepeatButton>
+                                    <Track.Thumb><Thumb Style="{StaticResource KaydirmaTutamak}"/></Track.Thumb>
+                                    <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Style="{StaticResource KaydirmaBosluk}"/></Track.IncreaseRepeatButton>
+                                </Track>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Tablolar (sık satırlı ızgara) -->
@@ -220,45 +372,7 @@
         </Style>
     </Window.Resources>
 
-    <DockPanel>
-        <!-- ============================ MENÜ ÇUBUĞU ============================ -->
-        <Menu DockPanel.Dock="Top" BorderBrush="#E5E5E5" BorderThickness="0,0,0,1" Padding="2,1">
-            <MenuItem Header="_Dosya">
-                <MenuItem x:Name="MnRaporKlasoru" Header="_Raporlar klasörünü aç"/>
-                <MenuItem x:Name="MnProgramKlasoru" Header="_Program klasörünü aç"/>
-                <Separator/>
-                <MenuItem x:Name="MnCikis" Header="Çı_kış" InputGestureText="Alt+F4"/>
-            </MenuItem>
-            <MenuItem Header="_Bakım">
-                <MenuItem x:Name="MnTamBakim" Header="_Tam bakımı başlat..."/>
-                <MenuItem x:Name="MnSeciliBakim" Header="_Bakım adımlarını seç..."/>
-                <Separator/>
-                <MenuItem x:Name="MnGeriYukleme" Header="_Geri yükleme noktası oluştur"/>
-            </MenuItem>
-            <MenuItem Header="_Görünüm">
-                <MenuItem x:Name="MnYenile" Header="_Sistem bilgilerini yenile" InputGestureText="F5"/>
-                <Separator/>
-                <MenuItem x:Name="MnGenel" Header="_Genel Bakış" InputGestureText="Ctrl+1"/>
-                <MenuItem x:Name="MnBakim" Header="_Bakım" InputGestureText="Ctrl+2"/>
-                <MenuItem x:Name="MnUygulama" Header="_Uygulamalar" InputGestureText="Ctrl+3"/>
-                <MenuItem x:Name="MnBaslangic" Header="Ba_şlangıç programları" InputGestureText="Ctrl+4"/>
-                <MenuItem x:Name="MnArac" Header="_Araçlar" InputGestureText="Ctrl+5"/>
-                <MenuItem x:Name="MnDonanim" Header="_Donanım" InputGestureText="Ctrl+6"/>
-                <MenuItem x:Name="MnRapor" Header="_Raporlar" InputGestureText="Ctrl+7"/>
-                <MenuItem x:Name="MnAyar" Header="A_yarlar" InputGestureText="Ctrl+8"/>
-            </MenuItem>
-            <MenuItem Header="_Araçlar">
-                <MenuItem x:Name="MnGereksiz" Header="_Gereksiz Windows uygulamaları..."/>
-                <MenuItem x:Name="MnProgramAra" Header="_Program ve kalıntı ara..."/>
-                <MenuItem x:Name="MnUygulamaTara" Header="_Uygulama güncellemelerini tara"/>
-            </MenuItem>
-            <MenuItem Header="_Yardım">
-                <MenuItem x:Name="MnOkubeni" Header="_Kullanım kılavuzu"/>
-                <MenuItem x:Name="MnGuncelleme" Header="_Güncellemeleri denetle..."/>
-                <Separator/>
-                <MenuItem x:Name="MnHakkinda" Header="_Hakkında"/>
-            </MenuItem>
-        </Menu>
+    <DockPanel x:Name="KokPanel" Background="#F3F6FA">
 
         <!-- ============================ DURUM ÇUBUĞU ============================ -->
         <Border x:Name="DurumCubugu" DockPanel.Dock="Bottom" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="10,3" MinHeight="28">
@@ -373,20 +487,37 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- Sayfa başlığı -->
-            <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Background="White" Padding="20,14" Margin="0,0,0,14">
-                <StackPanel Orientation="Horizontal">
-                    <Border Width="4" Height="22" CornerRadius="2" Margin="0,0,10,0" VerticalAlignment="Center">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#2DD4BF" Offset="0"/>
-                                <GradientStop Color="#0EA5E9" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="20" FontWeight="SemiBold" Foreground="#0F1E3D" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#64748B" FontSize="12.5" Margin="14,4,0,0" VerticalAlignment="Center"/>
-                </StackPanel>
+            <!-- Sayfa başlığı: Windows başlık çubuğu yok, bu bant pencereyi sürükler (WindowChrome CaptionHeight); sağda pencere düğmeleri -->
+            <Border Height="76" ClipToBounds="True" Margin="0,0,0,16">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#0F1E3D" Offset="0"/>
+                        <GradientStop Color="#12406A" Offset="0.45"/>
+                        <GradientStop Color="#0E7490" Offset="0.8"/>
+                        <GradientStop Color="#0D9488" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Grid>
+                    <!-- süs: yarı saydam halkalar -->
+                    <Ellipse Width="220" Height="220" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-120,120,0" Fill="#14FFFFFF"/>
+                    <Ellipse Width="140" Height="140" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-30,-80" Fill="#1A2DD4BF"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                            <Button x:Name="BtnPencereKucult" Style="{StaticResource BaslikDugme}" Content="&#xE921;" ToolTip="Simge durumuna küçült"/>
+                            <Button x:Name="BtnPencereBuyut" Style="{StaticResource BaslikDugme}" Content="&#xE922;" ToolTip="Ekranı kapla"/>
+                            <Button x:Name="BtnPencereKapat" Style="{StaticResource KapatDugme}" Content="&#xE8BB;" ToolTip="Kapat"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0">
+                            <Border Width="40" Height="40" CornerRadius="11" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
+                                <TextBlock x:Name="SayfaIkon" FontFamily="{StaticResource Ikon}" Text="&#xE80F;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="20" FontWeight="SemiBold" Foreground="White"/>
+                                <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#A5F3FC" FontSize="12.5" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
             </Border>
 
             <!-- ======================= GENEL BAKIŞ ======================= -->
@@ -413,8 +544,8 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <Grid Width="78" Height="78">
-                                    <Ellipse Stroke="#E5E7EB" StrokeThickness="7"/>
-                                    <Ellipse x:Name="PuanHalka" Stroke="#9CA3AF" StrokeThickness="7" RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse Stroke="#E2E8F0" StrokeThickness="7"/>
+                                    <Ellipse x:Name="PuanHalka" Stroke="#9CA3AF" StrokeThickness="7" StrokeDashCap="Round" RenderTransformOrigin="0.5,0.5">
                                         <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
                                     </Ellipse>
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -429,7 +560,13 @@
                                 </StackPanel>
                             </Grid>
                         </Border>
-                        <Border Grid.Column="2" Style="{StaticResource Kart}">
+                        <Border Grid.Column="2" Style="{StaticResource Kart}" BorderBrush="#99F6E4">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#F0FDFA" Offset="0"/>
+                                    <GradientStop Color="#ECFEFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Son bakım" Foreground="#0F1E3D" FontSize="13" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="SonBakimMetni" Text="-" FontSize="13" FontWeight="SemiBold" Margin="0,4,0,2" TextWrapping="Wrap"/>
@@ -1032,6 +1169,20 @@
                                 <Button x:Name="BtnTemelListe" Content="Otomatik güncellenecekler" Style="{StaticResource IkincilDugme}"/>
                                 <Button x:Name="BtnHaricListe" Content="Hiç dokunulmayacaklar" Style="{StaticResource IkincilDugme}"/>
                                 <Button x:Name="BtnKlasorAc" Content="Ayar klasörünü aç" Style="{StaticResource IkincilDugme}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Kart}" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Uptoday hakkında" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock x:Name="HakkindaSurum" Text="Sürüm -" FontSize="13" FontWeight="SemiBold" Margin="0,-4,0,2"/>
+                            <TextBlock Style="{StaticResource Soluk}" Margin="0,0,0,12"
+                                       Text="Program yeni sürümleri günde bir kez kendisi denetler ve Genel Bakış'ta bildirir. İsterseniz hemen denetleyebilirsiniz."/>
+                            <WrapPanel>
+                                <Button x:Name="BtnGuncellemeDenetle" Content="Güncellemeleri denetle" Style="{StaticResource AnaDugme}" Margin="0,0,6,6"/>
+                                <Button x:Name="BtnKilavuz" Content="Kullanım kılavuzu" Style="{StaticResource IkincilDugme}"/>
+                                <Button x:Name="BtnProgramKlasoru" Content="Program klasörünü aç" Style="{StaticResource IkincilDugme}"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>

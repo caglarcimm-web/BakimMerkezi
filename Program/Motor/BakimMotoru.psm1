@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.4'
+$script:Surum   = '5.4.1'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\Uptoday)
 $script:Cikis   = $null
@@ -176,7 +176,6 @@ function Get-BakimAyarlari {
         SeciliAdimlar    = Get-VarsayilanAdimlar
         HataRaporuIzni  = $false
         BakimOzetiIzni  = $true    # bakım özeti geliştiriciye gider; Ayarlar'dan kapatılabilir
-        BakimOzetiBildirildi = $false
     }
     $yol = Join-Path $script:Veri 'Ayarlar.json'
     if (Test-Path $yol) {
@@ -186,7 +185,7 @@ function Get-BakimAyarlari {
                 if ($null -ne $okunan.$ad) { $varsayilan.$ad = $okunan.$ad }
             }
             $varsayilan.HataRaporuIzni = ($okunan.HataRaporuIzni -is [bool] -and $okunan.HataRaporuIzni)
-            foreach ($ad in 'BakimOzetiIzni', 'BakimOzetiBildirildi') { if ($okunan.$ad -is [bool]) { $varsayilan.$ad = $okunan.$ad } }
+            if ($okunan.BakimOzetiIzni -is [bool]) { $varsayilan.BakimOzetiIzni = $okunan.BakimOzetiIzni }
         } catch {}
     }
     $varsayilan.SeciliAdimlar = @($varsayilan.SeciliAdimlar)

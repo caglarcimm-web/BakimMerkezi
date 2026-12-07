@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.4   (eski adı: Bilgisayar Bakım Merkezi)
+﻿UPTODAY - Sürüm 5.4.1   (eski adı: Bilgisayar Bakım Merkezi)
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -78,7 +78,7 @@ GÜNCELLEMELER
   Program günde bir kez yeni sürüm olup olmadığına bakar; varsa Genel Bakış'ta bildirir.
   "Şimdi güncelle" düğmesine basınca yeni sürüm indirilir, doğrulanır ve kurulur; program
   birkaç saniye içinde yeniden açılır. Ayarlarınız ve raporlarınız korunur.
-  Yardım > Güncellemeleri denetle ile elle de bakabilirsiniz.
+  Ayarlar > Uptoday hakkında > Güncellemeleri denetle ile elle de bakabilirsiniz.
 
 SORUN OLURSA
   Program açılmıyorsa antivirüs programınız dosyaları karantinaya almış olabilir;
