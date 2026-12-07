@@ -515,34 +515,55 @@
                         <GradientStop Color="#0F766E" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.Background>
-                <Grid>
-                    <!-- süs: yarı saydam halkalar -->
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Grid x:Name="UstBant" ClipToBounds="True">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1.35*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
                             <Button x:Name="BtnPencereKucult" Style="{StaticResource BaslikDugme}" Content="&#xE921;" ToolTip="Simge durumuna küçült"/>
                             <Button x:Name="BtnPencereBuyut" Style="{StaticResource BaslikDugme}" Content="&#xE922;" ToolTip="Ekranı kapla"/>
                             <Button x:Name="BtnPencereKapat" Style="{StaticResource KapatDugme}" Content="&#xE8BB;" ToolTip="Kapat"/>
-                        </StackPanel>
-                        <!-- Süren işlem: yalnızca bir iş çalışırken görünür (eski alt durum çubuğunun yerine) -->
-                        <Border x:Name="IsKutusu" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,12,0" Padding="12,7" CornerRadius="10" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
-                            <StackPanel Orientation="Horizontal">
-                                <StackPanel VerticalAlignment="Center" Width="200">
-                                    <TextBlock x:Name="DurumMetni" Text="" Foreground="White" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                                    <ProgressBar x:Name="DurumIlerleme" Height="4" Margin="0,6,0,0" IsIndeterminate="True" Foreground="#5EEAD4" Background="#33FFFFFF"/>
-                                </StackPanel>
-                                <Button x:Name="BtnDurdur" Content="Durdur" Style="{StaticResource TehlikeDugme}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" MinHeight="24" Padding="10,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Border>
-                        <DockPanel VerticalAlignment="Center" Margin="24,0,0,0">
-                            <Border Width="40" Height="40" CornerRadius="11" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
+                    </StackPanel>
+                    <Grid x:Name="SayfaBaslikAlani" VerticalAlignment="Center" Margin="18,0,8,0" ClipToBounds="True">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Setter Property="Grid.ColumnSpan" Value="1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Visibility, ElementName=IsKutusu}" Value="Collapsed">
+                                        <Setter Property="Grid.ColumnSpan" Value="2"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="11" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
                                 <TextBlock x:Name="SayfaIkon" FontFamily="{StaticResource Ikon}" Text="&#xE80F;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="22" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#A5F3FC" FontSize="14.5" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </DockPanel>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="22" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#A5F3FC" FontSize="14.5" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border x:Name="IsKutusu" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,10,0" Padding="10,6" CornerRadius="10" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1" ClipToBounds="True">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="DurumMetni" Text="" VerticalAlignment="Center" Foreground="White" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                <Button x:Name="BtnDurdur" Grid.Column="1" Content="Durdur" Style="{StaticResource TehlikeDugme}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" MinHeight="24" Padding="10,0" VerticalAlignment="Center"/>
+                            <ProgressBar x:Name="DurumIlerleme" Grid.Row="1" Grid.ColumnSpan="2" Height="6" Margin="0,5,0,0" IsIndeterminate="True" Foreground="#5EEAD4" Background="#33FFFFFF"/>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
 

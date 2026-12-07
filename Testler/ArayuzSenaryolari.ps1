@@ -97,6 +97,24 @@ try {
         $Pencere.Content.Measure([System.Windows.Size]::new(960,600))
         $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,960,600))
         $Pencere.Content.UpdateLayout()
+        $UI.IsKutusu.Visibility = 'Visible'
+        $UI.DurumMetni.Text = 'Long operation status: updating Windows and checking system components'
+        foreach ($size in @(@{W=910;H=480;MinBar=250},@{W=1180;H=760;MinBar=350},@{W=1440;H=900;MinBar=500})) {
+            $Pencere.Content.Measure([System.Windows.Size]::new($size.W,$size.H))
+            $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,$size.W,$size.H))
+            $Pencere.Content.UpdateLayout()
+            $origin = [System.Windows.Point]::new(0,0)
+            $titleRight = $UI.SayfaBaslikAlani.TranslatePoint($origin,$UI.UstBant).X + $UI.SayfaBaslikAlani.ActualWidth
+            $jobLeft = $UI.IsKutusu.TranslatePoint($origin,$UI.UstBant).X
+            $jobRight = $jobLeft + $UI.IsKutusu.ActualWidth
+            $windowLeft = $UI.BtnPencereKucult.TranslatePoint($origin,$UI.UstBant).X
+            Assert-Test ($titleRight -le $jobLeft -and $jobRight -le $windowLeft) "Header overlap: $page at $($size.W)"
+            Assert-Test ($UI.DurumIlerleme.ActualWidth -ge $size.MinBar -and $UI.SayfaBaslik.ActualWidth -gt 100) "Header progress or title too narrow: $page at $($size.W), bar=$($UI.DurumIlerleme.ActualWidth)"
+        }
+        $UI.IsKutusu.Visibility = 'Collapsed'
+        $UI.DurumMetni.Text = ''
+        $Pencere.Content.UpdateLayout()
+        Assert-Test ([System.Windows.Controls.Grid]::GetColumnSpan($UI.SayfaBaslikAlani) -eq 2) 'Idle header did not reclaim progress space.'
     }
     Show-Sayfa 'Arac'
     Assert-Test ($UI.SayfaArac.Items.Count -eq 5 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeSistem -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[3] -eq $UI.AracSekmeKalinti -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeHizli) 'Tools tabs order incorrect.'
