@@ -162,7 +162,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara', 'BtnHataTest', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnHataTest', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -1373,27 +1373,25 @@ function Show-GereksizBolumu {
     [void]$Pencere.Dispatcher.BeginInvoke([action]{ $UI.GereksizKart.BringIntoView() }, [System.Windows.Threading.DispatcherPriority]::Loaded)
     if (-not $script:GereksizTablosu -and -not $script:Is) { Start-GereksizTarama }
 }
-$script:SayfaMenusu = [ordered]@{ MnGenel = 'MenuGenel'; MnBakim = 'MenuBakim'; MnUygulama = 'MenuUygulama'; MnBaslangic = 'MenuBaslangic'; MnArac = 'MenuArac'; MnDonanim = 'MenuDonanim'; MnRapor = 'MenuRapor'; MnAyar = 'MenuAyar' }
-foreach ($m in $script:SayfaMenusu.Keys) {
-    $UI[$m].Tag = $script:SayfaMenusu[$m]
-    $UI[$m].Add_Click({ param($kaynak, $e) Invoke-Guvenli { $UI["$($kaynak.Tag)"].IsChecked = $true } })
-}
-$UI.MnRaporKlasoru.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-RaporKlasoru)`"" } })
-$UI.MnProgramKlasoru.Add_Click({ Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-VeriKlasoru)`"" } })
-$UI.MnCikis.Add_Click({          $Pencere.Close() })
-$UI.MnTamBakim.Add_Click({       Invoke-Guvenli { Start-TamBakim } })
-$UI.MnSeciliBakim.Add_Click({    Invoke-Guvenli { $UI.MenuBakim.IsChecked = $true } })
-$UI.MnGeriYukleme.Add_Click({    Invoke-Guvenli { Invoke-Arac 'geriyukleme' } })
-$UI.MnYenile.Add_Click({         Invoke-Guvenli { Update-Ozet } })
-$UI.MnGereksiz.Add_Click({       Invoke-Guvenli { Show-GereksizBolumu } })
-$UI.MnProgramAra.Add_Click({ Invoke-Guvenli {
-    $UI.MenuArac.IsChecked = $true
-    [void]$Pencere.Dispatcher.BeginInvoke([action]{ $UI.AramaKutusu.BringIntoView(); [void]$UI.AramaKutusu.Focus() }, [System.Windows.Threading.DispatcherPriority]::Loaded)
-} })
-$UI.MnUygulamaTara.Add_Click({   Invoke-Guvenli { $UI.MenuUygulama.IsChecked = $true; Start-UygulamaTarama } })
-$UI.MnGuncelleme.Add_Click({     Invoke-Guvenli { if (-not (Get-GuncellemeKaynagi)) { Show-Kutu "Bu kopyada güncelleme denetimi ayarlanmamış.`n`nKullandığınız sürüm: $(Get-BakimSurumu)"; return }; if ($script:Is) { Show-Kutu 'Şu anda bir işlem sürüyor. Bitince tekrar deneyin.'; return }; Start-GuncellemeDenetimi } })
-$UI.MnOkubeni.Add_Click({        Invoke-Guvenli { $y = Join-Path (Split-Path $Kok) 'OKUBENI.txt'; if (Test-Path $y) { Open-Adres $y } else { Show-Kutu 'OKUBENI.txt bulunamadı.' 'Warning' } } })
-$UI.MnHakkinda.Add_Click({       Invoke-Guvenli { Show-Kutu "Uptoday $(Get-BakimSurumu)`n`nWindows güncelleme, sağlık kontrolü, temizlik ve uygulama bakımı.`n`nProgram klasörü: $(Split-Path $Kok)`nAyarlar ve raporlar: $(Get-VeriKlasoru)" } })
+$script:SayfaMenusu = @('MenuGenel', 'MenuBakim', 'MenuUygulama', 'MenuBaslangic', 'MenuArac', 'MenuDonanim', 'MenuRapor', 'MenuAyar')   # Ctrl+1..8
+
+# Ayarlar > Uptoday hakkında (eski Yardım menüsünün yerine)
+$UI.BtnGuncellemeDenetle.Add_Click({ Invoke-Guvenli { if (-not (Get-GuncellemeKaynagi)) { Show-Kutu "Bu kopyada güncelleme denetimi ayarlanmamış.`n`nKullandığınız sürüm: $(Get-BakimSurumu)"; return }; if ($script:Is) { Show-Kutu 'Şu anda bir işlem sürüyor. Bitince tekrar deneyin.'; return }; Start-GuncellemeDenetimi } })
+$UI.BtnKilavuz.Add_Click({           Invoke-Guvenli { $y = Join-Path (Split-Path $Kok) 'OKUBENI.txt'; if (Test-Path $y) { Open-Adres $y } else { Show-Kutu 'OKUBENI.txt bulunamadı.' 'Warning' } } })
+$UI.BtnProgramKlasoru.Add_Click({    Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Split-Path $Kok)`"" } })
+
+# Kendi başlık bandımızdaki pencere düğmeleri
+$UI.BtnPencereKucult.Add_Click({ $Pencere.WindowState = 'Minimized' })
+$UI.BtnPencereBuyut.Add_Click({  $Pencere.WindowState = $(if ($Pencere.WindowState -eq 'Maximized') { 'Normal' } else { 'Maximized' }) })
+$UI.BtnPencereKapat.Add_Click({  $Pencere.Close() })
+# Başlık çubuğu olmayan pencere ekranı kaplayınca kenarları ekran dışına taşar; o kadar içeri çek
+$Pencere.Add_StateChanged({
+    $buyuk = $Pencere.WindowState -eq 'Maximized'
+    $k = [System.Windows.SystemParameters]::WindowResizeBorderThickness
+    $UI.KokPanel.Margin = if ($buyuk) { New-Object System.Windows.Thickness(($k.Left + 1), ($k.Top + 1), ($k.Right + 1), ($k.Bottom + 1)) } else { New-Object System.Windows.Thickness(0) }
+    $UI.BtnPencereBuyut.Content = if ($buyuk) { [string][char]0xE923 } else { [string][char]0xE922 }
+    $UI.BtnPencereBuyut.ToolTip = if ($buyuk) { 'Önceki boyutuna getir' } else { 'Ekranı kapla' }
+})
 
 # Klavye kısayolları: F5 yenile, Ctrl+1..8 sayfalar
 $Pencere.Add_PreviewKeyDown({
@@ -1401,7 +1399,7 @@ $Pencere.Add_PreviewKeyDown({
     if ($e.Key -eq 'F5') { Invoke-Guvenli { Update-Ozet }; $e.Handled = $true; return }
     if ([System.Windows.Input.Keyboard]::Modifiers -eq 'Control') {
         $sira = @('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8').IndexOf("$($e.Key)")
-        if ($sira -ge 0) { $UI[@($script:SayfaMenusu.Values)[$sira]].IsChecked = $true; $e.Handled = $true }
+        if ($sira -ge 0) { $UI[$script:SayfaMenusu[$sira]].IsChecked = $true; $e.Handled = $true }
     }
 })
 
@@ -1424,7 +1422,7 @@ function Test-HesapUyumu {
 
 $Pencere.Add_Loaded({
     Invoke-Guvenli {
-        $UI.SurumMetni.Text = "Sürüm $(Get-BakimSurumu)"
+        $UI.SurumMetni.Text = "Sürüm $(Get-BakimSurumu)"; $UI.HakkindaSurum.Text = "Sürüm $(Get-BakimSurumu)"
         $UI.MenuBilgisayar.Text = $env:COMPUTERNAME
         $UI.MenuKullanici.Text = $env:USERNAME
         Test-HesapUyumu

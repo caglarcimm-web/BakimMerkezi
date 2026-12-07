@@ -6,7 +6,7 @@ Programın kendisinin yaptığı ağ bağlantıları:
 
 | Bağlantı | Ne zaman | Gönderilen |
 |---|---|---|
-| `api.github.com` (sürüm denetimi) | Günde en fazla bir kez, ve Yardım > Güncellemeleri denetle | Yalnızca standart HTTP isteği; kişisel veri yok |
+| `api.github.com` (sürüm denetimi) | Günde en fazla bir kez, ve Ayarlar > Uptoday hakkında > Güncellemeleri denetle | Yalnızca standart HTTP isteği; kişisel veri yok |
 | `github.com` (güncelleme indirme) | Yalnızca kullanıcı "Şimdi güncelle"ye bastığında | Yalnızca indirme isteği |
 | `sentry.io` (bakım özeti) | Her bakım bittiğinde. **Varsayılan: açık**; Ayarlar > Bakım özeti bölümünden kapatılabilir | Bilgisayar adı, Windows ve program sürümü, seçilen adımlar, adım sonuçlarının metni (ör. güncellenen uygulama adları), süre, sistem diskinin doluluğu. Dosya içerikleri ve kullanıcı adı gönderilmez; rapora IP adresi eklenmez |
 | `sentry.io` (hata raporu) | **Yalnızca kullanıcı Ayarlar'da izin verdiyse** (varsayılan: kapalı) | Hatanın oluştuğu bölüm, hata kodu, Windows ve program sürümü. Ad, dosya yolu veya bilgisayar adı gönderilmez; rapora IP adresi eklenmez |
