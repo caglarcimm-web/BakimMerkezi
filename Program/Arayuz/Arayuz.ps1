@@ -162,7 +162,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara', 'BtnHataTest')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara', 'BtnHataTest', 'BtnDiskIncele')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -744,6 +744,13 @@ function Set-AramaTablosu($Liste) {
     if ($t.Rows.Count -eq 0) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
 }
 
+function Start-DiskInceleme {
+    if ($script:Is) { return }
+    $script:SonArama = 'Disk temizlik adayları'
+    $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
+    [void](Start-Is -Baslik 'Disk temizlik adayları' -Kod { $Sync.Sonuc = @(Get-GelismisDiskIncelemesi) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
+}
+
 function Get-SeciliArama {
     $s = $UI.AramaGrid.SelectedItem
     if (-not $s) { Show-Kutu 'Önce listeden bir satır seçin.' 'Warning'; return $null }
@@ -1143,6 +1150,7 @@ $UI.BtnKonumAc.Add_Click({
 })
 $UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
 $UI.BtnGelismisKalinti.Add_Click({ Invoke-Guvenli { Start-GelismisKalintiTarama } })
+$UI.BtnDiskIncele.Add_Click({ Invoke-Guvenli { Start-DiskInceleme } })
 $UI.BtnKlasorSil.Add_Click({
     Invoke-Guvenli {
         $r = Get-SeciliArama

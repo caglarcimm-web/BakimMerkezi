@@ -818,9 +818,17 @@ function Invoke-Temizlik {
     }
 
     Bilgi 'Windows bileşen deposu temizleniyor (eski güncelleme kalıntıları)...'
+    Bilgi 'Bileşen deposu temizlik öncesi analiz ediliyor...'
+    $analiz = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/AnalyzeComponentStore')
+    if ($analiz -ne 0) { Uyari "Bileşen deposu analizi tamamlanamadı (kod $analiz)." }
     $kod = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/StartComponentCleanup') -Sessiz
     if ($kod -eq 3010) { $script:YenidenBaslatGerekli = $true }
     elseif ($kod -ne 0) { Uyari "Bileşen deposu temizliği tamamlanamadı (kod $kod)." }
+    if ($kod -eq 0) {
+        Bilgi 'Bileşen deposu temizlik sonrası analiz ediliyor...'
+        $analiz = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/AnalyzeComponentStore')
+        if ($analiz -ne 0) { Uyari "Temizlik sonrası analiz tamamlanamadı (kod $analiz)." }
+    }
     if ($atlanan -gt 0) { Uyari "$atlanan geçici dosya veya klasör erişim nedeniyle atlandı." }
 
     $raporKlasoru = Get-Item -LiteralPath (Get-RaporKlasoru) -Force -ErrorAction SilentlyContinue
@@ -1082,14 +1090,14 @@ function Find-GelismisKalinti {
     $baglantilar += @(Get-BaslangicProgramlari | ForEach-Object Dosya)
     $baglantilar += @(Get-AppxPackage -ErrorAction Stop | ForEach-Object { $_.InstallLocation; $_.Name; $_.PackageFamilyName })
     $korunacak = @($kurulum + $baglantilar | Where-Object { $_ } | Sort-Object -Unique)
-    $kokler = @($env:APPDATA, $env:LOCALAPPDATA, $env:ProgramData) | Where-Object { $_ } | Sort-Object -Unique
+    $kokler = @($env:APPDATA, $env:LOCALAPPDATA, $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Sort-Object -Unique
     $sonuclar = New-Object 'System.Collections.Generic.List[object]'
     foreach ($kok in $kokler) {
         $ust = Get-Item -LiteralPath $kok -Force -ErrorAction Stop
         if ($ust.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
         foreach ($d in Get-ChildItem -LiteralPath $kok -Directory -Force -ErrorAction Stop) {
             if ($d.LastWriteTime -gt $esik -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
-            if ($d.Name -match '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|OpenAI)') { continue }
+            if ($d.Name -match '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|OpenAI|ASUS|ASUSTeK|Armoury|ROG|MSI|Micro-Star|Realtek|Dell|Lenovo|HP|Hewlett)') { continue }
             if (Get-KlasorKorumaNedeni -Yol $d.FullName -KurulumKlasorleri $korunacak) { continue }
             $tam = $d.FullName.TrimEnd('\')
             if ($korunacak | Where-Object { $_ -match '^[A-Za-z]:\\' -and ($tam.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1) { continue }
@@ -1102,7 +1110,50 @@ function Find-GelismisKalinti {
             })
         }
     }
+    # Store data: only report folders with no matching installed package; never delete them.
+    $paketKoku = Join-Path $env:LOCALAPPDATA 'Packages'
+    if (Test-Path -LiteralPath $paketKoku -PathType Container) {
+        $paketKlasoru = Get-Item -LiteralPath $paketKoku -Force -ErrorAction Stop
+        if (-not ($paketKlasoru.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) {
+            $aileler = @(Get-AppxPackage -ErrorAction Stop | ForEach-Object PackageFamilyName)
+            if ($aileler.Count) {
+                foreach ($d in Get-ChildItem -LiteralPath $paketKoku -Directory -Force -ErrorAction Stop) {
+                    if ($d.Name -in $aileler -or $d.LastWriteTime -gt $esik -or $d.Name -match '^(Microsoft|Windows|Apple|ASUS|MSI|Intel|AMD|NVIDIA|Realtek)' -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
+                    $o = Get-KalintiKlasorOzeti -Yol $d.FullName
+                    if (-not $o.Eksik -and $o.SonDegisiklik -ne [datetime]::MinValue -and $o.SonDegisiklik -le $esik) {
+                        $sonuclar.Add([pscustomobject]@{ Tur='İnceleme adayı'; Ad=$d.Name; Konum=$d.FullName; Bayt=$o.Bayt; Bilgi=('Store veri klasörü | {0:N1} MB | eşleşen kullanıcı paketi yok; silinmez' -f ($o.Bayt/1MB)) })
+                    }
+                }
+            }
+        }
+    }
     return @($sonuclar.ToArray() | Sort-Object Bayt -Descending)
+}
+
+# Inspect only explicitly named cache/log roots. Report size and completeness, never infer removability.
+function Get-GelismisDiskIncelemesi {
+    $yerler = @(
+        @{Ad='Kullanıcı geçici dosyaları'; Yol=(Join-Path $env:LOCALAPPDATA 'Temp')},
+        @{Ad='Windows geçici dosyaları'; Yol=(Join-Path $env:SystemRoot 'Temp')},
+        @{Ad='NVIDIA çıkarılmış kurulum dosyaları'; Yol=(Join-Path "$env:SystemDrive\" 'NVIDIA')},
+        @{Ad='NVIDIA indirme önbelleği'; Yol=(Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader')},
+        @{Ad='iCloud günlükleri'; Yol=(Join-Path $env:LOCALAPPDATA 'Apple Inc\iCloud\Logs')},
+        @{Ad='Apple günlükleri'; Yol=(Join-Path $env:APPDATA 'Apple Computer\Logs')}
+    )
+    foreach ($yer in $yerler) {
+        if (-not (Test-Path -LiteralPath $yer.Yol -PathType Container)) { continue }
+        $o = Get-KalintiKlasorOzeti -Yol $yer.Yol -AzamiOge 20000
+        [pscustomobject]@{Tur='İnceleme';Ad=$yer.Ad;Konum=$yer.Yol;Bilgi=('{0:N1} MB{1} | otomatik silinmez' -f ($o.Bayt/1MB),$(if ($o.Eksik) {' (kısmi)'} else {''}))}
+    }
+    $temp = Join-Path $env:LOCALAPPDATA 'Temp'
+    $k = Get-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    if ($k -and -not ($k.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) {
+        foreach ($d in Get-ChildItem -LiteralPath $temp -Directory -Filter 'RarSFX*' -Force -ErrorAction SilentlyContinue) {
+            if ($d.LastWriteTime -gt (Get-Date).AddDays(-7) -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
+            $o = Get-KalintiKlasorOzeti -Yol $d.FullName
+            [pscustomobject]@{Tur='İnceleme';Ad=$d.Name;Konum=$d.FullName;Bilgi=('Eski RarSFX kurulum klasörü | {0:N1} MB{1}' -f ($o.Bayt/1MB),$(if ($o.Eksik) {' (kısmi)'} else {''}))}
+        }
+    }
 }
 
 # Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,

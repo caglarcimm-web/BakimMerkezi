@@ -145,6 +145,19 @@ try {
     [IO.Directory]::Delete($inventoryTest)
 }
 Write-Host 'Hardware inventory persistence passed.'
+& (Get-Module BakimMotoru) {
+    function Test-Path { [CmdletBinding()]param($LiteralPath,$PathType) return ($LiteralPath -like '*\Temp' -or $LiteralPath -like '*\Downloader') }
+    function Get-KalintiKlasorOzeti { param($Yol,$AzamiOge) [pscustomobject]@{Bayt=10MB;Eksik=$false} }
+    function Get-Item { [CmdletBinding()]param($LiteralPath,[switch]$Force) [pscustomobject]@{Attributes=[IO.FileAttributes]::Directory} }
+    function Get-ChildItem { [CmdletBinding()]param($LiteralPath,[switch]$Directory,$Filter,[switch]$Force)
+        [pscustomobject]@{Name='RarSFX-old';FullName=(Join-Path $LiteralPath 'RarSFX-old');LastWriteTime=(Get-Date).AddDays(-10);Attributes=[IO.FileAttributes]::Directory}
+        [pscustomobject]@{Name='RarSFX-new';FullName=(Join-Path $LiteralPath 'RarSFX-new');LastWriteTime=Get-Date;Attributes=[IO.FileAttributes]::Directory}
+    }
+    function Remove-Item { throw 'Disk inspection attempted deletion.' }
+    $results=@(Get-GelismisDiskIncelemesi)
+    if ($results.Count -ne 4 -or ($results | Where-Object Ad -eq 'RarSFX-new') -or -not ($results | Where-Object Ad -eq 'RarSFX-old')) { throw 'Disk inspection classification failed.' }
+}
+Write-Host 'Read-only disk inspection passed.'
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8
