@@ -1212,6 +1212,128 @@ function Get-GelismisDiskIncelemesi {
     }
 }
 
+# Advanced cleanup: a deliberately narrow, explicit file-only allowlist.
+function Get-TemizlikKokleri {
+    if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Temp' }
+    if ($env:SystemRoot) { Join-Path $env:SystemRoot 'Temp' }
+}
+
+function Test-TemizlikYolu([string]$Yol) {
+    try {
+        $tam = [IO.Path]::GetFullPath($Yol)
+        if ($tam -notmatch '^[A-Za-z]:\\' -or $tam.Substring(2).Contains(':')) { return $false }
+        $kok = @(Get-TemizlikKokleri | Where-Object { $tam.StartsWith(([IO.Path]::GetFullPath($_).TrimEnd('\') + '\'),[StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
+        if (-not $kok) { return $false }
+        $dizin = [IO.Path]::GetDirectoryName($tam)
+        while ($dizin) {
+            $oge = Get-Item -LiteralPath $dizin -Force -ErrorAction Stop
+            if (-not $oge.PSIsContainer -or ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { return $false }
+            $dizin = [IO.Path]::GetDirectoryName($dizin)
+        }
+        return $true
+    } catch { return $false }
+}
+
+function Get-TemizlikDosya([string]$Yol) {
+    if (-not (Test-TemizlikYolu $Yol)) { return }
+    try {
+        $f = Get-Item -LiteralPath $Yol -Force -ErrorAction Stop
+        $yasak = [IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::ReadOnly
+        if ($f.PSIsContainer -or ($f.Attributes -band $yasak) -or $f.Extension -notin '.tmp','.temp' -or $f.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) { return }
+        [pscustomobject]@{ Konum=$f.FullName; Ad=$f.Name; Bayt=[int64]$f.Length; SonYazma=$f.LastWriteTimeUtc.Ticks; Olusturma=$f.CreationTimeUtc.Ticks; Boyut=('{0:N2} MB' -f ($f.Length/1MB)) }
+    } catch {}
+}
+
+function Find-TemizlikDosyalari {
+    $liste = New-Object 'System.Collections.Generic.List[object]'
+    $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
+    $eksik = $false; $sayac = 0
+    foreach ($kok in @(Get-TemizlikKokleri)) {
+        if (Test-Path -LiteralPath $kok -PathType Container) { $kuyruk.Enqueue($kok) }
+    }
+    while ($kuyruk.Count -gt 0 -and $liste.Count -lt 1000) {
+        $dizin = $kuyruk.Dequeue()
+        # Validate all ancestors, including the root, before enumerating.
+        if (-not (Test-TemizlikYolu (Join-Path $dizin 'Kontrol.tmp'))) { $eksik=$true; continue }
+        try {
+            foreach ($oge in Get-ChildItem -LiteralPath $dizin -Force -ErrorAction Stop) {
+                if (++$sayac -gt 20000 -or $liste.Count -ge 1000) { $eksik=$true; $kuyruk.Clear(); break }
+                if ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
+                if ($oge.PSIsContainer) { $kuyruk.Enqueue($oge.FullName); continue }
+                if ($oge.Extension -notin '.tmp','.temp' -or $oge.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) { continue }
+                $aday = Get-TemizlikDosya $oge.FullName
+                if ($aday) { $liste.Add($aday) }
+            }
+        } catch { $eksik=$true }
+    }
+    if ($kuyruk.Count -gt 0 -or $liste.Count -ge 1000) { $eksik=$true }
+    [pscustomobject]@{ Dosyalar=$liste.ToArray(); Kismi=$eksik }
+}
+
+function Remove-TemizlikDosyalari {
+    param([Parameter(Mandatory)]$Secilen)
+    # Delete by a locked handle, not by a path that can change after validation.
+    if (-not ('BakimMerkezi.SafeTempFile' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace BakimMerkezi {
+    public static class SafeTempFile {
+        [StructLayout(LayoutKind.Sequential)]
+        struct Info {
+            public uint Attributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;
+            public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct Disposition { public byte DeleteFile; }
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Info info);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle handle, int infoClass, ref Disposition disposition, uint size);
+        static long Ticks(System.Runtime.InteropServices.ComTypes.FILETIME t) {
+            return DateTime.FromFileTimeUtc(((long)t.dwHighDateTime << 32) | (uint)t.dwLowDateTime).Ticks;
+        }
+        public static bool Remove(string path, long bytes, long write, long creation) {
+            using (SafeFileHandle h = CreateFile(path, 0x10080, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero)) {
+                if (h.IsInvalid) return false;
+                StringBuilder resolved = new StringBuilder(32768);
+                uint n = GetFinalPathNameByHandle(h, resolved, (uint)resolved.Capacity, 0);
+                if (n == 0 || n >= resolved.Capacity) return false;
+                string real = resolved.ToString();
+                if (!real.StartsWith(@"\\?\", StringComparison.Ordinal)) return false;
+                if (!String.Equals(real.Substring(4), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) return false;
+                Info i;
+                if (!GetFileInformationByHandle(h, out i)) return false;
+                const uint forbidden = 0x1 | 0x4 | 0x10 | 0x400 | 0x1000;
+                if ((i.Attributes & forbidden) != 0 || i.Links != 1 || (((long)i.SizeHigh << 32) | i.SizeLow) != bytes || Ticks(i.Write) != write || Ticks(i.Creation) != creation) return false;
+                Disposition d = new Disposition { DeleteFile=1 };
+                return SetFileInformationByHandle(h, 4, ref d, (uint)Marshal.SizeOf(typeof(Disposition)));
+            }
+        }
+    }
+}
+'@
+    }
+    $silinen=0; $atlanan=0; $bayt=[int64]0
+    foreach ($kayit in @($Secilen | Select-Object -First 1000)) {
+        $f = Get-TemizlikDosya $kayit.Konum
+        if (-not $f -or $f.Bayt -ne $kayit.Bayt -or $f.SonYazma -ne $kayit.SonYazma -or $f.Olusturma -ne $kayit.Olusturma) { $atlanan++; continue }
+        try {
+            if (-not [BakimMerkezi.SafeTempFile]::Remove($f.Konum,$f.Bayt,$f.SonYazma,$f.Olusturma)) { $atlanan++; continue }
+            $silinen++; $bayt += $f.Bayt
+        } catch { $atlanan++ }
+    }
+    [pscustomobject]@{ Silinen=$silinen; Atlanan=$atlanan; Bayt=$bayt }
+}
+
 # Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,
 # korunmayan klasörlere izin verilir (arayüzden gelen yol burada yeniden denetlenir).
 # Sürücünün geri dönüşüm kutusu kapasitesi (bayt). Ayar yoksa Windows varsayılanı: sürücünün ~%5'i.

@@ -181,6 +181,34 @@ Write-Host 'Hardware inventory persistence passed.'
     if ($results.Count -ne 4 -or ($results | Where-Object Ad -eq 'RarSFX-new') -or -not ($results | Where-Object Ad -eq 'RarSFX-old')) { throw 'Disk inspection classification failed.' }
 }
 Write-Host 'Read-only disk inspection passed.'
+$cleanupRoot=Join-Path ([IO.Path]::GetTempPath()) ('BakimCleanup-' + [guid]::NewGuid().ToString('N'))
+$cleanupInside=Join-Path $cleanupRoot 'Allowed'
+$cleanupNested=Join-Path $cleanupInside 'Nested'
+[void][IO.Directory]::CreateDirectory($cleanupNested)
+$cleanupFiles=@((Join-Path $cleanupInside 'old.tmp'),(Join-Path $cleanupNested 'changed.temp'),(Join-Path $cleanupNested 'locked.tmp'),(Join-Path $cleanupInside 'fresh.tmp'),(Join-Path $cleanupInside 'data.txt'),(Join-Path $cleanupRoot 'outside.tmp'))
+try {
+    foreach ($p in $cleanupFiles) { [IO.File]::WriteAllText($p,'test'); [IO.File]::SetLastWriteTimeUtc($p,[datetime]::UtcNow.AddDays(-10)) }
+    [IO.File]::SetLastWriteTimeUtc($cleanupFiles[3],[datetime]::UtcNow)
+    & (Get-Module BakimMotoru) {
+        param($root,$files)
+        function Get-TemizlikKokleri { $root }
+        $scan=Find-TemizlikDosyalari
+        if ($scan.Dosyalar.Count -ne 3 -or ($scan.Dosyalar | Where-Object { $_.Konum -eq $files[5] })) { throw 'Cleanup scanner expanded beyond its allowlist.' }
+        [IO.File]::AppendAllText($files[1],'modified')
+        $lock=[IO.File]::Open($files[2],[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try {
+            $r=Remove-TemizlikDosyalari -Secilen $scan.Dosyalar
+            if ($r.Silinen -ne 1 -or $r.Atlanan -ne 2 -or $r.Bayt -ne 4) { throw "Cleanup safety failed: deleted=$($r.Silinen) skipped=$($r.Atlanan) bytes=$($r.Bayt)" }
+        } finally { $lock.Dispose() }
+        if ([IO.File]::Exists($files[0]) -or -not ([IO.File]::Exists($files[1]) -and [IO.File]::Exists($files[2]) -and [IO.File]::Exists($files[3]) -and [IO.File]::Exists($files[4]) -and [IO.File]::Exists($files[5]))) { throw 'Cleanup file preservation failed.' }
+    } $cleanupInside $cleanupFiles
+} finally {
+    foreach ($p in $cleanupFiles) { [IO.File]::Delete($p) }
+    [IO.Directory]::Delete($cleanupNested)
+    [IO.Directory]::Delete($cleanupInside)
+    [IO.Directory]::Delete($cleanupRoot)
+}
+Write-Host 'Isolated advanced cleanup passed.'
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8

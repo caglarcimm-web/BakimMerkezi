@@ -757,6 +757,27 @@
 
                     <Border Style="{StaticResource Kart}" Margin="0,16,0,0">
                         <StackPanel>
+                            <TextBlock Text="Gelişmiş temizlik" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock Text="Yalnızca en az 7 gündür değişmemiş .tmp ve .temp dosyaları. Taranan dosyaları inceleyip seçin; silme geri alınamaz. NVIDIA, RarSFX ve uygulama verileri otomatik temizlenmez." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <Button x:Name="BtnTemizlikTara" Content="Temizlik taraması" Style="{StaticResource AnaDugme}"/>
+                                <Button x:Name="BtnTemizlikTum" Content="Tümünü seç" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
+                                <Button x:Name="BtnTemizlikSecimYok" Content="Seçimi kaldır" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
+                                <Button x:Name="BtnTemizlikUygula" Content="Seçilen dosyaları sil" Style="{StaticResource TehlikeDugme}" IsEnabled="False"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="TemizlikOzet" Text="Henüz taranmadı." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                            <DataGrid x:Name="TemizlikGrid" AutoGenerateColumns="False" Height="200" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Dosya" Binding="{Binding Ad}" Width="2*"/>
+                                    <DataGridTextColumn Header="Boyut" Binding="{Binding Boyut}" Width="100"/>
+                                    <DataGridTextColumn Header="Konum" Binding="{Binding Konum}" Width="4*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock x:Name="TemizlikSecim" Text="Seçili dosya yok." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Kart}" Margin="0,16,0,0">
+                        <StackPanel>
                             <TextBlock Text="Program ve kalıntı ara" Style="{StaticResource KartBaslik}"/>
                             <TextBlock Style="{StaticResource Soluk}" Margin="0,-6,0,12"
                                        Text="Bir programın kurulu olup olmadığını ve kaldırıldıktan sonra geride kalan klasörlerini bulur."/>
