@@ -219,8 +219,9 @@
                 <MenuItem x:Name="MnUygulama" Header="_Uygulamalar" InputGestureText="Ctrl+3"/>
                 <MenuItem x:Name="MnBaslangic" Header="Ba_şlangıç programları" InputGestureText="Ctrl+4"/>
                 <MenuItem x:Name="MnArac" Header="_Araçlar" InputGestureText="Ctrl+5"/>
-                <MenuItem x:Name="MnRapor" Header="_Raporlar" InputGestureText="Ctrl+6"/>
-                <MenuItem x:Name="MnAyar" Header="A_yarlar" InputGestureText="Ctrl+7"/>
+                <MenuItem x:Name="MnDonanim" Header="_Donanım" InputGestureText="Ctrl+6"/>
+                <MenuItem x:Name="MnRapor" Header="_Raporlar" InputGestureText="Ctrl+7"/>
+                <MenuItem x:Name="MnAyar" Header="A_yarlar" InputGestureText="Ctrl+8"/>
             </MenuItem>
             <MenuItem Header="_Araçlar">
                 <MenuItem x:Name="MnGereksiz" Header="_Gereksiz Windows uygulamaları..."/>
@@ -300,6 +301,12 @@
                     <RadioButton x:Name="MenuArac" Style="{StaticResource MenuDugme}">                        <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource Ikon}" Text="&#xE721;" FontSize="14" Width="24" Foreground="#0067C0"/>
                             <TextBlock Text="Araçlar"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="MenuDonanim" Style="{StaticResource MenuDugme}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource Ikon}" Text="&#xE950;" FontSize="14" Width="24" Foreground="#0067C0"/>
+                            <TextBlock Text="Donanım"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="MenuRapor" Style="{StaticResource MenuDugme}">
@@ -442,16 +449,6 @@
                                 <TextBlock Grid.Row="5" Text="Son yeniden başlatma" Style="{StaticResource Soluk}"/>
                                 <TextBlock Grid.Row="5" Grid.Column="1" x:Name="BilgiAcikKalma" Text="-" TextWrapping="Wrap"/>
                             </Grid>
-                            <Border BorderThickness="0,1,0,0" BorderBrush="#E5E7EB" Margin="0,12,0,0" Padding="0,12,0,0">
-                                <StackPanel>
-                                    <WrapPanel Margin="0,0,0,8">
-                                        <Button x:Name="BtnDonanimTara" Content="Donanım ayrıntılarını tara" Style="{StaticResource IkincilDugme}"/>
-                                        <TextBlock x:Name="DonanimOzet" Text="Bileşenler ve bağlı aygıtlar" Style="{StaticResource Soluk}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                    </WrapPanel>
-                                    <TextBlock Text="Anakart, BIOS, RAM modülleri, ekran kartları, diskler, monitörler, ağ ve diğer bağlı donanımlar." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                                    <StackPanel x:Name="DonanimPanel"/>
-                                </StackPanel>
-                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -798,6 +795,19 @@
                 </StackPanel>
             </ScrollViewer>
 
+            <ScrollViewer x:Name="SayfaDonanim" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <Border Style="{StaticResource Kart}">
+                        <StackPanel>
+                            <TextBlock Text="Donanım envanteri" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock Text="Son tarama sonuçları saklanır. Donanım değiştiğinde yeniden tarayın." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                            <Button x:Name="BtnDonanimTara" Content="Donanımı tara" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left"/>
+                            <TextBlock x:Name="DonanimOzet" Text="Henüz tarama yapılmadı." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="DonanimPanel"/>
+                </StackPanel>
+            </ScrollViewer>
             <!-- ======================= RAPORLAR ======================= -->
             <Grid x:Name="SayfaRapor" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed">
                 <Grid>

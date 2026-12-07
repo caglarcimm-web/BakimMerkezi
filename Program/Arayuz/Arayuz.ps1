@@ -138,6 +138,7 @@ function Complete-Is {
     if ($is.Durduruldu) {
         Add-LogSatiri ([pscustomobject]@{ Tur = 'UYARI'; Metin = 'İşlem kullanıcı tarafından durduruldu.'; Zaman = Get-Date })
         if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Kullanıcı tarafından durduruldu'; $UI.BakimIlerleme.IsIndeterminate = $false }
+        if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama durduruldu.'; Restore-DonanimTablosu }
         $script:SonOzetZamani = [datetime]::MinValue   # yarım kalan özet bir dahaki açılışta yenilensin
         if ($is.Baslik -like '*uygulama*kaldır*') { Start-GereksizTarama }
         return
@@ -149,7 +150,7 @@ function Complete-Is {
         Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: Raporlar\Hata.log" 'Error'
         if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Bakım tamamlanamadı.'; $UI.BakimIlerleme.IsIndeterminate = $false }
         if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
-        if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Donanım bilgileri okunamadı.' }
+        if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama tamamlanamadı. Önceki kayıt korundu.' }
         if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = 'F5 ile yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
         if ($is.Baslik -like 'Uygulamalar*') { $UI.UygulamaOzet.Text = 'Uygulama işlemi tamamlanamadı.' }
         if ($is.Baslik -like 'Başlangıç*') { $UI.BaslangicOzet.Text = 'Başlangıç taraması tamamlanamadı.' }
@@ -283,6 +284,7 @@ $script:Sayfalar = [ordered]@{
     Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamaların güncelleme durumu')
     Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayar açılırken kendiliğinden başlayan programlar')
     Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz Windows uygulamaları, program arama ve Windows araçları')
+    Donanim  = @('SayfaDonanim',  'Donanım',      'Bilgisayarınızın temel donanım bileşenleri')
     Rapor    = @('SayfaRapor',    'Raporlar',     'Önceki bakımların raporları')
     Ayar     = @('SayfaAyar',     'Ayarlar',      'Otomatik bakım ve seçenekler')
 }
@@ -297,6 +299,7 @@ function Show-Sayfa([string]$Ad) {
     switch ($Ad) {
         'Genel' { if (-not $script:Is -and ((Get-Date) - $script:SonOzetZamani).TotalSeconds -gt 60) { Start-SistemOzeti } }
         'Rapor' { Update-RaporListesi }
+        'Donanim' { if (-not $script:Is) { Restore-DonanimTablosu } }
         'Baslangic' { if (-not $script:BaslangicTablosu -and -not $script:Is) { Start-BaslangicTarama } }
         'Ayar'  { Update-AyarSayfasi }
     }
@@ -326,13 +329,14 @@ function Set-DonanimTablosu($Liste) {
     $UI.DonanimPanel.Children.Clear()
     foreach ($grup in @($Liste)) {
         if (-not $grup) { continue }
-        $kart = New-Object System.Windows.Controls.Expander
-        $kart.Header = if (@($grup.Kayitlar).Count) { "$($grup.Baslik) ($(@($grup.Kayitlar).Count))" } else { $grup.Baslik }
+        $kart = New-Object System.Windows.Controls.Border
         $kart.Margin = '0,0,0,6'; $kart.Padding = '8,6,8,6'
         $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#F8FAFC'
-        $kart.IsExpanded = ($grup.Baslik -in 'Anakart','BIOS / UEFI','İşlemci','RAM modülleri','Ekran kartları','Fiziksel depolama')
         $panel = New-Object System.Windows.Controls.StackPanel
         $panel.Margin = '8,6,8,6'
+        $baslik = New-Metin $grup.Baslik '#0067C0' 14 'SemiBold'
+        $baslik.Margin = '0,0,0,8'
+        [void]$panel.Children.Add($baslik)
         if ($grup.Durum -ne 'Tamam') {
             [void]$panel.Children.Add((New-Metin $grup.Durum '#6B7280'))
         } else {
@@ -343,18 +347,34 @@ function Set-DonanimTablosu($Liste) {
                 [void]$panel.Children.Add($satir)
             }
         }
-        $kart.Content = $panel
+        $kart.Child = $panel
         [void]$UI.DonanimPanel.Children.Add($kart)
     }
     $eksik = @($Liste | Where-Object { $_.Durum -eq 'Doğrulanamadı' }).Count
     $UI.DonanimOzet.Text = if ($eksik) { 'Tarama tamamlandı; bazı bileşenler doğrulanamadı.' } else { 'Donanım bilgileri okundu.' }
 }
 
+function Restore-DonanimTablosu {
+    $kayit = Get-DonanimKaydi
+    if ($kayit) {
+        Set-DonanimTablosu $kayit.Liste
+        $UI.DonanimOzet.Text += ' Son tarama: ' + ([datetime]::Parse($kayit.Tarih)).ToString('dd.MM.yyyy HH:mm')
+        $UI.BtnDonanimTara.Content = 'Yeniden tara'
+    }
+}
+
 function Start-DonanimTarama {
     if ($script:Is) { return }
     $UI.DonanimOzet.Text = 'Donanım bilgileri okunuyor...'
-    $UI.DonanimPanel.Children.Clear()
-    [void](Start-Is -Baslik 'Donanım ayrıntıları' -Kod { $Sync.Sonuc = @(Get-DonanimAyrintilari) } -Bitince { Set-DonanimTablosu $Sync.Sonuc })
+    [void](Start-Is -Baslik 'Donanım ayrıntıları' -Kod {
+        $liste = @(Get-DonanimAyrintilari)
+        if (-not ($liste | Where-Object { $_.Durum -eq 'Tamam' })) { throw 'Donanım sorguları sonuç vermedi.' }
+        $Sync.Sonuc = Save-DonanimKaydi $liste
+    } -Bitince {
+        Set-DonanimTablosu $Sync.Sonuc.Liste
+        $UI.DonanimOzet.Text += ' Son tarama: ' + ([datetime]::Parse($Sync.Sonuc.Tarih)).ToString('dd.MM.yyyy HH:mm')
+        $UI.BtnDonanimTara.Content = 'Yeniden tara'
+    })
 }
 
 function Update-GenelBakis($o) {
@@ -1025,6 +1045,7 @@ function Open-ListeDosyasi([string]$Ad) {
 
 # ------------------------------------------------------------ Olaylar -----------
 $UI.MenuGenel.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Genel' } })
+$UI.MenuDonanim.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Donanim' } })
 $UI.MenuBakim.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Bakim' } })
 $UI.MenuUygulama.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Uygulama' } })
 $UI.MenuBaslangic.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Baslangic' } })
@@ -1171,7 +1192,7 @@ function Show-GereksizBolumu {
     [void]$Pencere.Dispatcher.BeginInvoke([action]{ $UI.GereksizKart.BringIntoView() }, [System.Windows.Threading.DispatcherPriority]::Loaded)
     if (-not $script:GereksizTablosu -and -not $script:Is) { Start-GereksizTarama }
 }
-$script:SayfaMenusu = [ordered]@{ MnGenel = 'MenuGenel'; MnBakim = 'MenuBakim'; MnUygulama = 'MenuUygulama'; MnBaslangic = 'MenuBaslangic'; MnArac = 'MenuArac'; MnRapor = 'MenuRapor'; MnAyar = 'MenuAyar' }
+$script:SayfaMenusu = [ordered]@{ MnGenel = 'MenuGenel'; MnBakim = 'MenuBakim'; MnUygulama = 'MenuUygulama'; MnBaslangic = 'MenuBaslangic'; MnArac = 'MenuArac'; MnDonanim = 'MenuDonanim'; MnRapor = 'MenuRapor'; MnAyar = 'MenuAyar' }
 foreach ($m in $script:SayfaMenusu.Keys) {
     $UI[$m].Tag = $script:SayfaMenusu[$m]
     $UI[$m].Add_Click({ param($kaynak, $e) Invoke-Guvenli { $UI["$($kaynak.Tag)"].IsChecked = $true } })
@@ -1193,12 +1214,12 @@ $UI.MnGuncelleme.Add_Click({     Invoke-Guvenli { if (-not (Get-GuncellemeKaynag
 $UI.MnOkubeni.Add_Click({        Invoke-Guvenli { $y = Join-Path (Split-Path $Kok) 'OKUBENI.txt'; if (Test-Path $y) { Open-Adres $y } else { Show-Kutu 'OKUBENI.txt bulunamadı.' 'Warning' } } })
 $UI.MnHakkinda.Add_Click({       Invoke-Guvenli { Show-Kutu "Bilgisayar Bakım Merkezi $(Get-BakimSurumu)`n`nWindows güncelleme, sağlık kontrolü, temizlik ve uygulama bakımı.`n`nProgram klasörü: $(Split-Path $Kok)`nAyarlar ve raporlar: $(Get-VeriKlasoru)" } })
 
-# Klavye kısayolları: F5 yenile, Ctrl+1..7 sayfalar
+# Klavye kısayolları: F5 yenile, Ctrl+1..8 sayfalar
 $Pencere.Add_PreviewKeyDown({
     param($kaynak, $e)
     if ($e.Key -eq 'F5') { Invoke-Guvenli { Update-Ozet }; $e.Handled = $true; return }
     if ([System.Windows.Input.Keyboard]::Modifiers -eq 'Control') {
-        $sira = @('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7').IndexOf("$($e.Key)")
+        $sira = @('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8').IndexOf("$($e.Key)")
         if ($sira -ge 0) { $UI[@($script:SayfaMenusu.Values)[$sira]].IsChecked = $true; $e.Handled = $true }
     }
 })

@@ -380,11 +380,30 @@ function Get-DonanimAyrintilari {
     Get-DonanimKategori 'Pil' { Get-CimInstance Win32_Battery -ErrorAction Stop } {
         param($d) New-DonanimSatiri "$($d.Name)" @($(if ($null -ne $d.EstimatedChargeRemaining -and $d.EstimatedChargeRemaining -le 100) { "%$($d.EstimatedChargeRemaining) şarj" }))
     }
-    Get-DonanimKategori 'Bağlı donanımlar ve denetleyiciler' {
-        Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.FriendlyName -and $_.Class -in 'Bluetooth','Camera','Image','HIDClass','Keyboard','Mouse','USB','USBDevice','System','Ports','Modem','Sensor','Biometric','SCSIAdapter','HDC','CDROM','Printer' } | Sort-Object Class,FriendlyName -Unique
-    } {
-        param($d) New-DonanimSatiri "$($d.FriendlyName)" @($d.Class,$(if ($d.Status -eq 'Error') { 'Aygıt hatası bildirildi' }))
+}
+
+function Get-DonanimKaydi {
+    try {
+        $yol = Join-Path $script:Veri 'Donanim.json'
+        if (-not (Test-Path -LiteralPath $yol -PathType Leaf)) { return }
+        $kayit = Get-Content -LiteralPath $yol -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($kayit.Sema -ne 1 -or -not $kayit.Liste -or -not $kayit.Tarih) { return }
+        [void][datetime]::Parse($kayit.Tarih)
+        $kayit
+    } catch { return }
+}
+
+function Save-DonanimKaydi($Liste) {
+    $kayit = [pscustomobject]@{ Sema=1; Tarih=(Get-Date).ToString('o'); Liste=@($Liste) }
+    $yol = Join-Path $script:Veri 'Donanim.json'
+    $gecici = Join-Path $script:Veri ('Donanim-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        $kayit | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $gecici -Encoding UTF8 -ErrorAction Stop
+        if ([IO.File]::Exists($yol)) { [IO.File]::Replace($gecici,$yol,$null) } else { [IO.File]::Move($gecici,$yol) }
+    } finally {
+        if ([IO.File]::Exists($gecici)) { [IO.File]::Delete($gecici) }
     }
+    $kayit
 }
 
 # =====================================================================================
