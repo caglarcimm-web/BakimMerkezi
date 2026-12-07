@@ -272,6 +272,43 @@ function Test-YenidenBaslatmaBekliyor {
     (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
 }
 
+# Read current conditions, not the cached inventory. Unknown measurements stay unknown.
+function Get-BakimDurumu {
+    $pilDusuk = $false
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        $guc = [System.Windows.Forms.SystemInformation]::PowerStatus
+        $pilDusuk = ($guc.PowerLineStatus -eq 'Offline' -and $guc.BatteryLifePercent -ge 0 -and $guc.BatteryLifePercent -le 0.20)
+    } catch {}
+    $bos = $null
+    try {
+        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction Stop
+        if ($null -ne $disk.FreeSpace -and $disk.Size -gt 0) { $bos = [double]$disk.FreeSpace / 1GB }
+    } catch {}
+    $yeniden = try { [bool](Test-YenidenBaslatmaBekliyor) } catch { $false }
+    [pscustomobject]@{ DusukPil=$pilDusuk; SistemBosGB=$bos; YenidenBaslat=$yeniden }
+}
+
+function Get-BakimAdimiEngeli($Adim,$Durum) {
+    if ($Adim -notin 'WindowsUpdate','Uygulama','GeriYukleme','Onarim','BilesenTemizligi','VirusTarama') { return }
+    if ($Durum.DusukPil) { return 'Pil seviyesi düşük ve bilgisayar prize bağlı değil. Güç bağlayıp yeniden deneyin.' }
+    if ($Durum.YenidenBaslat -and $Adim -in 'WindowsUpdate','Onarim','BilesenTemizligi') { return 'Bekleyen Windows işlemleri var; önce yeniden başlatın.' }
+    if ($null -ne $Durum.SistemBosGB -and $Durum.SistemBosGB -lt 5 -and $Adim -in 'WindowsUpdate','Uygulama','GeriYukleme','Onarim') { return 'Sistem diskinde 5 GB altında boş alan var. Önce yer açın.' }
+}
+
+function Get-DiskAlanDurumu($Harf,$ToplamGB,$BosGB) {
+    if ($null -eq $BosGB -or $null -eq $ToplamGB -or $ToplamGB -le 0 -or $BosGB -lt 0 -or $BosGB -gt $ToplamGB) { return 'Bilinmiyor' }
+    $oran = $BosGB / $ToplamGB
+    if ($Harf -ieq $env:SystemDrive) {
+        if ($BosGB -lt 5) { return 'Kritik' }
+        if ($BosGB -lt 15 -or ($oran -le 0.05 -and $BosGB -lt 30)) { return 'Az' }
+    } else {
+        if ($oran -le 0.05 -and $BosGB -lt 5) { return 'Kritik' }
+        if ($oran -le 0.10 -and $BosGB -lt 15) { return 'Az' }
+    }
+    return 'Normal'
+}
+
 function Get-SistemOzeti {
     $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
     $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
@@ -286,8 +323,8 @@ function Get-SistemOzeti {
             Harf       = $_.DeviceID
             Etiket     = $_.VolumeName
             ToplamGB   = [math]::Round($toplam / 1GB, 0)
-            BosGB      = [math]::Round($_.FreeSpace / 1GB, 1)
-            DoluYuzde  = if ($toplam) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) } else { 0 }
+            BosGB      = if ($null -ne $_.FreeSpace) { [math]::Round($_.FreeSpace / 1GB, 1) }
+            DoluYuzde  = if ($null -ne $_.FreeSpace) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) }
         }
     })
 
@@ -296,7 +333,7 @@ function Get-SistemOzeti {
         try {
             $rc = $_ | Get-StorageReliabilityCounter -ErrorAction Stop
             if ($rc.Temperature) { $sicaklik = $rc.Temperature }
-            if ($null -ne $rc.Wear) { $asinma = $rc.Wear }
+            if ("$($_.MediaType)" -eq 'SSD' -and $null -ne $rc.Wear -and $rc.Wear -ge 0 -and $rc.Wear -le 100) { $asinma = $rc.Wear }
         } catch {}
         [pscustomobject]@{
             Ad       = $_.FriendlyName
@@ -336,7 +373,7 @@ function Get-SistemOzeti {
         Islemci        = "$($cpu.Name)".Trim()
         IslemciUretici = "$($cpu.Manufacturer)"
         RamGB          = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-        RamKullanim    = [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100)
+        RamKullanim    = if ($null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) { [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100) }
         EkranKartlari  = $ekranKartlari
         AcikGun        = $acik.Days
         AcikSaat       = $acik.Hours
@@ -363,15 +400,17 @@ function Set-SaglikPuani($o) {
         # 'Unknown' (RAID, USB köprüsü, sanal disk) arıza değildir
         if ("$($d.Saglik)" -in 'Warning', 'Unhealthy') { $puan -= 40; $oneri.Add("Disk sorunlu görünüyor: $($d.Ad). Hemen yedek alın.") }
         if ($d.Sicaklik -ge 70) { $puan -= 10; $oneri.Add("$($d.Ad) çok sıcak ($($d.Sicaklik)°C). Kasa havalandırmasını kontrol edin.") }
-        if ($d.Asinma -ge 80) { $puan -= 15; $oneri.Add("$($d.Ad) ömrünün sonuna yaklaşıyor (%$($d.Asinma) aşınma).") }
+        if ($d.Tur -eq 'SSD' -and $null -ne $d.Asinma -and $d.Asinma -ge 80 -and $d.Asinma -le 100) { $puan -= 15; $oneri.Add("$($d.Ad) ömrünün sonuna yaklaşıyor (%$($d.Asinma) aşınma).") }
     }
     foreach ($d in $o.Diskler) {
-        if ($d.DoluYuzde -ge 90) { $puan -= 15; $oneri.Add("$($d.Harf) sürücüsü neredeyse dolu (%$($d.DoluYuzde)).") }
-        elseif ($d.DoluYuzde -ge 85) { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor (%$($d.DoluYuzde) dolu).") }
+        $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
+        if ($alan -eq 'Kritik') { $puan -= 15; $oneri.Add("$($d.Harf) sürücüsünde kritik boş alan: $($d.BosGB) GB.") }
+        elseif ($alan -eq 'Az') { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor ($($d.BosGB) GB boş).") }
     }
     if ($o.DefenderAcik -eq $false) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
     if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
     if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
+    if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) { $oneri.Add('Anlık bellek kullanımı yüksek. Görev Yöneticisi üzerinden kullanılan uygulamaları kontrol edin.') }
     # Bakım tarihi ve çalışma süresi tek başına sistem arızası değildir.
     if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) { $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
 
@@ -467,6 +506,8 @@ function Save-DonanimKaydi($Liste) {
 # =====================================================================================
 function Invoke-GeriYuklemeNoktasi {
     Yaz 'ADIM' 'Sistem geri yükleme noktası'
+    $engel = Get-BakimAdimiEngeli 'GeriYukleme' (Get-BakimDurumu)
+    if ($engel) { Uyari "Geri yükleme noktası ertelendi: $engel"; return }
     try {
         Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue
         Checkpoint-Computer -Description "Bakim Merkezi $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable uyarilar
@@ -537,14 +578,20 @@ function Invoke-SurucuKontrolu {
         else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
     } catch { Uyari "Aygıtlar denetlenemedi: $($_.Exception.Message)" }
 
-    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-    Bilgi "İşlemci: $("$($cpu.Name)".Trim())"
+    $cpu = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $sistem = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
+    $pil = try { @(Get-CimInstance Win32_Battery -ErrorAction Stop).Count -gt 0 } catch { $false }
+    if ($cpu) { Bilgi "İşlemci: $("$($cpu.Name)".Trim())" }
+    else { Bildir 'İşlemci bilgisi doğrulanamadı.' }
+    if ($pil -and $sistem.Manufacturer) { Bildir "Dizüstü bilgisayar: $($sistem.Manufacturer) $($sistem.Model). Öncelikle cihaz üreticisinin model uyumlu sürücülerini kontrol edin." }
     if ($cpu.Manufacturer -match 'AMD') {
         Bildir 'AMD yonga seti (chipset) sürücüsü Windows Update ile gelmeyebilir; yılda 1-2 kez amd.com/support adresinden kontrol edin.'
     }
 
     $intelVar = $cpu.Manufacturer -match 'Intel'
-    foreach ($gpu in Get-CimInstance Win32_VideoController) {
+    $gpuListe = try { @(Get-CimInstance Win32_VideoController -ErrorAction Stop) } catch { @() }
+    if (-not $gpuListe.Count) { Bildir 'Ekran kartı bilgisi doğrulanamadı.' }
+    foreach ($gpu in $gpuListe) {
         $ad = "$($gpu.Name)".Trim()
         if ($ad -match 'Microsoft Basic Display|Microsoft Temel') { Hata "Ekran kartı için doğru sürücü kurulu değil ($ad)."; continue }
         if ($ad -match 'Intel') { $intelVar = $true }
@@ -574,17 +621,8 @@ function Get-UygulamaGuncellemeleri {
     $ham = $null
     # Yöntem 1: Microsoft'un resmi winget PowerShell modülü
     try {
-        $kurulumHatasi = Join-Path $script:Veri 'WingetModulHatasi.txt'
-        $yakinHata = (Test-Path $kurulumHatasi) -and ((Get-Item $kurulumHatasi).LastWriteTime -gt (Get-Date).AddDays(-7))
         if (-not (Get-Module -ListAvailable -Name Microsoft.WinGet.Client)) {
-            if ($yakinHata) { throw 'modül kurulumu yakın zamanda başarısız oldu' }   # çevrimdışı/proxy: her seferinde zaman aşımı bekleme
-            Bilgi 'winget PowerShell modülü kuruluyor (yalnızca ilk seferde)...'
-            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-            if (-not (Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue)) {
-                Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope AllUsers -ErrorAction Stop | Out-Null
-            }
-            try { Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Scope AllUsers -Force -AllowClobber -ErrorAction Stop }
-            catch { Set-Content -LiteralPath $kurulumHatasi -Value "$(Get-Date -Format s) $($_.Exception.Message)" -Encoding UTF8 -ErrorAction SilentlyContinue; throw }
+            throw 'İsteğe bağlı winget modülü mevcut değil'
         }
         Import-Module Microsoft.WinGet.Client -ErrorAction Stop
         $ham = @(Get-WinGetPackage -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable } | ForEach-Object {
@@ -632,6 +670,8 @@ function Get-WingetTablosu {
 
 function Update-Uygulama {
     param([Parameter(Mandatory)][string]$Id, [string]$Ad = $Id)
+    $engel = Get-BakimAdimiEngeli 'Uygulama' (Get-BakimDurumu)
+    if ($engel) { Uyari "Uygulama güncellemesi ertelendi: $engel"; return $false }
     Bilgi "Güncelleniyor: $Ad"
     $kod = Invoke-Harici 'winget.exe' @('upgrade', '--id', $Id, '--exact', '--silent',
             '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
@@ -683,10 +723,11 @@ function Invoke-SaglikKontrolu {
     if ($acik.Days -ge 7) { Uyari "Bilgisayar $($acik.Days) gündür yeniden başlatılmamış." }
 
     foreach ($d in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
-        if (-not $d.Size) { continue }   # kilitli BitLocker / RAW sürücü
+        if (-not $d.Size -or $null -eq $d.FreeSpace) { Bildir "$($d.DeviceID) boş alanı doğrulanamadı."; continue }
         $yuzde = [math]::Round(($d.FreeSpace / $d.Size) * 100)
         $bos = [math]::Round($d.FreeSpace / 1GB, 1)
-        if ($yuzde -lt 15) { Uyari "$($d.DeviceID) sürücüsünde az yer var: $bos GB (%$yuzde boş)" }
+        $alan = Get-DiskAlanDurumu $d.DeviceID ($d.Size/1GB) ($d.FreeSpace/1GB)
+        if ($alan -in 'Kritik','Az') { Uyari "$($d.DeviceID) sürücüsünde az yer var: $bos GB (%$yuzde boş)" }
         else { Tamam "$($d.DeviceID) boş alan: $bos GB (%$yuzde)" }
     }
 
@@ -695,7 +736,7 @@ function Invoke-SaglikKontrolu {
         try {
             $rc = $d | Get-StorageReliabilityCounter -ErrorAction Stop
             if ($rc.Temperature) { $ek += " | $($rc.Temperature)°C"; if ($rc.Temperature -ge 70) { Uyari "Disk çok sıcak: $($d.FriendlyName) $($rc.Temperature)°C" } }
-            if ($null -ne $rc.Wear) { $ek += " | aşınma %$($rc.Wear)"; if ($rc.Wear -ge 80) { Uyari "Disk ömrünün sonuna yaklaşıyor: $($d.FriendlyName) (%$($rc.Wear)). Yedek alın." } }
+            if ("$($d.MediaType)" -eq 'SSD' -and $null -ne $rc.Wear -and $rc.Wear -ge 0 -and $rc.Wear -le 100) { $ek += " | aşınma %$($rc.Wear)"; if ($rc.Wear -ge 80) { Uyari "Disk ömrünün sonuna yaklaşıyor: $($d.FriendlyName) (%$($rc.Wear)). Yedek alın." } }
         } catch {}
         if ("$($d.HealthStatus)" -eq 'Healthy') { Tamam "Disk sağlıklı: $($d.FriendlyName)$ek" }
         elseif ("$($d.HealthStatus)" -in 'Warning', 'Unhealthy') { Hata "Disk sorunlu: $($d.FriendlyName) ($($d.HealthStatus))$ek. Hemen yedek alın!" }
@@ -705,9 +746,11 @@ function Invoke-SaglikKontrolu {
     try {
         $tarama = Repair-Volume -DriveLetter $env:SystemDrive.TrimEnd(':') -Scan -ErrorAction Stop
         if ("$tarama" -eq 'NoErrorsFound') { Tamam 'Sistem diski dosya sistemi hatasız.' }
-        else { Uyari "Dosya sistemi taraması: $tarama (onarım için yönetici komut isteminde: chkdsk C: /f)" }
+        else { Uyari "Dosya sistemi taraması: $tarama. Gerekirse $env:SystemDrive sürücüsü için Windows hata denetimini kullanın." }
     } catch { Bilgi "Dosya sistemi taranamadı: $($_.Exception.Message)" }
 
+    $engel = Get-BakimAdimiEngeli 'Onarim' (Get-BakimDurumu)
+    if ($engel) { Uyari "DISM/SFC ertelendi: $engel" } else {
     Bilgi 'DISM: Windows görüntüsü denetleniyor ve onarılıyor (10-20 dakika sürebilir)...'
     $kod = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/RestoreHealth', '/NoRestart')
     if ($kod -eq 0) { Tamam 'DISM: Windows görüntüsü sağlıklı.' }
@@ -717,7 +760,8 @@ function Invoke-SaglikKontrolu {
     Bilgi 'SFC: sistem dosyaları denetleniyor...'
     $kod = Invoke-Harici "$env:SystemRoot\System32\sfc.exe" @('/scannow')
     if ($kod -eq 0) { Bildir 'SFC tamamlandı. Onarım yapılıp yapılmadığını doğrulamak için CBS.log dosyasını inceleyin.' }
-    else { Uyari "SFC bozuk dosya bulmuş olabilir (kod $kod). Ayrıntı: C:\Windows\Logs\CBS\CBS.log" }
+    else { Uyari "SFC bozuk dosya bulmuş olabilir (kod $kod). Ayrıntı: $env:SystemRoot\Logs\CBS\CBS.log" }
+    }
 
     try {
         $mp = Get-MpComputerStatus -ErrorAction Stop
@@ -727,15 +771,18 @@ function Invoke-SaglikKontrolu {
             $mp = Get-MpComputerStatus -ErrorAction Stop
         }
         if ($mp.AMRunningMode -and "$($mp.AMRunningMode)" -ne 'Normal') {
-            Tamam "Virüs korumasını başka bir antivirüs sağlıyor (Defender: $($mp.AMRunningMode))."
+            Bildir "Defender normal modda değil ($($mp.AMRunningMode)). Etkin güvenlik sağlayıcısını Windows Güvenliği üzerinden doğrulayın."
         } else {
             if ($mp.RealTimeProtectionEnabled) { Tamam 'Defender gerçek zamanlı koruma açık, tanımlar güncel.' }
             else { Hata 'Defender gerçek zamanlı koruma KAPALI!' }
+            $engel = Get-BakimAdimiEngeli 'VirusTarama' (Get-BakimDurumu)
+            if ($engel) { Uyari "Hızlı tarama ertelendi: $engel" } else {
             Bilgi 'Hızlı virüs taraması yapılıyor...'
             Start-MpScan -ScanType QuickScan -ErrorAction Stop
             $tehdit = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddDays(-1) })
             if ($tehdit.Count) { Hata "Son 24 saatte $($tehdit.Count) tehdit algılandı! Windows Güvenliği'ni açın." }
             else { Tamam 'Hızlı virüs taramasında tehdit bulunmadı.' }
+            }
         }
     } catch {
         Uyari "Defender kullanılamadı (başka bir antivirüs kurulu olabilir): $($_.Exception.Message)"
@@ -817,6 +864,8 @@ function Invoke-Temizlik {
         try { Clear-RecycleBin -Force -ErrorAction Stop; Bilgi 'Geri dönüşüm kutusu boşaltıldı.' } catch { Uyari "Geri dönüşüm kutusu boşaltılamadı: $($_.Exception.Message)" }
     }
 
+    $engel = Get-BakimAdimiEngeli 'BilesenTemizligi' (Get-BakimDurumu)
+    if ($engel) { Uyari "Bileşen deposu temizliği ertelendi: $engel" } else {
     Bilgi 'Windows bileşen deposu temizleniyor (eski güncelleme kalıntıları)...'
     Bilgi 'Bileşen deposu temizlik öncesi analiz ediliyor...'
     $analiz = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/AnalyzeComponentStore')
@@ -828,6 +877,7 @@ function Invoke-Temizlik {
         Bilgi 'Bileşen deposu temizlik sonrası analiz ediliyor...'
         $analiz = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/AnalyzeComponentStore')
         if ($analiz -ne 0) { Uyari "Temizlik sonrası analiz tamamlanamadı (kod $analiz)." }
+    }
     }
     if ($atlanan -gt 0) { Uyari "$atlanan geçici dosya veya klasör erişim nedeniyle atlandı." }
 
@@ -860,7 +910,10 @@ function Invoke-BakimAdimlari {
     for ($i = 0; $i -lt $sira.Count; $i++) {
         $once = $script:Ozet.Count
         Yaz 'ILERLEME' "Adım $($i + 1)/$($sira.Count): $($adlar[$sira[$i]])" ([math]::Round($i / $sira.Count * 100))
+        $engel = $null
+        if ($sira[$i] -in 'WindowsUpdate','Uygulama','GeriYukleme') { $engel = Get-BakimAdimiEngeli $sira[$i] (Get-BakimDurumu) }
         try {
+            if ($engel) { Uyari "$($adlar[$sira[$i]]) ertelendi: $engel" } else {
             switch ($sira[$i]) {
                 'GeriYukleme'   { Invoke-GeriYuklemeNoktasi }
                 'WindowsUpdate' { Invoke-WindowsUpdate }
@@ -869,12 +922,14 @@ function Invoke-BakimAdimlari {
                 'Saglik'        { Invoke-SaglikKontrolu }
                 'Temizlik'      { Invoke-Temizlik -RaporSaklamaGun $RaporSaklamaGun -GeriDonusumBosalt:$GeriDonusumBosalt }
             }
+            }
         } catch {
             [void](Send-HataRaporu -Bolum $sira[$i] -Kod $_.Exception.HResult)
             Hata "$($adlar[$sira[$i]]) adımında beklenmeyen hata: $($_.Exception.Message)"
         }
         $adimSonuc = @($script:Ozet.ToArray() | Select-Object -Skip $once)
-        $durum = if ($adimSonuc | Where-Object Tur -eq 'HATA') { 'Hata bildirildi' }
+        $durum = if ($engel) { 'Ertelendi' }
+                 elseif ($adimSonuc | Where-Object Tur -eq 'HATA') { 'Hata bildirildi' }
                  elseif ($adimSonuc | Where-Object Tur -eq 'UYARI') { 'Uyarıyla tamamlandı' }
                  else { 'Tamamlandı' }
         Yaz 'ADIMSONUC' "$($adlar[$sira[$i]]): $durum"

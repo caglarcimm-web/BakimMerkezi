@@ -451,8 +451,13 @@ function Update-GenelBakis($o) {
     $UI.BilgiIsletim.Text    = "$($o.Isletim) · derleme $($o.Derleme)"
     $UI.BilgiModel.Text      = $o.Model
     $UI.BilgiIslemci.Text    = $o.Islemci
-    $UI.BilgiBellek.Text     = "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda"
+    $UI.BilgiBellek.Text     = if ($null -ne $o.RamKullanim) { "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda" } else { "$($o.RamGB) GB · kullanım doğrulanamadı" }
     $UI.BilgiEkranKarti.Text = (@($o.EkranKartlari) -join "`n")
+    foreach ($dugme in $UI.AracPanel.Children) {
+        if ($dugme.Tag -eq 'intel') {
+            $dugme.Visibility = if ($o.IslemciUretici -and @($o.EkranKartlari).Count -gt 0 -and $o.IslemciUretici -notmatch 'Intel' -and -not (@($o.EkranKartlari) -match 'Intel')) { 'Collapsed' } else { 'Visible' }
+        }
+    }
     $UI.BilgiAcikKalma.Text  = "$($o.AcikGun) gün $($o.AcikSaat) saat önce"
     $UI.MenuBilgisayar.Text  = $o.Bilgisayar
     $UI.MenuKullanici.Text   = $o.Kullanici
@@ -482,16 +487,18 @@ function Update-GenelBakis($o) {
         $s.Margin = '0,0,0,8'
         $ust = New-Object System.Windows.Controls.Grid
         $sol = New-Metin ("$($d.Harf)  $($d.Etiket)".Trim()) '#1A1A1A' 12 'SemiBold'
-        $sag = New-Metin "$($d.BosGB) GB boş / $($d.ToplamGB) GB" '#5F5F5F' 12
+        $sag = New-Metin $(if ($null -ne $d.BosGB) { "$($d.BosGB) GB boş / $($d.ToplamGB) GB" } else { 'Boş alan doğrulanamadı' }) '#5F5F5F' 12
         $sag.HorizontalAlignment = 'Right'
         foreach ($w in 'Star','Star') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1,$w); $ust.ColumnDefinitions.Add($c) }
         [System.Windows.Controls.Grid]::SetColumn($sag,1)
         $sag.TextAlignment = 'Right'; $sag.Margin = '8,0,0,0'
         [void]$ust.Children.Add($sol); [void]$ust.Children.Add($sag)
         $cubuk = New-Object System.Windows.Controls.ProgressBar
-        $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = $d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
+        $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
         # Gezgin'deki sürücü çubuğu renkleri
-        $cubuk.Foreground = Get-Firca $(if ($d.DoluYuzde -ge 90) { '#DA2626' } elseif ($d.DoluYuzde -ge 80) { '#D97706' } else { '#26A0DA' })
+        $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
+        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DA2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#26A0DA' })
+        if ($null -eq $d.DoluYuzde) { $cubuk.Visibility = 'Collapsed' }
         [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
         [void]$UI.DiskPanel.Children.Add($s)
     }
