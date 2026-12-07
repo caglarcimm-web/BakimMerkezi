@@ -54,14 +54,15 @@ if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
 # Kurulu program açıksa dosyaları değiştirmeden önce kapatılmasını iste
 function Close-AcikProgram {
     if ($BekleId) { try { Wait-Process -Id $BekleId -Timeout 60 -ErrorAction Stop } catch {} }
-    $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
         Where-Object { $k = $_.CommandLine; $_.ProcessId -ne $PID -and $k -and
                        ($Hedef, $EskiHedef | Where-Object { $k.IndexOf("$_\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 }) })
     if (-not $acik.Count) { return $true }
     if ($Sessiz) { throw 'Uptoday henüz kapanmadı; güncelleme ertelendi.' }
     if ($Sihirbaz) { throw 'Uptoday şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
     if (-not $Sessiz -and (Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
-    foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction Stop }
+    foreach ($s in $acik) { if (Get-Process -Id $s.ProcessId -ErrorAction SilentlyContinue) { Wait-Process -Id $s.ProcessId -Timeout 10 -ErrorAction Stop } }
     Start-Sleep -Seconds 1
     return $true
 }
@@ -140,6 +141,8 @@ try {
     $eski = (Get-ItemProperty -Path $Anahtar -ErrorAction SilentlyContinue).DisplayVersion
     if (-not $eski) { $eski = (Get-ItemProperty -Path $EskiAnahtar -ErrorAction SilentlyContinue).DisplayVersion }
     $eskiV = $eski -as [version]; $yeniV = $surum -as [version]
+    if ($eskiV) { $eskiV = [version]::new($eskiV.Major,$eskiV.Minor,[math]::Max(0,$eskiV.Build),[math]::Max(0,$eskiV.Revision)) }
+    if ($yeniV) { $yeniV = [version]::new($yeniV.Major,$yeniV.Minor,[math]::Max(0,$yeniV.Build),[math]::Max(0,$yeniV.Revision)) }
     if (-not $yeniV) { throw 'Kurulum paketinin sürüm bilgisi geçersiz.' }
     $beklenen = '{0}.{1}.{2}.0' -f $yeniV.Major,$yeniV.Minor,[math]::Max(0,$yeniV.Build)
     if ((Get-Item -LiteralPath (Join-Path $kaynak 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Kurulum paketinin EXE sürümü uyuşmuyor.' }
@@ -176,7 +179,8 @@ try {
 
     # "Yüklü uygulamalar" kaydı
     New-Item -Path $Anahtar -Force | Out-Null
-    $boyutKB = [int]((Get-ChildItem -LiteralPath $Hedef -Recurse -File | Measure-Object Length -Sum).Sum / 1KB)
+    $aktifDosyalar = @((Get-ChildItem -LiteralPath (Join-Path $Hedef 'Program') -Recurse -File); (Get-Item -LiteralPath (Join-Path $Hedef 'Uptoday.exe')); (Get-Item -LiteralPath (Join-Path $Hedef 'OKUBENI.txt')))
+    $boyutKB = [int](($aktifDosyalar | Measure-Object Length -Sum).Sum / 1KB)
     $degerler = [ordered]@{
         DisplayName = $UrunAdi; DisplayVersion = $surum; Publisher = $KisaAd; DisplayIcon = "$exe,0"
         InstallLocation = $Hedef; InstallDate = (Get-Date -Format 'yyyyMMdd')
