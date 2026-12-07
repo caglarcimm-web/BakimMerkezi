@@ -23,3 +23,4 @@ $modul = Get-Module BakimMotoru
     if (@(Get-WingetTablosu).Count -ne 0) { throw 'Bos guncelleme sonucu hatali.' }
 }
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
+$global:LASTEXITCODE = 0
