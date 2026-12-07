@@ -1,0 +1,6 @@
+﻿# HİÇ DOKUNULMAYACAK uygulamalar: güncellenmez ve raporda bildirilmez.
+# "Güncellemesi var" uyarısını görmek istemediğiniz uygulamaların winget Id'sini buraya yazın.
+# Her satıra bir Id; * joker karakterdir. Satır başına # koyarsanız o satır dikkate alınmaz.
+#
+# Örnek:
+# PathofBuildingCommunity.PathofBuildingCommunity

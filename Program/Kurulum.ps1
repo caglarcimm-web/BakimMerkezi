@@ -1,0 +1,135 @@
+﻿#Requires -Version 5.1
+<#
+    Bilgisayar Bakım Merkezi - Kurulum / Kaldırma
+    ---------------------------------------------
+    Kur.cmd bu betiği çağırır. Program şuraya kurulur:  %ProgramFiles%\Bakim Merkezi
+    Ayarlar ve raporlar şurada tutulur:                %ProgramData%\BakimMerkezi
+    Başlat menüsü ve masaüstü kısayolu oluşturur, "Yüklü uygulamalar" listesine ekler.
+    Kaldırma: Ayarlar > Uygulamalar > Yüklü uygulamalar > Bilgisayar Bakım Merkezi > Kaldır
+              (veya: Kurulum.ps1 -Kaldir)
+#>
+param([switch]$Kaldir, [switch]$Yukseltildi)
+
+$ErrorActionPreference = 'Stop'
+$UrunAdi   = 'Bilgisayar Bakım Merkezi'
+$KisaAd    = 'Bakım Merkezi'
+$Hedef     = Join-Path $env:ProgramFiles 'Bakim Merkezi'
+$Veri      = Join-Path $env:ProgramData 'BakimMerkezi'
+$Anahtar   = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi'
+$GorevAdi  = 'Bilgisayar Bakim Araci'
+$Kisayollar = @(
+    (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$KisaAd.lnk"),
+    (Join-Path $env:PUBLIC "Desktop\$KisaAd.lnk")
+)
+
+Add-Type -AssemblyName PresentationFramework
+function Show-Mesaj([string]$Metin, [string]$Ikon = 'Information', [string]$Dugme = 'OK') {
+    # DefaultDesktopOnly: pencere gizli PowerShell'den açıldığında da en önde görünsün
+    [System.Windows.MessageBox]::Show($Metin, "$KisaAd Kurulumu", $Dugme, $Ikon, 'None', 'DefaultDesktopOnly')
+}
+
+# --- Yönetici değilsek yönetici olarak yeniden başlat ---------------------------------
+$kimlik = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if ($Yukseltildi) { [void](Show-Mesaj 'Kurulum yönetici hesabıyla yapılmalıdır.' 'Warning'); exit 1 }
+    $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Yukseltildi" + $(if ($Kaldir) { ' -Kaldir' } else { '' })
+    try { Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList $arg -ErrorAction Stop }
+    catch { [void](Show-Mesaj 'Kurulum için yönetici izni gerekiyor. İzin isteğine "Evet" deyin.' 'Warning') }
+    exit
+}
+
+# Kurulu program açıksa dosyaları değiştirmeden önce kapatılmasını iste
+function Close-AcikProgram {
+    $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and
+                       $_.CommandLine.IndexOf("$Hedef\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    if (-not $acik.Count) { return $true }
+    if ((Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
+    foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 1
+    return $true
+}
+
+try {
+    # ================================================================ KALDIRMA ===
+    if ($Kaldir) {
+        if ((Show-Mesaj "$UrunAdi bu bilgisayardan kaldırılsın mı?" 'Question' 'YesNo') -ne 'Yes') { exit }
+        if (-not (Close-AcikProgram)) { exit }
+        Unregister-ScheduledTask -TaskName $GorevAdi -Confirm:$false -ErrorAction SilentlyContinue
+        foreach ($k in $Kisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
+        Remove-Item -Path $Anahtar -Recurse -Force -ErrorAction SilentlyContinue
+        if ((Test-Path $Veri) -and (Show-Mesaj "Ayarlar ve bakım raporları da silinsin mi?`n`n$Veri" 'Question' 'YesNo') -eq 'Yes') {
+            Remove-Item -LiteralPath $Veri -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        # Bu betik program klasöründen çalıştığı için klasörü birkaç saniye sonra ayrı bir işlem siler
+        Set-Location $env:TEMP
+        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -WindowStyle Hidden `
+            -ArgumentList "/c ping 127.0.0.1 -n 4 >nul & rmdir /s /q `"$Hedef`""
+        [void](Show-Mesaj "$UrunAdi kaldırıldı.")
+        exit
+    }
+
+    # ================================================================ KURULUM ====
+    $kaynak = Split-Path (Split-Path $PSCommandPath)   # BakimMerkezi.exe'nin bulunduğu klasör
+    foreach ($gerekli in 'BakimMerkezi.exe', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml') {
+        if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
+    }
+    if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
+
+    $surum = '?'
+    if ((Get-Content (Join-Path $kaynak 'Program\Motor\BakimMotoru.psm1') -Raw -Encoding UTF8) -match "\`$script:Surum\s*=\s*'([^']+)'") { $surum = $Matches[1] }
+    $eski = (Get-ItemProperty -Path $Anahtar -ErrorAction SilentlyContinue).DisplayVersion
+    $eskiV = $eski -as [version]; $yeniV = $surum -as [version]
+    $soru = if ($eski -and $eskiV -and $yeniV -and $eskiV -eq $yeniV) { "$UrunAdi $eski zaten kurulu. Yeniden kurulsun mu? (Ayarlarınız korunur.)" }
+            elseif ($eski -and $eskiV -and $yeniV -and $eskiV -gt $yeniV) { "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" }
+            elseif ($eski) { "$UrunAdi $eski kurulu. Sürüm $surum ile güncellensin mi? (Ayarlarınız korunur.)" } else { "$UrunAdi $surum şu klasöre kurulacak:`n$Hedef`n`nBaşlat menüsüne ve masaüstüne kısayol eklenecek. Devam edilsin mi?" }
+    if ((Show-Mesaj $soru 'Question' 'YesNo') -ne 'Yes') { exit }
+    if (-not (Close-AcikProgram)) { exit }
+
+    # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
+    New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
+    Remove-Item -LiteralPath (Join-Path $Hedef 'Program') -Recurse -Force -ErrorAction SilentlyContinue
+    Copy-Item -LiteralPath (Join-Path $kaynak 'Program') -Destination $Hedef -Recurse -Force
+    foreach ($d in 'BakimMerkezi.exe', 'OKUBENI.txt') {
+        $yol = Join-Path $kaynak $d
+        if (Test-Path $yol) { Copy-Item -LiteralPath $yol -Destination $Hedef -Force }
+    }
+    Get-ChildItem -LiteralPath $Hedef -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+    $exe = Join-Path $Hedef 'BakimMerkezi.exe'
+
+    # Kısayollar
+    $kabuk = New-Object -ComObject WScript.Shell
+    foreach ($k in $Kisayollar) {
+        $l = $kabuk.CreateShortcut($k)
+        $l.TargetPath = $exe; $l.WorkingDirectory = $Hedef; $l.IconLocation = "$exe,0"
+        $l.Description = 'Windows güncelleme, sağlık kontrolü ve temizlik'
+        $l.Save()
+    }
+
+    # "Yüklü uygulamalar" kaydı
+    New-Item -Path $Anahtar -Force | Out-Null
+    $boyutKB = [int]((Get-ChildItem -LiteralPath $Hedef -Recurse -File | Measure-Object Length -Sum).Sum / 1KB)
+    $degerler = [ordered]@{
+        DisplayName = $UrunAdi; DisplayVersion = $surum; Publisher = $KisaAd; DisplayIcon = "$exe,0"
+        InstallLocation = $Hedef; InstallDate = (Get-Date -Format 'yyyyMMdd')
+        UninstallString = "`"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Hedef\Program\Kurulum.ps1`" -Kaldir"
+    }
+    foreach ($a in $degerler.Keys) { Set-ItemProperty -Path $Anahtar -Name $a -Value $degerler[$a] }
+    foreach ($a in 'NoModify', 'NoRepair') { New-ItemProperty -Path $Anahtar -Name $a -Value 1 -PropertyType DWord -Force | Out-Null }
+    New-ItemProperty -Path $Anahtar -Name EstimatedSize -Value $boyutKB -PropertyType DWord -Force | Out-Null
+
+    # Haftalık bakım açıksa yeni konumu kullanacak şekilde yeniden kaydet
+    if (Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue) {
+        Import-Module (Join-Path $Hedef 'Program\Motor\BakimMotoru.psm1') -Force -DisableNameChecking
+        Initialize-Bakim -Kok (Join-Path $Hedef 'Program')
+        $h = Get-HaftalikBakim
+        if ($null -ne $h.Gun -and $h.Saat) { Set-HaftalikBakim -Gun $h.Gun -Saat $h.Saat -BetikYolu (Join-Path $Hedef 'Program\BakimAraci.ps1') }
+    }
+
+    if ((Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
+        Start-Process -FilePath $exe
+    }
+} catch {
+    [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$($_.Exception.Message)" 'Error')
+    exit 1
+}

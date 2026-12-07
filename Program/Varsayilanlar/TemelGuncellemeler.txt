@@ -1,0 +1,27 @@
+﻿# OTOMATİK GÜNCELLENECEK uygulamalar: Windows'un temel bileşenleri ve sürücü araçları.
+# Bu listede OLMAYAN uygulamalar güncellenmez, sadece raporda "güncellemesi var" diye bildirilir.
+#
+# Her satıra bir winget Id'si yazın. * joker karakterdir (Microsoft.VCRedist.* = tüm Visual C++ paketleri).
+# Bir uygulamanın Id'sini rapordaki "Id" sütunundan veya "winget list" komutundan bulabilirsiniz.
+# Satır başına # koyarsanız o satır dikkate alınmaz.
+
+# --- Programların çalışması için gereken Microsoft bileşenleri
+Microsoft.VCRedist.*
+Microsoft.DotNet.*
+Microsoft.WindowsAppRuntime.*
+Microsoft.UI.Xaml.*
+Microsoft.VCLibs.*
+Microsoft.DirectX
+Microsoft.EdgeWebView2Runtime
+
+# --- Windows ile gelen Microsoft uygulamaları
+Microsoft.Edge
+Microsoft.OneDrive
+Microsoft.AppInstaller
+Microsoft.WindowsTerminal
+Microsoft.PowerShell
+Microsoft.WSL
+
+# --- Sürücü araçları
+Intel.IntelDriverAndSupportAssistant
+Nvidia.PhysX

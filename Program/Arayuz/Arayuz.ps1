@@ -1,0 +1,1054 @@
+﻿# Bilgisayar Bakım Merkezi - Arayüz
+# BakimAraci.ps1 tarafından çağrılır ($Kok, $BetikYolu, $MotorYolu hazır ve motor yüklü olmalı).
+# Uzun işlemler arka planda ayrı bir PowerShell çalışma alanında yürür; pencere donmaz.
+
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+
+# ------------------------------------------------------------ Pencereyi yükle --
+$XamlMetni = [System.IO.File]::ReadAllText((Join-Path $Kok 'Arayuz\AnaPencere.xaml'), [System.Text.Encoding]::UTF8)
+[xml]$Xaml = $XamlMetni
+$Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $Xaml))
+
+# Görev çubuğunda PowerShell yerine programın kendi adı ve simgesi görünsün
+try {
+    Add-Type -Namespace BakimMerkezi -Name Kabuk -MemberDefinition '[DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);' -ErrorAction Stop
+    [void][BakimMerkezi.Kabuk]::SetCurrentProcessExplicitAppUserModelID('BakimMerkezi.Uygulama')
+} catch {}
+$SimgeYolu = Join-Path $Kok 'BakimMerkezi.ico'
+if (Test-Path $SimgeYolu) { try { $Pencere.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$SimgeYolu) } catch {} }
+
+$UI = @{}
+foreach ($dugum in $Xaml.SelectNodes('//*')) {
+    $ad = $dugum.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
+    if ($ad) { $nesne = $Pencere.FindName($ad); if ($nesne) { $UI[$ad] = $nesne } }
+}
+
+# ------------------------------------------------------------ Yardımcılar -------
+$script:Fircalar = @{}
+function Get-Firca([string]$Renk) {
+    if (-not $script:Fircalar.ContainsKey($Renk)) {
+        $f = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($Renk)
+        $f.Freeze()
+        $script:Fircalar[$Renk] = $f
+    }
+    return $script:Fircalar[$Renk]
+}
+
+function Show-Kutu([string]$Metin, [string]$Ikon = 'Information') {
+    [void][System.Windows.MessageBox]::Show($Pencere, $Metin, 'Bakım Merkezi', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]$Ikon)
+}
+function Confirm-Kutu([string]$Metin) {
+    $c = [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Bakım Merkezi', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question)
+    return ($c -eq [System.Windows.MessageBoxResult]::Yes)
+}
+
+function Write-HataGunlugu([string]$Metin) {
+    try { Add-Content -Path (Join-Path (Get-RaporKlasoru) 'Hata.log') -Value "$(Get-Date -Format 's')  $Metin" -Encoding UTF8 } catch {}
+}
+
+# Olay işleyicilerinde oluşan hataları yakalar, kullanıcıya gösterir ve kaydeder.
+function Invoke-Guvenli([scriptblock]$Blok) {
+    try { & $Blok }
+    catch {
+        Write-HataGunlugu ($_ | Out-String)
+        Show-Kutu "Beklenmeyen bir hata oluştu:`n`n$($_.Exception.Message)" 'Error'
+    }
+}
+
+# Yönetici olarak çalışan programdan adres/dosya açmak bazen "ilişkilendirilmiş uygulama yok" hatası verir;
+# explorer.exe üzerinden açınca normal kullanıcı yetkisiyle açılır.
+function Open-Adres([string]$Adres) {
+    Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$Adres`""
+}
+
+function New-Metin([string]$Metin, [string]$Renk = '#1A1A1A', [double]$Boyut = 12, [string]$Kalinlik = 'Normal') {
+    $t = New-Object System.Windows.Controls.TextBlock
+    $t.Text = $Metin
+    $t.Foreground = Get-Firca $Renk
+    $t.FontSize = $Boyut
+    $t.FontWeight = $Kalinlik
+    $t.TextWrapping = 'Wrap'
+    return $t
+}
+function New-Ikon([int]$Kod, [string]$Renk, [double]$Boyut = 14) {
+    $t = New-Object System.Windows.Controls.TextBlock
+    $t.FontFamily = 'Segoe MDL2 Assets'
+    $t.Text = [string][char]$Kod
+    $t.Foreground = Get-Firca $Renk
+    $t.FontSize = $Boyut
+    return $t
+}
+
+# ------------------------------------------------------------ Arka plan işleri --
+$Sync = [hashtable]::Synchronized(@{
+    Kuyruk    = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
+    Sonuc     = $null
+    Hata      = $null
+    Parametre = $null
+})
+$script:Is = $null
+
+$IsOnEki = @'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+$ErrorActionPreference = 'Continue'
+Import-Module $MotorYolu -Force -DisableNameChecking
+Initialize-Bakim -Kok $Kok -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
+$P = $Sync.Parametre
+'@
+
+function Start-Is {
+    param([string]$Baslik, [scriptblock]$Kod, $Parametre = $null, [scriptblock]$Bitince = $null)
+    if ($script:Is) { Show-Kutu 'Şu anda başka bir işlem sürüyor. Lütfen bitmesini bekleyin.' 'Warning'; return $false }
+
+    $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.Parametre = $Parametre
+    $rs = [runspacefactory]::CreateRunspace()
+    $rs.ApartmentState = 'STA'
+    $rs.ThreadOptions = 'ReuseThread'
+    $rs.Open()
+    $rs.SessionStateProxy.SetVariable('Sync', $Sync)
+    $rs.SessionStateProxy.SetVariable('MotorYolu', $MotorYolu)
+    $rs.SessionStateProxy.SetVariable('Kok', $Kok)
+
+    $ps = [powershell]::Create()
+    $ps.Runspace = $rs
+    $betik = $IsOnEki + "`ntry {`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String) }"
+    [void]$ps.AddScript($betik)
+
+    $script:Is = @{ PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Bitince = $Bitince; Baslik = $Baslik; Durduruldu = $false }
+    Set-Mesgul $true $Baslik
+    return $true
+}
+
+function Stop-Is {
+    if (-not $script:Is) { return }
+    $script:Is.Durduruldu = $true
+    $UI.DurumMetni.Text = 'Durduruluyor... (Windows Update çalışıyorsa o adımın bitmesi beklenir)'
+    $UI.BtnDurdur.IsEnabled = $false
+    [void]$script:Is.PS.BeginStop($null, $null)
+}
+
+function Complete-Is {
+    $is = $script:Is
+    $script:Is = $null
+    try { [void]$is.PS.EndInvoke($is.Handle) } catch {}
+    try { $is.PS.Dispose(); $is.Runspace.Close(); $is.Runspace.Dispose() } catch {}
+    Receive-Kuyruk
+    Set-Mesgul $false
+
+    if ($is.Durduruldu) {
+        Add-LogSatiri ([pscustomobject]@{ Tur = 'UYARI'; Metin = 'İşlem kullanıcı tarafından durduruldu.'; Zaman = Get-Date })
+        if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Durduruldu' }
+        $script:SonOzetZamani = [datetime]::MinValue   # yarım kalan özet bir dahaki açılışta yenilensin
+        if ($is.Baslik -like '*uygulama*kaldır*') { Start-GereksizTarama }
+        return
+    }
+    if ($Sync.Hata) {
+        Write-HataGunlugu $Sync.Hata
+        $ilkSatir = ("$($Sync.Hata)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+        Add-LogSatiri ([pscustomobject]@{ Tur = 'HATA'; Metin = "Beklenmeyen hata: $ilkSatir"; Zaman = Get-Date })
+        Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: Raporlar\Hata.log" 'Error'
+    }
+    if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
+}
+
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil',
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara')
+function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
+    foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
+    # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
+    foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
+    if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
+    $UI.BtnDurdur.IsEnabled = $true
+    # Durum çubuğu hep görünür; boştayken "Hazır" yazar
+    $gorunum = if ($Mesgul) { 'Visible' } else { 'Collapsed' }
+    $UI.DurumIlerleme.Visibility = $gorunum
+    $UI.BtnDurdur.Visibility = $gorunum
+    $UI.DurumIlerleme.IsIndeterminate = $true
+    $UI.DurumIkon.Text = [string][char]$(if ($Mesgul) { 0xE895 } else { 0xE73E })
+    $UI.DurumMetni.Text = if ($Mesgul) { "$Metin..." } else { 'Hazır' }
+}
+
+# ------------------------------------------------------------ İşlem kaydı -------
+$script:TurStili = @{
+    OK    = @(0xE73E, '#16A34A')
+    UYARI = @(0xE7BA, '#D97706')
+    HATA  = @(0xEA39, '#DC2626')
+    NOT   = @(0xE946, '#7C3AED')
+    BILGI = @(0xE76C, '#9CA3AF')
+    HAM   = @(0xE756, '#9CA3AF')
+    ADIM  = @(0xE768, '#2563EB')
+}
+
+function Add-LogSatiri($o) {
+    $stil = $script:TurStili[$o.Tur]
+    if (-not $stil) { $stil = $script:TurStili['BILGI'] }
+
+    $izgara = New-Object System.Windows.Controls.Grid
+    foreach ($g in 22, 62) { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new($g); $izgara.ColumnDefinitions.Add($c) }
+    $izgara.ColumnDefinitions.Add((New-Object System.Windows.Controls.ColumnDefinition))
+
+    $ikon = New-Ikon $stil[0] $stil[1] 12
+    $ikon.Margin = '0,3,0,0'
+    $zaman = New-Metin ((Get-Date $o.Zaman).ToString('HH:mm:ss')) '#9CA3AF' 11
+    $zaman.Margin = '0,2,0,0'
+    [System.Windows.Controls.Grid]::SetColumn($zaman, 1)
+
+    $renk = '#111827'
+    if ($o.Tur -eq 'HAM') { $renk = '#6B7280' } elseif ($o.Tur -eq 'BILGI') { $renk = '#374151' }
+    $metin = New-Metin $o.Metin $renk 12
+    if ($o.Tur -eq 'HAM') { $metin.FontFamily = 'Consolas'; $metin.FontSize = 12 }
+    if ($o.Tur -eq 'ADIM') { $metin.FontWeight = 'SemiBold'; $metin.FontSize = 13; $metin.Foreground = Get-Firca '#003E92' }
+    if ($o.Tur -eq 'HATA') { $metin.Foreground = Get-Firca '#B91C1C' }
+    [System.Windows.Controls.Grid]::SetColumn($metin, 2)
+
+    [void]$izgara.Children.Add($ikon); [void]$izgara.Children.Add($zaman); [void]$izgara.Children.Add($metin)
+
+    $oge = New-Object System.Windows.Controls.ListBoxItem
+    $oge.Content = $izgara
+    $oge.Tag = $o.Tur
+    $oge.HorizontalContentAlignment = 'Stretch'
+    $oge.Padding = if ($o.Tur -eq 'ADIM') { '2,8,2,3' } else { '2,1,2,1' }
+    if ($o.Tur -eq 'HAM' -and -not $UI.AyrintiGoster.IsChecked) { $oge.Visibility = 'Collapsed' }
+
+    [void]$UI.LogListe.Items.Add($oge)
+    while ($UI.LogListe.Items.Count -gt 4000) { $UI.LogListe.Items.RemoveAt(0) }
+}
+
+function Show-MesajNesnesi($o) {
+    switch ($o.Tur) {
+        'ILERLEME' {
+            $UI.BakimIlerleme.Value = [math]::Max(0, $o.Yuzde)
+            $UI.BakimAdimMetni.Text = $o.Metin
+            $UI.DurumIlerleme.IsIndeterminate = $false
+            $UI.DurumIlerleme.Value = [math]::Max(0, $o.Yuzde)
+            $UI.DurumMetni.Text = "Bakım · $($o.Metin)"
+        }
+        default {
+            Add-LogSatiri $o
+            if ($o.Tur -ne 'HAM' -and $script:Is) {
+                $on = if ($script:Is.Baslik -eq 'Bakım') { "Bakım · $($UI.BakimAdimMetni.Text)" } else { $script:Is.Baslik }
+                $UI.DurumMetni.Text = "$on  —  $($o.Metin)"
+            }
+        }
+    }
+}
+
+function Receive-Kuyruk {
+    $o = $null; $n = 0
+    while ($n -lt 400 -and $Sync.Kuyruk.TryDequeue([ref]$o)) { Show-MesajNesnesi $o; $n++ }
+    if ($n -gt 0 -and $UI.LogListe.Items.Count -gt 0) { $UI.LogListe.ScrollIntoView($UI.LogListe.Items[$UI.LogListe.Items.Count - 1]) }
+}
+
+$Zamanlayici = New-Object System.Windows.Threading.DispatcherTimer
+$Zamanlayici.Interval = [TimeSpan]::FromMilliseconds(150)
+$Zamanlayici.Add_Tick({
+    try {
+        Receive-Kuyruk
+        if ($script:Is -and $script:Is.Handle.IsCompleted) { Complete-Is }
+    } catch { Write-HataGunlugu ($_ | Out-String) }
+})
+
+# ------------------------------------------------------------ Sayfalar ----------
+$script:Sayfalar = [ordered]@{
+    Genel    = @('SayfaGenel',    'Genel Bakış',  'Bilgisayarınızın genel durumu')
+    Bakim    = @('SayfaBakim',    'Bakım',        'Güncelleme, sağlık kontrolü ve temizlik')
+    Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamaların güncelleme durumu')
+    Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayar açılırken kendiliğinden başlayan programlar')
+    Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz Windows uygulamaları, program arama ve Windows araçları')
+    Rapor    = @('SayfaRapor',    'Raporlar',     'Önceki bakımların raporları')
+    Ayar     = @('SayfaAyar',     'Ayarlar',      'Otomatik bakım ve seçenekler')
+}
+$script:SonOzetZamani = [datetime]::MinValue
+
+function Show-Sayfa([string]$Ad) {
+    foreach ($k in $script:Sayfalar.Keys) {
+        $UI[$script:Sayfalar[$k][0]].Visibility = if ($k -eq $Ad) { 'Visible' } else { 'Collapsed' }
+    }
+    $UI.SayfaBaslik.Text   = $script:Sayfalar[$Ad][1]
+    $UI.SayfaAciklama.Text = $script:Sayfalar[$Ad][2]
+    switch ($Ad) {
+        'Genel' { if (-not $script:Is -and ((Get-Date) - $script:SonOzetZamani).TotalSeconds -gt 60) { Start-SistemOzeti } }
+        'Rapor' { Update-RaporListesi }
+        'Baslangic' { if (-not $script:BaslangicTablosu -and -not $script:Is) { Start-BaslangicTarama } }
+        'Ayar'  { Update-AyarSayfasi }
+    }
+}
+
+# ------------------------------------------------------------ Genel Bakış -------
+function Start-SistemOzeti {
+    [void](Start-Is -Baslik 'Sistem bilgileri okunuyor' -Kod {
+            $Sync.Sonuc = Get-SistemOzeti
+            try { $Sync.YeniSurum = Get-YeniSurum } catch { $Sync.YeniSurum = $null }   # günde bir kez, internet yoksa sessizce geçer
+        } -Bitince { Update-GenelBakis $Sync.Sonuc; Show-GuncellemeBandi $Sync.YeniSurum })
+}
+
+function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$Deger) {
+    $g = New-Object System.Windows.Controls.Grid
+    $g.Margin = '0,0,0,6'
+    foreach ($w in 'Auto', '*', 'Auto') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1, $(if ($w -eq '*') { 'Star' } else { 'Auto' })); $g.ColumnDefinitions.Add($c) }
+    $i = New-Ikon $Ikon $Renk 13; $i.Margin = '0,1,8,0'
+    $b = New-Metin $Baslik '#1A1A1A'
+    $d = New-Metin $Deger $Renk 12 'SemiBold'; $d.TextAlignment = 'Right'; $d.Margin = '12,0,0,0'
+    [System.Windows.Controls.Grid]::SetColumn($b, 1); [System.Windows.Controls.Grid]::SetColumn($d, 2)
+    [void]$g.Children.Add($i); [void]$g.Children.Add($b); [void]$g.Children.Add($d)
+    return $g
+}
+
+function Update-GenelBakis($o) {
+    if (-not $o) { return }
+    $script:SonOzetZamani = Get-Date
+
+    # Sağlık puanı
+    $UI.PuanMetin.Text = "$($o.Puan)"
+    if ($o.Puan -ge 85)     { $renk = '#16A34A'; $baslik = 'Sisteminiz iyi durumda' }
+    elseif ($o.Puan -ge 65) { $renk = '#D97706'; $baslik = 'Birkaç konuya dikkat edin' }
+    else                    { $renk = '#DC2626'; $baslik = 'Bakım gerekiyor' }
+    $UI.PuanHalka.Stroke = Get-Firca $renk
+    $UI.PuanMetin.Foreground = Get-Firca $renk
+    $UI.PuanBaslik.Text = $baslik
+    $sayi = @($o.Oneriler).Count
+    $UI.PuanAciklama.Text = if ($sayi) { "$sayi öneri var. Ayrıntılar aşağıdaki Öneriler bölümünde." } else { 'Şu an yapmanız gereken bir şey yok.' }
+
+    # Son bakım
+    if ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])) {
+        $t = [datetime]$o.SonBakim.Tarih
+        $gun = [int]((Get-Date).Date - $t.Date).TotalDays
+        $once = if ($gun -eq 0) { 'bugün' } elseif ($gun -eq 1) { 'dün' } else { "$gun gün önce" }
+        $UI.SonBakimMetni.Text = "$($t.ToString('dd.MM.yyyy HH:mm')) ($once)"
+        $UI.SonBakimDetay.Text = "$($o.SonBakim.Hata) hata · $($o.SonBakim.Uyari) uyarı · $($o.SonBakim.BekleyenSayisi) uygulama güncellemesi bekliyor"
+        $script:SonRapor = $o.SonBakim.Rapor
+    } else {
+        $UI.SonBakimMetni.Text = 'Henüz bakım yapılmadı'
+        $UI.SonBakimDetay.Text = 'İlk bakım 20-60 dakika sürebilir.'
+    }
+
+    # Sistem
+    $UI.BilgiIsletim.Text    = "$($o.Isletim) · derleme $($o.Derleme)"
+    $UI.BilgiModel.Text      = $o.Model
+    $UI.BilgiIslemci.Text    = $o.Islemci
+    $UI.BilgiBellek.Text     = "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda"
+    $UI.BilgiEkranKarti.Text = (@($o.EkranKartlari) -join "`n")
+    $UI.BilgiAcikKalma.Text  = "$($o.AcikGun) gün $($o.AcikSaat) saat önce"
+    $UI.MenuBilgisayar.Text  = $o.Bilgisayar
+    $UI.MenuKullanici.Text   = $o.Kullanici
+
+    # Güvenlik ve durum
+    $UI.DurumPanel.Children.Clear()
+    if ($null -eq $o.DefenderAcik) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Virüs koruması' 'Başka antivirüs')) | Out-Null }
+    elseif ($o.DefenderAcik)       { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#16A34A' 'Windows Defender' 'Açık')) | Out-Null }
+    else                           { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#DC2626' 'Windows Defender' 'KAPALI')) | Out-Null }
+    if ($null -ne $o.DefenderImzaGun) {
+        $r = if ($o.DefenderImzaGun -le 3) { '#16A34A' } else { '#D97706' }
+        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE895 $r 'Virüs tanımları' $(if ($o.DefenderImzaGun -eq 0) { 'Bugün güncellendi' } else { "$($o.DefenderImzaGun) gün önce" }))) | Out-Null
+    }
+    if ($o.YenidenBaslat) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#D97706' 'Yeniden başlatma' 'Bekleniyor')) | Out-Null }
+    else                  { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#16A34A' 'Yeniden başlatma' 'Gerekmiyor')) | Out-Null }
+    if ($o.Haftalik.Kurulu) {
+        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#16A34A' 'Haftalık otomatik bakım' "Açık · $(Get-GunAdi $o.Haftalik.Gun) $($o.Haftalik.Saat)")) | Out-Null
+    } else {
+        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#6B7280' 'Haftalık otomatik bakım' 'Kapalı')) | Out-Null
+    }
+
+    # Diskler
+    $UI.DiskPanel.Children.Clear()
+    foreach ($d in $o.Diskler) {
+        $s = New-Object System.Windows.Controls.StackPanel
+        $s.Margin = '0,0,0,8'
+        $ust = New-Object System.Windows.Controls.Grid
+        $sol = New-Metin ("$($d.Harf)  $($d.Etiket)".Trim()) '#1A1A1A' 12 'SemiBold'
+        $sag = New-Metin "$($d.BosGB) GB boş / $($d.ToplamGB) GB" '#5F5F5F' 12
+        $sag.HorizontalAlignment = 'Right'
+        [void]$ust.Children.Add($sol); [void]$ust.Children.Add($sag)
+        $cubuk = New-Object System.Windows.Controls.ProgressBar
+        $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = $d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
+        # Gezgin'deki sürücü çubuğu renkleri
+        $cubuk.Foreground = Get-Firca $(if ($d.DoluYuzde -ge 90) { '#DA2626' } elseif ($d.DoluYuzde -ge 80) { '#D97706' } else { '#26A0DA' })
+        [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
+        [void]$UI.DiskPanel.Children.Add($s)
+    }
+    foreach ($f in $o.FizikselDisk) {
+        $saglikli = $f.Saglik -eq 'Healthy'
+        $ek = @()
+        if ($f.Sicaklik) { $ek += "$($f.Sicaklik)°C" }
+        if ($null -ne $f.Asinma) { $ek += "aşınma %$($f.Asinma)" }
+        $deger = $(if ($saglikli) { 'Sağlıklı' } else { "Sorunlu ($($f.Saglik))" })
+        if ($ek.Count) { $deger += ' · ' + ($ek -join ' · ') }
+        [void]$UI.DiskPanel.Children.Add((New-DurumSatiri 0xEDA2 $(if ($saglikli) { '#16A34A' } else { '#DC2626' }) $f.Ad $deger))
+    }
+
+    # Öneriler
+    $UI.OneriPanel.Children.Clear()
+    if (@($o.Oneriler).Count -eq 0) {
+        [void]$UI.OneriPanel.Children.Add((New-DurumSatiri 0xE73E '#16A34A' 'Her şey yolunda, öneri yok.' ''))
+    } else {
+        foreach ($m in $o.Oneriler) {
+            $g = New-Object System.Windows.Controls.DockPanel
+            $g.Margin = '0,0,0,6'
+            $i = New-Ikon 0xE946 '#0067C0' 12; $i.Margin = '0,2,8,0'
+            [System.Windows.Controls.DockPanel]::SetDock($i, 'Left')
+            [void]$g.Children.Add($i)
+            $eylem = Get-OneriEylemi $m
+            if ($eylem) {
+                $b = New-Object System.Windows.Controls.Button
+                $b.Content = $eylem[0]; $b.Tag = $eylem[1]; $b.Margin = '8,0,0,0'; $b.Padding = '8,1'; $b.VerticalAlignment = 'Top'
+                $b.Style = $Pencere.FindResource('IkincilDugme')
+                $b.Add_Click({ param($k) Invoke-Guvenli { & $k.Tag } })
+                [System.Windows.Controls.DockPanel]::SetDock($b, 'Right'); [void]$g.Children.Add($b)
+            }
+            [void]$g.Children.Add((New-Metin $m '#1A1A1A'))
+            [void]$UI.OneriPanel.Children.Add($g)
+        }
+    }
+}
+
+# Öneri metnine göre tıklanınca yapılacak iş: @(düğme yazısı, scriptblock)
+function Get-OneriEylemi([string]$Metin) {
+    switch -Wildcard ($Metin) {
+        '*Gereksiz Windows uygulamaları*' { return @('Göster', { Show-GereksizBolumu }) }
+        '*otomatik bakım*Ayarlar*'        { return @('Ayarlar', { $UI.MenuAyar.IsChecked = $true }) }
+        '*Tam Bakım*'                     { return @('Başlat', { Start-TamBakim }) }
+        '*Son bakımın üzerinden*'         { return @('Başlat', { Start-TamBakim }) }
+        '*Raporu inceleyin*'              { return @('Raporu aç', { Open-SonRapor }) }
+        '*yeniden başlat*'                { return @('Yeniden başlat', { if (Confirm-Kutu 'Bilgisayar yeniden başlatılsın mı?') { Restart-Bilgisayar } }) }
+        '*Defender*'                      { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
+        '*tanımları*'                     { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
+        '*sürücüsü*dolu*'                 { return @('Temizle', { $UI.MenuBakim.IsChecked = $true }) }
+        '*yer azalıyor*'                  { return @('Temizle', { $UI.MenuBakim.IsChecked = $true }) }
+    }
+    return $null
+}
+
+function Get-GunAdi($Gun) {
+    $adlar = @{ Monday = 'Pazartesi'; Tuesday = 'Salı'; Wednesday = 'Çarşamba'; Thursday = 'Perşembe'; Friday = 'Cuma'; Saturday = 'Cumartesi'; Sunday = 'Pazar' }
+    if ($null -eq $Gun) { return '' }
+    $ad = $adlar["$Gun"]
+    if ($ad) { return $ad } else { return "$Gun" }
+}
+
+# ------------------------------------------------------------ Bakım -------------
+$script:AdimKutulari = [ordered]@{
+    GeriYukleme = 'AdimGeriYukleme'; WindowsUpdate = 'AdimWindowsUpdate'; Surucu = 'AdimSurucu'
+    Uygulama = 'AdimUygulama'; Saglik = 'AdimSaglik'; Temizlik = 'AdimTemizlik'
+}
+$script:SonRapor = $null
+
+function Start-Bakim {
+    $adimlar = @($script:AdimKutulari.Keys | Where-Object { $UI[$script:AdimKutulari[$_]].IsChecked })
+    if ($adimlar.Count -eq 0) { Show-Kutu 'Lütfen en az bir bakım adımı seçin.' 'Warning'; return }
+    if ($UI.AdimGeriDonusum.IsChecked -and ($adimlar -contains 'Temizlik') -and
+        -not (Confirm-Kutu 'Geri dönüşüm kutusu da boşaltılacak. İçindeki dosyalar geri alınamaz.
+
+Devam edilsin mi?')) { return }
+
+    $ayar = Get-BakimAyarlari
+    $ayar.SeciliAdimlar = $adimlar
+    Save-BakimAyarlari $ayar
+
+    $UI.LogListe.Items.Clear()
+    $UI.SonucBant.Visibility = 'Collapsed'
+    $UI.BakimIlerleme.Value = 0
+    $UI.BakimAdimMetni.Text = 'Başlatılıyor...'
+    $UI.MenuBakim.IsChecked = $true
+
+    $geriDonusum = [bool]$UI.AdimGeriDonusum.IsChecked -and ($adimlar -contains 'Temizlik')
+    [void](Start-Is -Baslik 'Bakım' -Parametre @{ Adimlar = $adimlar; Gun = [int]$ayar.RaporSaklamaGun; GeriDonusum = $geriDonusum } `
+        -Kod { $Sync.Sonuc = Invoke-BakimAdimlari -Adimlar $P.Adimlar -RaporSaklamaGun $P.Gun -GeriDonusumBosalt:$P.GeriDonusum } `
+        -Bitince { Complete-Bakim })
+}
+
+function Complete-Bakim {
+    $s = $Sync.Sonuc
+    if (-not $s) { return }
+    $UI.BakimIlerleme.Value = 100
+    $UI.BakimAdimMetni.Text = "Tamamlandı · süre $($s.Sure)"
+    $script:SonRapor = $s.RaporYolu
+
+    if ($s.Hata) {
+        $UI.SonucBant.Background = Get-Firca '#FEF2F2'; $UI.SonucBant.BorderBrush = Get-Firca '#FECACA'
+        $UI.SonucBaslik.Text = "Bakım tamamlandı: $($s.Hata) sorun dikkat gerektiriyor"
+    } elseif ($s.Uyari) {
+        $UI.SonucBant.Background = Get-Firca '#FFFBEB'; $UI.SonucBant.BorderBrush = Get-Firca '#FDE68A'
+        $UI.SonucBaslik.Text = "Bakım tamamlandı: $($s.Uyari) uyarı var"
+    } else {
+        $UI.SonucBant.Background = Get-Firca '#ECFDF5'; $UI.SonucBant.BorderBrush = Get-Firca '#A7F3D0'
+        $UI.SonucBaslik.Text = 'Bakım tamamlandı, her şey yolunda'
+    }
+    $parcalar = @("$($s.Hata) hata", "$($s.Uyari) uyarı")
+    if (@($s.Bekleyen).Count) { $parcalar += "$(@($s.Bekleyen).Count) uygulamanın güncellemesi var" }
+    $parcalar += "süre $($s.Sure)"
+    $UI.SonucMetin.Text = $parcalar -join ' · '
+    $UI.BtnYenidenBaslat.Visibility = if ($s.YenidenBaslat) { 'Visible' } else { 'Collapsed' }
+    $UI.SonucBant.Visibility = 'Visible'
+
+    if (@($s.Bekleyen).Count) { Set-UygulamaTablosu $s.Bekleyen }
+
+    $ayar = Get-BakimAyarlari
+    if ($ayar.RaporuOtomatikAc -and $s.RaporYolu -and (Test-Path $s.RaporYolu)) { Update-RaporListesi; Show-RaporIcinde $s.RaporYolu }
+
+    $script:SonOzetZamani = [datetime]::MinValue
+    if ($s.YenidenBaslat) {
+        if (Confirm-Kutu "Bakımın tamamlanması için bilgisayarın yeniden başlatılması gerekiyor.`n`n30 saniye içinde yeniden başlatılsın mı? (Açık dosyalarınızı kaydedin.)") {
+            Restart-Bilgisayar
+            return
+        }
+    }
+    Start-SistemOzeti
+}
+
+# ------------------------------------------------------------ Uygulamalar -------
+$script:UygulamaTablosu = $null
+
+function Set-UygulamaTablosu($Liste) {
+    $t = New-Object System.Data.DataTable
+    [void]$t.Columns.Add('Sec', [bool])
+    foreach ($k in 'Ad', 'Kurulu', 'Yeni', 'Tur', 'Id') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($p in @($Liste)) {
+        if (-not $p) { continue }
+        $r = $t.NewRow()
+        $r['Sec'] = ($p.Tur -eq 'Temel')
+        $r['Ad'] = "$($p.Ad)"; $r['Kurulu'] = "$($p.Kurulu)"; $r['Yeni'] = "$($p.Yeni)"
+        $r['Tur'] = if ($p.Tur) { "$($p.Tur)" } else { 'Diğer' }
+        $r['Id'] = "$($p.Id)"
+        $t.Rows.Add($r)
+    }
+    $script:UygulamaTablosu = $t
+    $UI.UygulamaGrid.ItemsSource = $t.DefaultView
+
+    $temel = @($Liste | Where-Object { $_ -and $_.Tur -eq 'Temel' }).Count
+    $toplam = $t.Rows.Count
+    $UI.UygulamaOzet.Text = if ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi: bu bilgisayarda winget yok. Microsoft Store''dan "Uygulama Yükleyicisi"ni (App Installer) kurun.' }
+                             elseif ($toplam -eq 0) { 'Tüm uygulamalar güncel.' } else { "$toplam uygulamanın yeni sürümü var ($temel temel, $($toplam - $temel) diğer)." }
+}
+
+function Start-UygulamaTarama {
+    $UI.UygulamaOzet.Text = 'Uygulamalar taranıyor...'
+    [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod { $Sync.Denetlenemedi = -not (Test-Winget); $Sync.Sonuc = @(Get-UygulamaGuncellemeleri) } -Bitince { Set-UygulamaTablosu $Sync.Sonuc })
+}
+
+function Start-SeciliGuncelleme {
+    if (-not $script:UygulamaTablosu) { Show-Kutu 'Önce "Tara" ile uygulamaları listeleyin.'; return }
+    [void]$UI.UygulamaGrid.CommitEdit(); [void]$UI.UygulamaGrid.CommitEdit()
+    $secili = @($script:UygulamaTablosu.Rows | Where-Object { $_['Sec'] -eq $true } |
+                ForEach-Object { [pscustomobject]@{ Id = $_['Id']; Ad = $_['Ad'] } })
+    if ($secili.Count -eq 0) { Show-Kutu 'Güncellenecek uygulama seçmediniz.' 'Warning'; return }
+    $adlar = ($secili | ForEach-Object { "• $($_.Ad)" }) -join "`n"
+    if (-not (Confirm-Kutu "Şu uygulamalar güncellenecek:`n`n$adlar`n`nAçık olanları kapatmanız önerilir. Devam edilsin mi?")) { return }
+    $UI.UygulamaOzet.Text = 'Seçilen uygulamalar güncelleniyor...'
+    [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili `
+        -Kod {
+            $Sync.Toplam = @($P).Count
+            $Sync.Basarili = @(foreach ($p in $P) { if (Update-Uygulama -Id $p.Id -Ad $p.Ad) { $p.Ad } }).Count
+            $Sync.Sonuc = @(Get-UygulamaGuncellemeleri)
+        } `
+        -Bitince {
+            Set-UygulamaTablosu $Sync.Sonuc
+            $hatali = $Sync.Toplam - $Sync.Basarili
+            if ($hatali -gt 0) { Show-Kutu "$($Sync.Basarili) / $($Sync.Toplam) uygulama güncellendi. $hatali uygulama güncellenemedi (program açık olabilir; kapatıp tekrar deneyin).`n`nAyrıntılar Bakım sayfasındaki işlem kaydında." 'Warning' }
+            else { Show-Kutu "$($Sync.Toplam) uygulamanın tümü güncellendi." }
+        })
+}
+
+# ------------------------------------------------------------ Araçlar -----------
+$script:AramaTablosu = $null
+$script:SonArama = ''
+
+function Start-ProgramArama {
+    $aranan = $UI.AramaKutusu.Text.Trim()
+    if ($aranan.Length -lt 3) { Show-Kutu 'En az 3 harf yazın (örn: Chrome, Steam, Path of).' 'Warning'; return }
+    $script:SonArama = $aranan
+    [void](Start-Is -Baslik "'$aranan' aranıyor" -Parametre $aranan -Kod { $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
+}
+
+function Set-AramaTablosu($Liste) {
+    $t = New-Object System.Data.DataTable
+    foreach ($k in 'Tur', 'Ad', 'Bilgi', 'Konum') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($p in @($Liste)) {
+        if (-not $p) { continue }
+        $r = $t.NewRow(); $r['Tur'] = $p.Tur; $r['Ad'] = $p.Ad; $r['Bilgi'] = $p.Bilgi; $r['Konum'] = $p.Konum
+        $t.Rows.Add($r)
+    }
+    $script:AramaTablosu = $t
+    $UI.AramaGrid.ItemsSource = $t.DefaultView
+    if ($t.Rows.Count -eq 0) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
+}
+
+function Get-SeciliArama {
+    $s = $UI.AramaGrid.SelectedItem
+    if (-not $s) { Show-Kutu 'Önce listeden bir satır seçin.' 'Warning'; return $null }
+    return $s.Row
+}
+
+function Invoke-Arac([string]$Komut) {
+    switch -Regex ($Komut) {
+        '^geriyukleme$' {
+            $UI.MenuBakim.IsChecked = $true
+            [void](Start-Is -Baslik 'Geri yükleme noktası oluşturuluyor' -Kod { Invoke-GeriYuklemeNoktasi })
+            break
+        }
+        '^intel$' { Open-Adres 'https://www.intel.com/content/www/us/en/support/intel-driver-support-assistant.html'; break }
+        '^[\w\-]+:' { Open-Adres $Komut; break }
+        default {
+            $parca = $Komut -split ' ', 2
+            if ($parca.Count -gt 1) { Start-Process -FilePath $parca[0] -ArgumentList $parca[1] } else { Start-Process -FilePath $parca[0] }
+        }
+    }
+}
+
+# ------------------------------------------------------------ Gereksiz uygulamalar
+$script:GereksizTablosu = $null
+
+function Set-GereksizTablosu($Liste) {
+    $t = New-Object System.Data.DataTable
+    [void]$t.Columns.Add('Sec', [bool])
+    foreach ($k in 'Ad', 'Oneri', 'Aciklama', 'Paket', 'Pfn') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($p in @($Liste)) {
+        if (-not $p) { continue }
+        $r = $t.NewRow()
+        $r['Sec'] = ($p.Oneri -eq 'Önerilir')
+        $r['Ad'] = "$($p.Ad)"; $r['Oneri'] = "$($p.Oneri)"; $r['Paket'] = "$($p.Paket)"; $r['Pfn'] = "$($p.Pfn)"
+        $r['Aciklama'] = if ($p.GeriYuklenebilir -eq $false) { "$($p.Aciklama) Geri yüklenemez." } else { "$($p.Aciklama)" }
+        $t.Rows.Add($r)
+    }
+    $script:GereksizTablosu = $t
+    $UI.GereksizGrid.ItemsSource = $t.DefaultView
+    $oneri = @($Liste | Where-Object { $_ -and $_.Oneri -eq 'Önerilir' }).Count
+    $UI.GereksizOzet.Text = if ($t.Rows.Count -eq 0) { 'Kaldırılabilecek gereksiz uygulama bulunamadı.' } else { "$($t.Rows.Count) uygulama bulundu; $oneri tanesinin kaldırılması önerilir." }
+}
+
+function Start-GereksizTarama {
+    $UI.GereksizOzet.Text = 'Taranıyor...'
+    [void](Start-Is -Baslik 'Gereksiz uygulamalar taranıyor' -Kod { $Sync.Sonuc = Get-GereksizUygulamalar } -Bitince { Set-GereksizTablosu $Sync.Sonuc })
+}
+
+function Start-GereksizKaldirma {
+    if (-not $script:GereksizTablosu) { Show-Kutu 'Önce "Tara" ile listeyi oluşturun.'; return }
+    [void]$UI.GereksizGrid.CommitEdit(); [void]$UI.GereksizGrid.CommitEdit()
+    $secili = @($script:GereksizTablosu.Rows | Where-Object { $_['Sec'] -eq $true } |
+                ForEach-Object { [pscustomobject]@{ Paket = $_['Paket']; Ad = $_['Ad']; Pfn = $_['Pfn']; Kalici = "$($_['Aciklama'])".EndsWith('Geri yüklenemez.'); Oneri = $_['Oneri'] } })
+    if ($secili.Count -eq 0) { Show-Kutu 'Kaldırılacak uygulama seçmediniz.' 'Warning'; return }
+    $adlar = ($secili | ForEach-Object { "• $($_.Ad)" + $(if ($_.Oneri -ne 'Önerilir') { ' (isteğe bağlı, sizin seçiminiz)' } else { '' }) }) -join "`n"
+    $kalici = @($secili | Where-Object Kalici | ForEach-Object Ad)
+    $geriNot = if ($kalici.Count) { "Şunlar Microsoft tarafından kullanımdan kaldırıldığı için geri yüklenemez: $($kalici -join ', ').`nDiğerlerini Microsoft Store'dan yeniden yükleyebilirsiniz." } else { "İstediğinizde Microsoft Store'dan yeniden yükleyebilirsiniz." }
+    # Yönetici şifresini başka bir hesap girdiyse uygulamalar o hesaptan kaldırılır
+    $oturum = try { (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName } catch { $null }
+    $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $hesapNot = if ($oturum -and $oturum -ne $ben) { "`n`nDİKKAT: Program $ben hesabıyla çalışıyor ama oturum $oturum hesabında açık. Uygulamalar $ben hesabından kaldırılır." } else { '' }
+    if (-not (Confirm-Kutu "Şu uygulamalar bu kullanıcı hesabından kaldırılacak:`n`n$adlar`n`n$geriNot$hesapNot`n`nDevam edilsin mi?")) { return }
+    [void](Start-Is -Baslik 'Uygulamalar kaldırılıyor' -Parametre $secili `
+        -Kod {
+            $Sync.Toplam = @($P).Count
+            $Sync.Basarili = @(foreach ($p in $P) { if (Remove-GereksizUygulama -Paket $p.Paket -Ad $p.Ad -Pfn $p.Pfn) { $p.Ad } }).Count
+            $Sync.Sonuc = Get-GereksizUygulamalar
+        } `
+        -Bitince {
+            Set-GereksizTablosu $Sync.Sonuc
+            $script:SonOzetZamani = [datetime]::MinValue
+            $hatali = $Sync.Toplam - $Sync.Basarili
+            if ($hatali -gt 0) { Show-Kutu "$($Sync.Basarili) uygulama kaldırıldı, $hatali uygulama kaldırılamadı. Ayrıntılar Bakım sayfasındaki işlem kaydında." 'Warning' }
+            else { Show-Kutu "$($Sync.Basarili) uygulama kaldırıldı." }
+        })
+}
+
+# Kaldırılan uygulamaları listeler; seçilenin Microsoft Store sayfasını açar
+function Show-KaldirilanlarMenusu {
+    $dosya = Join-Path (Get-VeriKlasoru) 'Kaldirilanlar.txt'
+    $satirlar = @(if (Test-Path -LiteralPath $dosya) { Get-Content -LiteralPath $dosya -Encoding UTF8 | Where-Object { $_ -match '\t' } })
+    $menu = New-Object System.Windows.Controls.ContextMenu
+    if (-not $satirlar.Count) {
+        $m = New-Object System.Windows.Controls.MenuItem; $m.Header = 'Bu programla henüz uygulama kaldırılmadı'; $m.IsEnabled = $false; [void]$menu.Items.Add($m)
+    }
+    foreach ($s in ($satirlar | Select-Object -Last 25)) {
+        $tarih, $ad, $pfn = $s -split '\t', 3
+        $m = New-Object System.Windows.Controls.MenuItem
+        $m.Header = "$ad  (kaldırıldı: $tarih)"; $m.Tag = $pfn
+        $m.Add_Click({ param($k) Invoke-Guvenli { Open-Adres "ms-windows-store://pdp/?PFN=$($k.Tag)" } })
+        [void]$menu.Items.Add($m)
+    }
+    [void]$menu.Items.Add((New-Object System.Windows.Controls.Separator))
+    $m = New-Object System.Windows.Controls.MenuItem; $m.Header = 'Microsoft Store''u aç'
+    $m.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-windows-store://home' } }); [void]$menu.Items.Add($m)
+    $menu.PlacementTarget = $UI.BtnGereksizStore; $menu.Placement = 'Bottom'; $menu.IsOpen = $true
+}
+
+# ------------------------------------------------------------ Başlangıç ---------
+$script:BaslangicTablosu = $null
+function Set-BaslangicTablosu($Liste) {
+    $t = New-Object System.Data.DataTable
+    [void]$t.Columns.Add('Sec', [bool])
+    foreach ($k in 'Durum', 'Ad', 'Yayinci', 'Oneri', 'Aciklama', 'Kayit', 'Onay', 'Dosya') { [void]$t.Columns.Add($k, [string]) }
+    # Önce açık olanlar, onların içinde önce kapatılabilecekler
+    $sira = @{ 'Kapatılabilir' = 0; 'İsteğe bağlı' = 1; 'Kapatmayın' = 2 }
+    foreach ($p in @($Liste | Where-Object { $_ } | Sort-Object @{ e = { -not $_.Acik } }, @{ e = { $sira[$_.Oneri] } }, Ad)) {
+        $r = $t.NewRow(); $r['Sec'] = $false
+        $r['Durum'] = if ($p.Acik) { 'Açık' } else { 'Kapalı' }
+        foreach ($k in 'Ad', 'Yayinci', 'Oneri', 'Aciklama', 'Kayit', 'Onay', 'Dosya') { $r[$k] = "$($p.$k)" }
+        $t.Rows.Add($r)
+    }
+    $script:BaslangicTablosu = $t
+    $UI.BaslangicGrid.ItemsSource = $t.DefaultView
+    $acik = @($Liste | Where-Object { $_ -and $_.Acik })
+    $kapatilabilir = @($acik | Where-Object Oneri -eq 'Kapatılabilir').Count
+    $UI.BaslangicOzet.Text = if (-not $acik.Count) { 'Açılışta başlayan program yok.' }
+        elseif ($kapatilabilir) { "$($acik.Count) program açılışta başlıyor; $kapatilabilir tanesi kapatılabilir." }
+        else { "$($acik.Count) program açılışta başlıyor; kapatılması önerilen yok." }
+}
+function Start-BaslangicTarama {
+    $UI.BaslangicOzet.Text = 'Taranıyor...'
+    [void](Start-Is -Baslik 'Başlangıç programları okunuyor' -Kod { $Sync.Sonuc = Get-BaslangicProgramlari } -Bitince { Set-BaslangicTablosu $Sync.Sonuc })
+}
+function Set-SeciliBaslangic([bool]$Acik) {
+    if (-not $script:BaslangicTablosu) { return }
+    [void]$UI.BaslangicGrid.CommitEdit(); [void]$UI.BaslangicGrid.CommitEdit()
+    $secili = @($script:BaslangicTablosu.Rows | Where-Object { $_['Sec'] -eq $true })
+    if (-not $secili.Count) { Show-Kutu 'Önce listeden program seçin (soldaki kutuyu işaretleyin).' 'Warning'; return }
+    if (-not $Acik) {
+        $riskli = @($secili | Where-Object { $_['Oneri'] -eq 'Kapatmayın' } | ForEach-Object { "• $($_['Ad'])" })
+        if ($riskli.Count -and -not (Confirm-Kutu ("Şunların kapatılması önerilmez:`n`n$($riskli -join "`n")`n`n" +
+                'Güvenlik yazılımı ya da donanım (ses, dokunmatik yüzey, ekran) yardımcısı olabilirler. Yine de kapatılsın mı?'))) { return }
+    }
+    $hata = 0
+    foreach ($s in $secili) {
+        try { Set-BaslangicDurumu -Onay $s['Onay'] -Kayit $s['Kayit'] -Acik $Acik } catch { $hata++; Write-HataGunlugu ($_ | Out-String) }
+    }
+    Start-BaslangicTarama
+    $ne = if ($Acik) { 'açılışta başlayacak' } else { 'artık açılışta başlamayacak' }
+    if ($hata) { Show-Kutu "$($secili.Count - $hata) program $ne; $hata program değiştirilemedi." 'Warning' }
+    else { Show-Kutu "$($secili.Count) program $ne. Değişiklik bir sonraki açılışta geçerli olur." }
+}
+
+# ------------------------------------------------------------ Güncelleme --------
+$script:GuncellemeAdresi = $null
+function Show-GuncellemeBandi($Yeni) {
+    if (-not $Yeni -or $script:GuncellemeGizli) { $UI.GuncellemeBant.Visibility = 'Collapsed'; return }
+    $script:GuncellemeAdresi = $Yeni.Adres
+    $UI.GuncellemeMetni.Text = "Bakım Merkezi'nin yeni sürümü var: $($Yeni.Surum) (kullandığınız: $(Get-BakimSurumu)). İndirip Kur.cmd ile kurabilirsiniz; ayarlarınız korunur."
+    $UI.GuncellemeBant.Visibility = 'Visible'
+}
+function Start-GuncellemeDenetimi {
+    [void](Start-Is -Baslik 'Güncellemeler denetleniyor' -Kod {
+            try { $Sync.YeniSurum = Get-YeniSurum -Zorla; $Sync.DenetimHatasi = $null } catch { $Sync.YeniSurum = $null; $Sync.DenetimHatasi = $_.Exception.Message }
+        } -Bitince {
+            if ($Sync.DenetimHatasi) { Show-Kutu "Güncelleme denetlenemedi (internet bağlantısını kontrol edin).`n`n$($Sync.DenetimHatasi)" 'Warning'; return }
+            if ($Sync.YeniSurum) {
+                $script:GuncellemeGizli = $false; Show-GuncellemeBandi $Sync.YeniSurum
+                if (Confirm-Kutu "Yeni sürüm var: $($Sync.YeniSurum.Surum) (kullandığınız: $(Get-BakimSurumu)).`n`nİndirme sayfası açılsın mı?") { Open-Adres $Sync.YeniSurum.Adres }
+            } else { Show-Kutu "Bakım Merkezi güncel (sürüm $(Get-BakimSurumu))." }
+        })
+}
+
+# ------------------------------------------------------------ Raporlar ----------
+function Update-RaporListesi {
+    $t = New-Object System.Data.DataTable
+    foreach ($k in 'Tarih', 'Dosya', 'BoyutKB', 'Yol') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($r in Get-RaporListesi) {
+        $s = $t.NewRow(); $s['Tarih'] = $r.Tarih; $s['Dosya'] = $r.Dosya; $s['BoyutKB'] = "$($r.BoyutKB)"; $s['Yol'] = $r.Yol
+        $t.Rows.Add($s)
+    }
+    $UI.RaporGrid.ItemsSource = $t.DefaultView
+    if ($t.Rows.Count) { $UI.RaporGrid.SelectedIndex = 0 } else { Show-RaporOnizleme $null }
+}
+
+# Raporu programın içinde gösterir (Windows'un yerleşik tarayıcı bileşeniyle)
+$script:GosterilenRapor = $null
+function Show-RaporOnizleme([string]$Yol) {
+    $var = $Yol -and (Test-Path -LiteralPath $Yol)
+    $UI.RaporCerceve.Visibility = if ($var) { 'Visible' } else { 'Collapsed' }
+    $UI.RaporBos.Visibility     = if ($var) { 'Collapsed' } else { 'Visible' }
+    $UI.BtnRaporAc.IsEnabled    = [bool]$var
+    if (-not $var) { $UI.RaporBaslik.Text = 'Rapor'; $script:GosterilenRapor = $null; return }
+    if ($script:GosterilenRapor -eq $Yol) { return }
+    $script:GosterilenRapor = $Yol
+    $UI.RaporBaslik.Text = 'Rapor: ' + (Get-Item -LiteralPath $Yol).LastWriteTime.ToString('dd.MM.yyyy HH:mm')
+    $html = [IO.File]::ReadAllText($Yol, [Text.Encoding]::UTF8)
+    # Eski raporlarda yoksa modern görüntüleme modunu iste (yoksa bileşen IE7 gibi çizer)
+    if ($html -notmatch 'X-UA-Compatible') { $html = $html -replace '(?i)<head>', '<head><meta http-equiv="X-UA-Compatible" content="IE=edge">' }
+    $UI.RaporGorunum.NavigateToString($html)
+}
+function Show-RaporIcinde([string]$Yol) {
+    $UI.MenuRapor.IsChecked = $true
+    foreach ($satir in @($UI.RaporGrid.Items)) {
+        if ($satir.Row['Yol'] -eq $Yol) { $UI.RaporGrid.SelectedItem = $satir; $UI.RaporGrid.ScrollIntoView($satir); break }
+    }
+    Show-RaporOnizleme $Yol
+}
+
+function Open-SeciliRapor {
+    $s = $UI.RaporGrid.SelectedItem
+    if (-not $s) { Show-Kutu 'Henüz rapor yok. Bir bakım yaptığınızda burada listelenir.'; return }
+    Open-Adres $s.Row['Yol']
+}
+$UI.RaporGrid.Add_SelectionChanged({ Invoke-Guvenli { $s = $UI.RaporGrid.SelectedItem; if ($s) { Show-RaporOnizleme $s.Row['Yol'] } } })
+
+# ------------------------------------------------------------ Ayarlar -----------
+function Update-AyarSayfasi {
+    $a = Get-BakimAyarlari
+    $UI.AyarRaporAc.IsChecked = [bool]$a.RaporuOtomatikAc
+    $UI.AyarRaporGun.Text = "$($a.RaporSaklamaGun)"
+
+    $h = Get-HaftalikBakim
+    if ($h.Kurulu) {
+        $sonraki = if ($h.Sonraki) { ([datetime]$h.Sonraki).ToString('dd.MM.yyyy HH:mm') } else { '-' }
+        $UI.HaftalikDurum.Text = "Açık: her $(Get-GunAdi $h.Gun) saat $($h.Saat). Sonraki bakım: $sonraki"
+        $UI.HaftalikDurum.Foreground = Get-Firca '#16A34A'
+        if ($null -ne $h.Gun) { $UI.HaftalikGun.SelectedIndex = ([int]$h.Gun + 6) % 7 }
+        if ($h.Saat) { $UI.HaftalikSaat.Text = $h.Saat }
+        $UI.BtnHaftalikKaldir.IsEnabled = $true
+    } else {
+        $UI.HaftalikDurum.Text = 'Kapalı. Gün ve saat seçip "Kaydet"e basarak açabilirsiniz.'
+        $UI.HaftalikDurum.Foreground = Get-Firca '#6B7280'
+        $UI.BtnHaftalikKaldir.IsEnabled = $false
+    }
+}
+
+function Save-HaftalikAyar {
+    $saat = $UI.HaftalikSaat.Text.Trim()
+    if ($saat -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { Show-Kutu 'Saati SS:DD biçiminde yazın (örn: 20:00).' 'Warning'; return }
+    $gun = $UI.HaftalikGun.SelectedItem.Tag
+    Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu $BetikYolu
+    Update-AyarSayfasi
+    $script:SonOzetZamani = [datetime]::MinValue
+    Show-Kutu "Haftalık otomatik bakım ayarlandı: her $(Get-GunAdi $gun) saat $saat."
+}
+
+function Save-Secenekler {
+    $gun = 0
+    if (-not [int]::TryParse($UI.AyarRaporGun.Text.Trim(), [ref]$gun) -or $gun -lt 0 -or $gun -gt 3650) {
+        Show-Kutu 'Rapor saklama süresi 0 ile 3650 gün arasında bir sayı olmalı (0 = hiç silme).' 'Warning'; return
+    }
+    $a = Get-BakimAyarlari
+    $a.RaporuOtomatikAc = [bool]$UI.AyarRaporAc.IsChecked
+    $a.RaporSaklamaGun = $gun
+    Save-BakimAyarlari $a
+    Show-Kutu 'Ayarlar kaydedildi.'
+}
+
+function Open-ListeDosyasi([string]$Ad) {
+    $yol = Join-Path (Get-VeriKlasoru) $Ad
+    if (-not (Test-Path $yol)) { Set-Content -Path $yol -Value '# Her satıra bir winget Id yazın.' -Encoding UTF8 }
+    # Liste klasörü yalnızca yöneticilere yazılabilir; bu yüzden düzenleyici de yönetici olarak açılır
+    Start-Process -FilePath "$env:SystemRoot\System32\notepad.exe" -ArgumentList "`"$yol`""
+}
+
+# ------------------------------------------------------------ Olaylar -----------
+$UI.MenuGenel.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Genel' } })
+$UI.MenuBakim.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Bakim' } })
+$UI.MenuUygulama.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Uygulama' } })
+$UI.MenuBaslangic.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Baslangic' } })
+$UI.MenuArac.Add_Checked({     Invoke-Guvenli { Show-Sayfa 'Arac' } })
+$UI.MenuRapor.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Rapor' } })
+$UI.MenuAyar.Add_Checked({     Invoke-Guvenli { Show-Sayfa 'Ayar' } })
+
+function Start-TamBakim {
+    if (-not (Confirm-Kutu "Tam bakım başlatılsın mı?`n`n• 20-60 dakika sürebilir; bu sırada bilgisayarı kullanabilirsiniz.`n• Windows güncellemeleri kurulur; sonunda yeniden başlatma istenebilir.`n• Geçici dosyalar temizlenir (geri dönüşüm kutusuna dokunulmaz).")) { return }
+    foreach ($k in $script:AdimKutulari.Values) { $UI[$k].IsChecked = $true }
+    $UI.AdimGeriDonusum.IsChecked = $false   # onay metninde söz verildiği gibi
+    Start-Bakim
+}
+# Uygulamaların kaydetme sorabilmesi için zorla kapatmadan, 30 sn sonra yeniden başlat
+function Restart-Bilgisayar {
+    Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/r /t 30 /c "Bakım Merkezi: bilgisayar 30 saniye içinde yeniden başlatılacak."' -WindowStyle Hidden
+    $c = [System.Windows.MessageBox]::Show($Pencere, "Bilgisayar 30 saniye içinde yeniden başlatılacak. Açık dosyalarınızı kaydedin.`n`nVazgeçmek için İptal'e basın.", 'Bakım Merkezi', 'OKCancel', 'Information')
+    if ($c -eq [System.Windows.MessageBoxResult]::Cancel) {        Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/a' -WindowStyle Hidden
+    }
+}
+function Open-SonRapor {
+    if ($script:SonRapor -and (Test-Path $script:SonRapor)) { Show-RaporIcinde $script:SonRapor } else { Show-Kutu 'Henüz rapor yok. Bir bakım yaptığınızda oluşturulur.' }
+}
+
+$UI.BtnTamBakim.Add_Click({ Invoke-Guvenli { Start-TamBakim } })
+$UI.BtnSonRaporGenel.Add_Click({ Invoke-Guvenli { Open-SonRapor } })
+$UI.BtnBakimBaslat.Add_Click({ Invoke-Guvenli { Start-Bakim } })
+$UI.BtnDurdur.Add_Click({
+    Invoke-Guvenli {
+        if (Confirm-Kutu 'Çalışan işlem durdurulsun mu?') { Stop-Is }
+    }
+})
+$UI.BtnSonucRapor.Add_Click({
+    Invoke-Guvenli { Open-SonRapor }
+})
+$UI.BtnYenidenBaslat.Add_Click({
+    Invoke-Guvenli { if (Confirm-Kutu 'Bilgisayar 30 saniye içinde yeniden başlatılsın mı? Açık dosyalarınızı kaydedin.') { Restart-Bilgisayar } }
+})
+$UI.AyrintiGoster.Add_Click({
+    Invoke-Guvenli {
+        $gorunum = if ($UI.AyrintiGoster.IsChecked) { 'Visible' } else { 'Collapsed' }
+        foreach ($oge in $UI.LogListe.Items) { if ($oge.Tag -eq 'HAM') { $oge.Visibility = $gorunum } }
+    }
+})
+
+$UI.BtnUygulamaTara.Add_Click({     Invoke-Guvenli { Start-UygulamaTarama } })
+$UI.BtnUygulamaGuncelle.Add_Click({ Invoke-Guvenli { Start-SeciliGuncelleme } })
+
+$UI.BtnAra.Add_Click({ Invoke-Guvenli { Start-ProgramArama } })
+$UI.AramaKutusu.Add_KeyDown({
+    param($kaynak, $e)
+    if ($e.Key -eq 'Return' -and $UI.BtnAra.IsEnabled) { Invoke-Guvenli { Start-ProgramArama } }
+})
+$UI.BtnKonumAc.Add_Click({
+    Invoke-Guvenli {
+        $r = Get-SeciliArama
+        if (-not $r) { return }
+        $konum = "$($r['Konum'])"
+        if ($konum -and (Test-Path $konum)) { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$konum`"" }
+        else { Show-Kutu 'Bu kayıt için açılabilecek bir klasör yok.' }
+    }
+})
+$UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
+$UI.BtnKlasorSil.Add_Click({
+    Invoke-Guvenli {
+        $r = Get-SeciliArama
+        if (-not $r) { return }
+        if ($r['Tur'] -eq 'Korunuyor') { Show-Kutu "Bu klasör silinemez: $($r['Bilgi'])." 'Warning'; return }
+        if ($r['Tur'] -ne 'Klasör') { Show-Kutu 'Yalnızca "Klasör" türündeki kalıntılar silinebilir. Programları "Programı Kaldır" ile kaldırın.' 'Warning'; return }
+        $yol = "$($r['Konum'])"
+        if (-not (Confirm-Kutu "Bu klasör Geri Dönüşüm Kutusu'na taşınacak:`n`n$yol`n`nYanlışlıkla silerseniz Geri Dönüşüm Kutusu'ndan geri alabilirsiniz. Devam edilsin mi?")) { return }
+        Start-KlasorSilme $yol $false
+    }
+})
+function Start-KlasorSilme([string]$Yol, [bool]$Kalici) {
+    [void](Start-Is -Baslik 'Klasör siliniyor' -Parametre @{ Yol = $Yol; Arama = $script:SonArama; Kalici = $Kalici } `
+        -Kod {
+            $Sync.SilmeSonucu = Remove-KalintiKlasoru -Yol $P.Yol -Kalici:$P.Kalici
+            $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P.Arama)
+        } `
+        -Bitince {
+            Set-AramaTablosu $Sync.Sonuc
+            if ($Sync.SilmeSonucu -eq 'Buyuk') {
+                $yol = $Sync.SilmeParametresi
+                $c = [System.Windows.MessageBox]::Show($Pencere, "Bu klasör Geri Dönüşüm Kutusu'na sığmayacak kadar büyük:`n`n$yol`n`nSilinirse GERİ ALINAMAZ. Kalıcı olarak silinsin mi?", 'Bakım Merkezi', 'YesNo', 'Warning', 'No')
+                if ($c -eq [System.Windows.MessageBoxResult]::Yes) { Start-KlasorSilme $yol $true }
+            }
+        })
+    $Sync.SilmeParametresi = $Yol
+}
+foreach ($dugme in $UI.AracPanel.Children) {
+    $dugme.Add_Click({ param($kaynak, $e) Invoke-Guvenli { Invoke-Arac "$($kaynak.Tag)" } })
+}
+
+$UI.BtnRaporAc.Add_Click({      Invoke-Guvenli { Open-SeciliRapor } })
+$UI.RaporGrid.Add_MouseDoubleClick({ Invoke-Guvenli { Open-SeciliRapor } })
+$UI.BtnRaporKlasoru.Add_Click({ Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-RaporKlasoru)`"" } })
+$UI.BtnRaporYenile.Add_Click({  Invoke-Guvenli { Update-RaporListesi } })
+
+$UI.BtnHaftalikKur.Add_Click({ Invoke-Guvenli { Save-HaftalikAyar } })
+$UI.BtnHaftalikKaldir.Add_Click({
+    Invoke-Guvenli {
+        if (Confirm-Kutu 'Haftalık otomatik bakım kapatılsın mı?') { Remove-HaftalikBakim; Update-AyarSayfasi; $script:SonOzetZamani = [datetime]::MinValue }
+    }
+})
+$UI.BtnAyarKaydet.Add_Click({ Invoke-Guvenli { Save-Secenekler } })
+$UI.BtnTemelListe.Add_Click({ Invoke-Guvenli { Open-ListeDosyasi 'TemelGuncellemeler.txt' } })
+$UI.BtnHaricListe.Add_Click({ Invoke-Guvenli { Open-ListeDosyasi 'HaricTutulanlar.txt' } })
+$UI.BtnKlasorAc.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-VeriKlasoru)`"" } })
+
+$UI.BtnBaslangicTara.Add_Click({   Invoke-Guvenli { Start-BaslangicTarama } })
+$UI.BtnBaslangicKapat.Add_Click({  Invoke-Guvenli { Set-SeciliBaslangic $false } })
+$UI.BtnBaslangicAc.Add_Click({     Invoke-Guvenli { Set-SeciliBaslangic $true } })
+$UI.BtnBaslangicGorev.Add_Click({  Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\System32\Taskmgr.exe" -ArgumentList '/0 /startup' } })
+$UI.BtnBaslangicKonum.Add_Click({
+    Invoke-Guvenli {
+        $s = $UI.BaslangicGrid.SelectedItem
+        if (-not $s) { Show-Kutu 'Önce listeden bir program seçin.'; return }
+        $d = "$($s.Row['Dosya'])"
+        if ($d -and (Test-Path -LiteralPath $d)) { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "/select,`"$d`"" }
+        else { Show-Kutu 'Bu programın dosyası bulunamadı.' 'Warning' }
+    }
+})
+$UI.BtnGuncellemeIndir.Add_Click({ Invoke-Guvenli { if ($script:GuncellemeAdresi) { Open-Adres $script:GuncellemeAdresi } } })
+$UI.BtnGuncellemeKapat.Add_Click({ Invoke-Guvenli { $script:GuncellemeGizli = $true; $UI.GuncellemeBant.Visibility = 'Collapsed' } })
+$UI.BtnGereksizTara.Add_Click({   Invoke-Guvenli { Start-GereksizTarama } })
+$UI.BtnGereksizKaldir.Add_Click({ Invoke-Guvenli { Start-GereksizKaldirma } })
+$UI.BtnGereksizStore.Add_Click({  Invoke-Guvenli { Show-KaldirilanlarMenusu } })
+
+# ------------------------------------------------------------ Menü çubuğu -------
+function Update-Ozet {
+    if ($script:Is) { return }
+    if ($UI.MenuGenel.IsChecked) { Start-SistemOzeti }
+    else { $script:SonOzetZamani = [datetime]::MinValue; $UI.MenuGenel.IsChecked = $true }   # sayfa açılınca kendisi yeniler
+}
+function Show-GereksizBolumu {
+    $UI.MenuArac.IsChecked = $true
+    # sayfa yerleşimi bitmeden kaydırma işe yaramaz
+    [void]$Pencere.Dispatcher.BeginInvoke([action]{ $UI.GereksizKart.BringIntoView() }, [System.Windows.Threading.DispatcherPriority]::Loaded)
+    if (-not $script:GereksizTablosu -and -not $script:Is) { Start-GereksizTarama }
+}
+$script:SayfaMenusu = [ordered]@{ MnGenel = 'MenuGenel'; MnBakim = 'MenuBakim'; MnUygulama = 'MenuUygulama'; MnBaslangic = 'MenuBaslangic'; MnArac = 'MenuArac'; MnRapor = 'MenuRapor'; MnAyar = 'MenuAyar' }
+foreach ($m in $script:SayfaMenusu.Keys) {
+    $UI[$m].Tag = $script:SayfaMenusu[$m]
+    $UI[$m].Add_Click({ param($kaynak, $e) Invoke-Guvenli { $UI["$($kaynak.Tag)"].IsChecked = $true } })
+}
+$UI.MnRaporKlasoru.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-RaporKlasoru)`"" } })
+$UI.MnProgramKlasoru.Add_Click({ Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-VeriKlasoru)`"" } })
+$UI.MnCikis.Add_Click({          $Pencere.Close() })
+$UI.MnTamBakim.Add_Click({       Invoke-Guvenli { Start-TamBakim } })
+$UI.MnSeciliBakim.Add_Click({    Invoke-Guvenli { $UI.MenuBakim.IsChecked = $true } })
+$UI.MnGeriYukleme.Add_Click({    Invoke-Guvenli { Invoke-Arac 'geriyukleme' } })
+$UI.MnYenile.Add_Click({         Invoke-Guvenli { Update-Ozet } })
+$UI.MnGereksiz.Add_Click({       Invoke-Guvenli { Show-GereksizBolumu } })
+$UI.MnProgramAra.Add_Click({     Invoke-Guvenli { $UI.MenuArac.IsChecked = $true; [void]$UI.AramaKutusu.Focus() } })
+$UI.MnUygulamaTara.Add_Click({   Invoke-Guvenli { $UI.MenuUygulama.IsChecked = $true; Start-UygulamaTarama } })
+$UI.MnGuncelleme.Add_Click({     Invoke-Guvenli { if (-not (Get-GuncellemeKaynagi)) { Show-Kutu "Bu kopyada güncelleme denetimi ayarlanmamış.`n`nKullandığınız sürüm: $(Get-BakimSurumu)"; return }; if ($script:Is) { Show-Kutu 'Şu anda bir işlem sürüyor. Bitince tekrar deneyin.'; return }; Start-GuncellemeDenetimi } })
+$UI.MnOkubeni.Add_Click({        Invoke-Guvenli { $y = Join-Path (Split-Path $Kok) 'OKUBENI.txt'; if (Test-Path $y) { Open-Adres $y } else { Show-Kutu 'OKUBENI.txt bulunamadı.' 'Warning' } } })
+$UI.MnHakkinda.Add_Click({       Invoke-Guvenli { Show-Kutu "Bilgisayar Bakım Merkezi $(Get-BakimSurumu)`n`nWindows güncelleme, sağlık kontrolü, temizlik ve uygulama bakımı.`n`nProgram klasörü: $(Split-Path $Kok)`nAyarlar ve raporlar: $(Get-VeriKlasoru)" } })
+
+# Klavye kısayolları: F5 yenile, Ctrl+1..7 sayfalar
+$Pencere.Add_PreviewKeyDown({
+    param($kaynak, $e)
+    if ($e.Key -eq 'F5') { Invoke-Guvenli { Update-Ozet }; $e.Handled = $true; return }
+    if ([System.Windows.Input.Keyboard]::Modifiers -eq 'Control') {
+        $sira = @('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7').IndexOf("$($e.Key)")
+        if ($sira -ge 0) { $UI[@($script:SayfaMenusu.Values)[$sira]].IsChecked = $true; $e.Handled = $true }
+    }
+})
+
+# Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
+# uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
+$script:FarkliHesap = $null
+$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnBaslangicAc', 'BtnBaslangicKapat')
+function Test-HesapUyumu {
+    $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName)" } catch { '' }
+    $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    if (-not $oturum -or $oturum -ieq $ben) { return }
+    $script:FarkliHesap = $oturum
+    foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false; $UI[$d].ToolTip = "$oturum hesabında kullanılamaz (program $ben olarak çalışıyor)" }
+    $UI.MenuKullanici.Text = "$($ben.Split('\')[-1]) (oturum: $($oturum.Split('\')[-1]))"
+    Show-Kutu ("Bakım Merkezi $ben hesabıyla çalışıyor, ancak oturum $oturum hesabında açık.`n`n" +
+               "Yönetici izni sorulduğunda başka bir hesabın şifresi girildiği için uygulama kaldırma, kalıntı klasörü silme ve haftalık bakım kapatıldı; " +
+               "bunlar yanlış hesaba uygulanırdı. Windows güncellemeleri, sağlık kontrolü ve temizlik kullanılabilir.`n`n" +
+               "Bu işlemler için yönetici hesabıyla oturum açın.") 'Warning'
+}
+
+$Pencere.Add_Loaded({
+    Invoke-Guvenli {
+        $UI.SurumMetni.Text = "Sürüm $(Get-BakimSurumu)"
+        $UI.MenuBilgisayar.Text = $env:COMPUTERNAME
+        $UI.MenuKullanici.Text = $env:USERNAME
+        Test-HesapUyumu
+        $UI.AramaKutusu.Text = ''
+        $kayitli = @((Get-BakimAyarlari).SeciliAdimlar)
+        foreach ($k in $script:AdimKutulari.Keys) { $UI[$script:AdimKutulari[$k]].IsChecked = ($kayitli -contains $k) }
+        $Zamanlayici.Start()
+        Start-SistemOzeti
+    }
+})
+
+$Pencere.Add_Closing({
+    param($kaynak, $e)
+    if ($script:Is) {
+        if (Confirm-Kutu "Bir işlem hâlâ sürüyor ($($script:Is.Baslik)).`n`nYine de kapatılsın mı? (Windows'un kendi araçları arka planda bitene kadar çalışmaya devam edebilir.)") {
+            try { [void]$script:Is.PS.BeginStop($null, $null) } catch {}
+        } else {
+            $e.Cancel = $true
+        }
+    }
+})
+
+# ------------------------------------------------------------ Başlat ------------
+# Küçük / yüksek ölçekli ekranlarda (1366x768, %150 dizüstü) pencere ekrandan taşmasın
+$alan = [System.Windows.SystemParameters]::WorkArea
+$Pencere.MinWidth  = [math]::Min($Pencere.MinWidth,  $alan.Width)
+$Pencere.MinHeight = [math]::Min($Pencere.MinHeight, $alan.Height)
+$Pencere.Width     = [math]::Min($Pencere.Width,     $alan.Width)
+$Pencere.Height    = [math]::Min($Pencere.Height,    $alan.Height)
+[void]$Pencere.ShowDialog()
+$Zamanlayici.Stop()

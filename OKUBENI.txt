@@ -1,0 +1,78 @@
+﻿﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 4.2
+====================================
+
+Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
+güncellenmesi gereken uygulamaları ve Windows ile gelen gereksiz uygulamaları gösterir.
+Her bilgisayarda o bilgisayarın kendi donanımını, uygulamalarını ve güncellemelerini tarar.
+
+
+KURULUM (önerilir)
+  1. Zip'in içindeki her şeyi bir klasöre çıkarın.
+  2. Kur.cmd'ye çift tıklayın ve yönetici iznine "Evet" deyin.
+  3. Program "C:\Program Files\Bakim Merkezi" klasörüne kurulur; Başlat menüsünde ve
+     masaüstünde "Bakım Merkezi" kısayolu oluşur. Çıkardığınız klasörü silebilirsiniz.
+
+  Kurmadan kullanmak için doğrudan BakimMerkezi.exe'ye çift tıklayın.
+  (Haftalık otomatik bakımı kullanacaksanız programı kurmanız daha güvenlidir.)
+
+GÜNCELLEME
+  Yeni sürümün zip'ini çıkarıp Kur.cmd'yi tekrar çalıştırın. Ayarlarınız ve raporlarınız korunur.
+
+KALDIRMA
+  Ayarlar > Uygulamalar > Yüklü uygulamalar > Bilgisayar Bakım Merkezi > Kaldır
+
+
+KLASÖR YAPISI
+  BakimMerkezi.exe            Programı açar
+  Kur.cmd                     Programı bilgisayara kurar
+  OKUBENI.txt                 Bu dosya
+  Program\                    Program dosyaları (değiştirmeyin)
+    BakimAraci.ps1              Başlatıcı betik
+    Kurulum.ps1                 Kurulum / kaldırma
+    Motor\BakimMotoru.psm1      Tüm bakım işlemleri
+    Arayuz\                     Pencere tasarımı ve arayüz kodu
+    Varsayilanlar\              Güncelleme listelerinin ilk hâli
+  Kaynak\                     BakimMerkezi.exe'nin kaynak kodu ve derleme betiği
+
+AYARLAR VE RAPORLAR  (C:\ProgramData\BakimMerkezi)
+  Ayarlar.json, Durum.json    Program tarafından oluşturulur
+  TemelGuncellemeler.txt      Otomatik güncellenecek uygulamalar (Ayarlar sayfasından açılır)
+  HaricTutulanlar.txt         Hiç dokunulmayacak uygulamalar
+  Raporlar\                   HTML bakım raporları, kayıtlar, Hata.log
+
+
+SAYFALAR
+  Genel Bakış  Sağlık puanı, sistem bilgileri, diskler, güvenlik durumu, öneriler
+  Bakım        Adımları seçip başlatın; canlı işlem kaydı ve ilerleme çubuğu
+  Uygulamalar  Güncellemesi olan uygulamalar; istediklerinizi seçip güncelleyin
+  Başlangıç    Bilgisayarla birlikte açılan programlar; gereksizleri kapatın (silinmez, geri açılabilir)
+  Araçlar      Gereksiz Windows uygulamaları, program / kalıntı arama, Windows araçları
+  Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
+  Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
+
+KLAVYE KISAYOLLARI
+  F5           Sistem bilgilerini yenile
+  Ctrl+1..7    Sayfalar arasında geçiş
+
+ARAYÜZSÜZ ÇALIŞTIRMA
+  BakimMerkezi.exe -Otomatik
+
+KALDIRILAN WINDOWS UYGULAMALARINI GERİ ALMA
+  Araçlar > Gereksiz Windows uygulamaları bölümünden kaldırdığınız uygulamalar
+  C:\ProgramData\BakimMerkezi\Kaldirilanlar.txt dosyasına yazılır. Aynı bölümdeki
+  "Kaldırılanları geri yükle" düğmesi uygulamanın Microsoft Store sayfasını açar.
+  "Geri yüklenemez" diye işaretlenen uygulamalar Microsoft tarafından kullanımdan kaldırılmıştır.
+
+"WINDOWS BILGISAYARINIZI KORUDU" UYARISI
+  Program imzalı olmadığı için Windows ilk açılışta bu uyarıyı gösterebilir.
+  "Ek bilgi" yazısına, ardından "Yine de çalıştır" düğmesine tıklayın.
+
+GÜNCELLEMELER
+  Program günde bir kez yeni sürüm olup olmadığına bakar; varsa Genel Bakış'ta bildirir.
+  Yardım > Güncellemeleri denetle ile elle de bakabilirsiniz. Yeni sürümü indirip Kur.cmd'yi
+  çalıştırmanız yeterlidir; ayarlarınız ve raporlarınız korunur.
+
+SORUN OLURSA
+  Program açılmıyorsa antivirüs programınız dosyaları karantinaya almış olabilir;
+  karantinadan geri yükleyip Kur.cmd'yi yeniden çalıştırın.
+  C:\ProgramData\BakimMerkezi\Raporlar\Hata.log dosyasını gönderin.

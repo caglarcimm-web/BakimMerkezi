@@ -1,0 +1,1127 @@
+﻿#Requires -Version 5.1
+<#
+    Bilgisayar Bakım Merkezi - Bakım Motoru
+    ---------------------------------------
+    Tüm bakım işlemleri burada. Arayüz (Arayuz.ps1) ve otomatik/konsol modu (BakimAraci.ps1)
+    bu modülü kullanır. Modül ekrana doğrudan yazmaz; her mesajı Initialize-Bakim ile verilen
+    "Cikis" fonksiyonuna gönderir. Mesaj türleri:
+        ADIM      yeni bir bakım adımı başladı
+        ILERLEME  genel ilerleme yüzdesi (Yuzde alanında)
+        BILGI     bilgi satırı (özete girmez)
+        HAM       harici programın (DISM, SFC, winget) çıktısı (özete girmez)
+        OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
+#>
+
+$script:Surum   = '4.2'
+$script:Kok     = $null   # program dosyaları (Program\)
+$script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
+$script:Cikis   = $null
+$script:Ozet    = New-Object System.Collections.Generic.List[object]
+$script:BekleyenUygulamalar  = New-Object System.Collections.Generic.List[object]
+$script:BaslangicProgramlari = New-Object System.Collections.Generic.List[object]
+$script:YenidenBaslatGerekli = $false
+$script:GorevAdi = 'Bilgisayar Bakim Araci'
+$script:WingetGuncelYok = -1978335189   # 0x8A15002B: uygulanabilir güncelleme yok
+
+# =====================================================================================
+#  Temel altyapı
+# =====================================================================================
+function Initialize-Bakim {
+    param(
+        [Parameter(Mandatory)] [string]$Kok,
+        [scriptblock]$Cikis,
+        [string]$Veri = (Join-Path $env:ProgramData 'BakimMerkezi')
+    )
+    $script:Kok   = $Kok
+    $script:Veri  = $Veri
+    $script:Cikis = $Cikis
+    $script:Ozet.Clear()
+    $script:BekleyenUygulamalar.Clear()
+    $script:BaslangicProgramlari.Clear()
+    $script:YenidenBaslatGerekli = $false
+    New-Item -ItemType Directory -Path (Get-RaporKlasoru) -Force | Out-Null
+    Protect-VeriKlasoru
+    # İlk çalıştırmada varsayılan listeleri veri klasörüne kopyala (kullanıcı orada düzenler)
+    foreach ($ad in 'TemelGuncellemeler.txt', 'HaricTutulanlar.txt') {
+        $hedef = Join-Path $script:Veri $ad
+        $kaynak = Join-Path $script:Kok "Varsayilanlar\$ad"
+        if (-not (Test-Path $hedef) -and (Test-Path $kaynak)) { Copy-Item $kaynak $hedef -ErrorAction SilentlyContinue }
+    }
+}
+
+function Test-Yonetici {
+    ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Veri klasörünü (ayarlar, güncelleme listeleri) yalnızca yöneticiler ve SYSTEM yazabilsin; kullanıcılar okuyabilsin.
+# Yoksa standart bir kullanıcı listelere winget Id yazıp yönetici olarak çalışan bakıma istediğini kurdurabilir.
+function Protect-VeriKlasoru {
+    if (-not (Test-Yonetici)) { return }
+    $v = $script:Veri
+    # Başka klasörden taşınan dosyalar eski izinlerini taşır ve yöneticiye kapalı olabilir:
+    # takeown sahiplik ayrıcalığını kullanarak her durumda sahipliği Yöneticiler grubuna alır.
+    & takeown.exe /F $v /R /A 2>&1 | Out-Null
+    # Yalnızca kök klasöre izin ver; içindekiler izinleri buradan devralsın (eski açık izinler sıfırlanır)
+    & icacls.exe $v /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /C /Q 2>&1 | Out-Null
+    & icacls.exe "$v\*" /reset /T /C /Q 2>&1 | Out-Null
+}
+
+function Get-BakimSurumu { $script:Surum }
+function Get-VeriKlasoru { $script:Veri }
+function Get-RaporKlasoru { Join-Path $script:Veri 'Raporlar' }
+
+function Yaz {
+    param([string]$Tur, [string]$Metin, [double]$Yuzde = -1)
+    $o = [pscustomobject]@{ Tur = $Tur; Metin = $Metin; Yuzde = $Yuzde; Zaman = Get-Date }
+    if ($Tur -in 'OK', 'UYARI', 'HATA', 'NOT') { $script:Ozet.Add($o) }
+    if ($script:Cikis) { try { & $script:Cikis $o | Out-Null } catch {} }
+}
+function Bilgi($m)  { Yaz 'BILGI' $m }
+function Tamam($m)  { Yaz 'OK' $m }
+function Uyari($m)  { Yaz 'UYARI' $m }
+function Hata($m)   { Yaz 'HATA' $m }
+function Bildir($m) { Yaz 'NOT' $m }
+
+function Test-Winget { [bool](Get-Command winget.exe -ErrorAction SilentlyContinue) }
+
+# Harici bir programı çalıştırır, çıktısını satır satır HAM mesaj olarak iletir, çıkış kodunu döndürür.
+# İlerleme çubukları, dönen çizgiler ve SFC'nin UTF-16 boşlukları temizlenir.
+function Invoke-Harici {
+    param([Parameter(Mandatory)][string]$Dosya, [string[]]$Arguman = @(), [switch]$Sessiz)
+    $bloklar = '[\u2588\u2589\u258A\u258B\u258C\u258D\u258E\u258F\u2592\u2591\u2593]'
+    try {
+        & $Dosya @Arguman 2>&1 | ForEach-Object {
+            $satir = ("$_" -replace "`0", '' -replace "`r", '').Trim()
+            if (-not $satir) { return }
+            if ($satir -match '^[\-\\\|/\s]+$') { return }          # winget dönen çizgi
+            if ($satir -match $bloklar) { return }                  # winget ilerleme çubuğu
+            if ($satir -match '^\[[=\s\d\.%]*\]?$') { return }      # DISM ilerleme çubuğu
+            # SFC/DISM ilerleme satırı ("Verification 45% complete", "Doğrulama %45 tamamlandı"; Türkçe karakterler bozuk gelebilir)
+            if ($satir.Length -lt 60 -and $satir -match '(%\s?\d{1,3}\b|\b\d{1,3}(\.\d)?\s?%)') { return }
+            if (-not $Sessiz) { Yaz 'HAM' $satir }
+        }
+        return $LASTEXITCODE
+    } catch {
+        Yaz 'HAM' "Çalıştırılamadı: $Dosya ($($_.Exception.Message))"
+        return -1
+    }
+}
+
+function Read-Liste([string]$DosyaAdi) {
+    $yol = Join-Path $script:Veri $DosyaAdi
+    if (-not (Test-Path $yol)) { return @() }
+    @(Get-Content $yol -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+}
+
+function Test-Eslesme([string]$Id, $Desenler) {
+    foreach ($d in $Desenler) { if (Test-Desen $Id $d) { return $true } }
+    return $false
+}
+
+# -like tr-TR kültüründe 'I' ile 'i'yi eşleştirmez ('INTEL' -like '*intel*' = False); kültürden bağımsız karşılaştır.
+function Test-Desen([string]$Metin, [string]$Desen) {
+    [System.Management.Automation.WildcardPattern]::new($Desen, [System.Management.Automation.WildcardOptions]'IgnoreCase,CultureInvariant').IsMatch($Metin)
+}
+function Test-Icerir([string]$Metin, [string]$Aranan) {
+    $Metin -and $Metin.IndexOf($Aranan, [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
+# =====================================================================================
+#  Ayarlar ve son bakım durumu (JSON)
+# =====================================================================================
+function Get-VarsayilanAdimlar { @('GeriYukleme', 'WindowsUpdate', 'Surucu', 'Uygulama', 'Saglik', 'Temizlik') }
+
+function Get-BakimAyarlari {
+    $varsayilan = [pscustomobject]@{
+        RaporuOtomatikAc = $true
+        RaporSaklamaGun  = 60
+        SeciliAdimlar    = Get-VarsayilanAdimlar
+    }
+    $yol = Join-Path $script:Veri 'Ayarlar.json'
+    if (Test-Path $yol) {
+        try {
+            $okunan = Get-Content $yol -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($ad in 'RaporuOtomatikAc', 'RaporSaklamaGun', 'SeciliAdimlar') {
+                if ($null -ne $okunan.$ad) { $varsayilan.$ad = $okunan.$ad }
+            }
+        } catch {}
+    }
+    $varsayilan.SeciliAdimlar = @($varsayilan.SeciliAdimlar)
+    return $varsayilan
+}
+
+function Save-BakimAyarlari($Ayarlar) {
+    $yol = Join-Path $script:Veri 'Ayarlar.json'
+    $Ayarlar | ConvertTo-Json -Depth 4 | Set-Content -Path $yol -Encoding UTF8
+}
+
+function Get-SonBakimDurumu {
+    $yol = Join-Path $script:Veri 'Durum.json'
+    if (-not (Test-Path $yol)) { return $null }
+    try { return (Get-Content $yol -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
+}
+
+function Save-SonBakimDurumu($Sonuc) {
+    $yol = Join-Path $script:Veri 'Durum.json'
+    [pscustomobject]@{
+        Tarih          = (Get-Date).ToString('o')
+        Hata           = $Sonuc.Hata
+        Uyari          = $Sonuc.Uyari
+        BekleyenSayisi = $Sonuc.Bekleyen.Count
+        Rapor          = $Sonuc.RaporYolu
+    } | ConvertTo-Json | Set-Content -Path $yol -Encoding UTF8
+}
+
+# =====================================================================================
+#  Sistem özeti ve sağlık puanı (Genel Bakış ekranı)
+# =====================================================================================
+function Test-YenidenBaslatmaBekliyor {
+    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+}
+
+function Get-SistemOzeti {
+    $os  = Get-CimInstance Win32_OperatingSystem
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $cs  = Get-CimInstance Win32_ComputerSystem
+    $nt  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    $acik = (Get-Date) - $os.LastBootUpTime
+
+    $diskler = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object { $_.Size } | ForEach-Object {
+        $toplam = [double]$_.Size
+        [pscustomobject]@{
+            Harf       = $_.DeviceID
+            Etiket     = $_.VolumeName
+            ToplamGB   = [math]::Round($toplam / 1GB, 0)
+            BosGB      = [math]::Round($_.FreeSpace / 1GB, 1)
+            DoluYuzde  = if ($toplam) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) } else { 0 }
+        }
+    })
+
+    $fiziksel = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object {
+        $sicaklik = $null; $asinma = $null
+        try {
+            $rc = $_ | Get-StorageReliabilityCounter -ErrorAction Stop
+            if ($rc.Temperature) { $sicaklik = $rc.Temperature }
+            if ($null -ne $rc.Wear) { $asinma = $rc.Wear }
+        } catch {}
+        [pscustomobject]@{
+            Ad       = $_.FriendlyName
+            Saglik   = "$($_.HealthStatus)"
+            Tur      = "$($_.MediaType)"
+            BoyutGB  = [math]::Round($_.Size / 1GB, 0)
+            Sicaklik = $sicaklik
+            Asinma   = $asinma
+        }
+    })
+
+    $defAcik = $null; $defImzaGun = $null
+    try {
+        $mp = Get-MpComputerStatus -ErrorAction Stop
+        # Başka antivirüs varken Defender pasif çalışır; bu "kapalı" değildir
+        $defAcik = if ($mp.AMRunningMode -and "$($mp.AMRunningMode)" -ne 'Normal') { $null } else { [bool]$mp.RealTimeProtectionEnabled }
+        if ($null -ne $defAcik -and $mp.AntivirusSignatureLastUpdated) { $defImzaGun = [int]((Get-Date) - $mp.AntivirusSignatureLastUpdated).TotalDays }
+    } catch {}
+
+    $ekranKartlari = @(Get-CimInstance Win32_VideoController | ForEach-Object {
+        $tarih = if ($_.DriverDate) { $_.DriverDate.ToString('dd.MM.yyyy') } else { '?' }
+        "$("$($_.Name)".Trim()) (sürücü $tarih)"
+    })
+
+    $isletim = "$($os.Caption)".Replace('Microsoft ', '')
+    if ($nt.DisplayVersion) { $isletim += " $($nt.DisplayVersion)" }
+    $derleme = "$($nt.CurrentBuild)"
+    if ($nt.UBR) { $derleme += ".$($nt.UBR)" }
+
+    $ozet = [pscustomobject]@{
+        Bilgisayar     = $env:COMPUTERNAME
+        Kullanici      = $env:USERNAME
+        Model          = "$($cs.Manufacturer) $($cs.Model)".Trim()
+        Isletim        = $isletim
+        Derleme        = $derleme
+        Islemci        = "$($cpu.Name)".Trim()
+        IslemciUretici = "$($cpu.Manufacturer)"
+        RamGB          = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+        RamKullanim    = [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100)
+        EkranKartlari  = $ekranKartlari
+        AcikGun        = $acik.Days
+        AcikSaat       = $acik.Hours
+        Diskler        = $diskler
+        FizikselDisk   = $fiziksel
+        DefenderAcik   = $defAcik
+        DefenderImzaGun = $defImzaGun
+        YenidenBaslat  = Test-YenidenBaslatmaBekliyor
+        SonBakim       = Get-SonBakimDurumu
+        Haftalik       = Get-HaftalikBakim
+        GereksizSayisi = @(Get-GereksizUygulamalar | Where-Object { $_.Oneri -eq 'Önerilir' }).Count
+        Puan           = 100
+        Oneriler       = @()
+    }
+    Set-SaglikPuani $ozet
+    return $ozet
+}
+
+function Set-SaglikPuani($o) {
+    $puan = 100
+    $oneri = New-Object System.Collections.Generic.List[string]
+
+    foreach ($d in $o.FizikselDisk) {
+        # 'Unknown' (RAID, USB köprüsü, sanal disk) arıza değildir
+        if ("$($d.Saglik)" -in 'Warning', 'Unhealthy') { $puan -= 40; $oneri.Add("Disk sorunlu görünüyor: $($d.Ad). Hemen yedek alın.") }
+        if ($d.Sicaklik -ge 70) { $puan -= 10; $oneri.Add("$($d.Ad) çok sıcak ($($d.Sicaklik)°C). Kasa havalandırmasını kontrol edin.") }
+        if ($d.Asinma -ge 80) { $puan -= 15; $oneri.Add("$($d.Ad) ömrünün sonuna yaklaşıyor (%$($d.Asinma) aşınma).") }
+    }
+    foreach ($d in $o.Diskler) {
+        if ($d.DoluYuzde -ge 90) { $puan -= 15; $oneri.Add("$($d.Harf) sürücüsü neredeyse dolu (%$($d.DoluYuzde)).") }
+        elseif ($d.DoluYuzde -ge 85) { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor (%$($d.DoluYuzde) dolu).") }
+    }
+    if ($o.DefenderAcik -eq $false) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
+    if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
+    if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
+    if ($o.AcikGun -ge 7) { $puan -= 5; $oneri.Add("Bilgisayar $($o.AcikGun) gündür yeniden başlatılmadı.") }
+
+    if (-not ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime]))) {
+        $puan -= 10; $oneri.Add('Henüz bakım yapılmadı. "Tam Bakımı Başlat" ile ilk bakımı yapın.')
+    } else {
+        $gun = [int]((Get-Date) - [datetime]$o.SonBakim.Tarih).TotalDays
+        if ($gun -gt 14) { $puan -= 10; $oneri.Add("Son bakımın üzerinden $gun gün geçti.") }
+        if ($o.SonBakim.Hata -gt 0) { $puan -= [math]::Min(20, 5 * $o.SonBakim.Hata); $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
+    }
+    if ($o.GereksizSayisi -gt 0) { $oneri.Add("Windows ile gelen ve çoğu kişinin kullanmadığı $($o.GereksizSayisi) uygulama var. Araçlar > Gereksiz Windows uygulamaları bölümünden kaldırabilirsiniz.") }
+    if (-not $o.Haftalik.Kurulu) { $oneri.Add('Haftalık otomatik bakımı Ayarlar sayfasından açabilirsiniz.') }
+
+    $o.Puan = [math]::Max(0, [math]::Min(100, $puan))
+    $o.Oneriler = @($oneri)
+}
+
+# =====================================================================================
+#  Bakım adımları
+# =====================================================================================
+function Invoke-GeriYuklemeNoktasi {
+    Yaz 'ADIM' 'Sistem geri yükleme noktası'
+    try {
+        Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue
+        Checkpoint-Computer -Description "Bakim Merkezi $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable uyarilar
+        if ($uyarilar) { Bilgi 'Son 24 saat içinde zaten bir geri yükleme noktası var; yenisi oluşturulmadı.'; Tamam 'Geri yükleme noktası mevcut (son 24 saat).' }
+        else { Tamam 'Geri yükleme noktası oluşturuldu.' }
+    } catch {
+        Uyari "Geri yükleme noktası oluşturulamadı: $($_.Exception.Message)"
+    }
+}
+
+function Invoke-WindowsUpdate {
+    Yaz 'ADIM' 'Windows Update'
+    try {
+        $oturum = New-Object -ComObject Microsoft.Update.Session
+        $oturum.ClientApplicationID = 'Bilgisayar Bakim Merkezi'
+        # "Microsoft Update" hizmeti: Office vb. diğer Microsoft ürünleri de güncellensin
+        try {
+            $sm = New-Object -ComObject Microsoft.Update.ServiceManager
+            $sm.AddService2('7971f918-a847-4430-9279-4a52d1efe18d', 7, '') | Out-Null
+        } catch {}
+
+        Bilgi 'Güncellemeler aranıyor (birkaç dakika sürebilir)...'
+        $sonuc = $oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0")
+        $liste = New-Object -ComObject Microsoft.Update.UpdateColl
+        foreach ($g in $sonuc.Updates) {
+            if ($g.BrowseOnly) { Bilgi "Atlandı (isteğe bağlı/önizleme): $($g.Title)"; continue }
+            if (-not $g.EulaAccepted) { try { $g.AcceptEula() } catch {} }
+            $tur = if ($g.Type -eq 2) { 'Sürücü' } else { 'Güncelleme' }
+            Bilgi "[$tur] $($g.Title)"
+            [void]$liste.Add($g)
+        }
+        if ($liste.Count -eq 0) { Tamam 'Windows güncel, yüklenecek güncelleme yok.'; return }
+
+        Bilgi "$($liste.Count) güncelleme indiriliyor..."
+        $indirici = $oturum.CreateUpdateDownloader()
+        $indirici.Updates = $liste
+        [void]$indirici.Download()
+
+        $kurulacak = New-Object -ComObject Microsoft.Update.UpdateColl
+        foreach ($g in $liste) { if ($g.IsDownloaded) { [void]$kurulacak.Add($g) } }
+        if ($kurulacak.Count -eq 0) { Hata 'Güncellemeler indirilemedi. İnternet bağlantısını kontrol edin.'; return }
+
+        Bilgi "$($kurulacak.Count) güncelleme kuruluyor..."
+        $kurucu = $oturum.CreateUpdateInstaller()
+        $kurucu.Updates = $kurulacak
+        $kurSonuc = $kurucu.Install()
+
+        $basarili = 0
+        for ($i = 0; $i -lt $kurulacak.Count; $i++) {
+            $kod = $kurSonuc.GetUpdateResult($i).ResultCode   # 2 = başarılı, 3 = uyarılarla başarılı
+            if ($kod -eq 2 -or $kod -eq 3) { $basarili++ } else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title)" }
+        }
+        Tamam "$basarili / $($kurulacak.Count) Windows güncellemesi kuruldu."
+        if ($kurSonuc.RebootRequired) { $script:YenidenBaslatGerekli = $true; Uyari 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.' }
+    } catch {
+        Hata "Windows Update hatası: $($_.Exception.Message)"
+    }
+}
+
+function Invoke-SurucuKontrolu {
+    Yaz 'ADIM' 'Sürücü kontrolü'
+
+    $sorunlu = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Error' })
+    if ($sorunlu.Count) { foreach ($a in $sorunlu) { Uyari "Sorunlu aygıt: $($a.FriendlyName) [$($a.Class)]" } }
+    else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
+
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+    Bilgi "İşlemci: $("$($cpu.Name)".Trim())"
+    if ($cpu.Manufacturer -match 'AMD') {
+        Bildir 'AMD yonga seti (chipset) sürücüsü Windows Update ile gelmeyebilir; yılda 1-2 kez amd.com/support adresinden kontrol edin.'
+    }
+
+    $intelVar = $cpu.Manufacturer -match 'Intel'
+    foreach ($gpu in Get-CimInstance Win32_VideoController) {
+        $ad = "$($gpu.Name)".Trim()
+        if ($ad -match 'Microsoft Basic Display|Microsoft Temel') { Hata "Ekran kartı için doğru sürücü kurulu değil ($ad)."; continue }
+        if ($ad -match 'Intel') { $intelVar = $true }
+        $gun = 0; $tarihMetin = '?'
+        if ($gpu.DriverDate) { $gun = [int]((Get-Date) - $gpu.DriverDate).TotalDays; $tarihMetin = $gpu.DriverDate.ToString('dd.MM.yyyy') }
+        Bilgi "Ekran kartı: $ad | sürücü $($gpu.DriverVersion) ($tarihMetin)"
+
+        $kaynak = 'üreticinin sitesi'
+        if     ($ad -match 'NVIDIA')     { $kaynak = 'NVIDIA App' }
+        elseif ($ad -match 'AMD|Radeon') { $kaynak = 'AMD Software: Adrenalin Edition' }
+        elseif ($ad -match 'Intel')      { $kaynak = 'Intel Driver & Support Assistant' }
+
+        if ($gun -gt 180) { Bildir "Ekran kartı sürücüsü $gun günlük ($ad). Güncel sürücü için: $kaynak" }
+        else { Tamam "Ekran kartı sürücüsü güncel sayılır ($ad, $gun günlük)." }
+    }
+
+    # Sormadan program kurmuyoruz; yalnızca yönlendiriyoruz.
+    if ($intelVar) {
+        Bildir 'Intel sürücüleri için Araçlar sayfasındaki "Intel sürücü tarayıcısı"nı açabilirsiniz.'
+    }
+}
+
+# --- Uygulama güncellemeleri -----------------------------------------------------------
+function Get-UygulamaGuncellemeleri {
+    if (-not (Test-Winget)) { Uyari 'winget (Uygulama Yükleyicisi) bulunamadı. Microsoft Store''dan "Uygulama Yükleyicisi"ni kurun/güncelleyin.'; return @() }
+
+    $ham = $null
+    # Yöntem 1: Microsoft'un resmi winget PowerShell modülü
+    try {
+        $kurulumHatasi = Join-Path $script:Veri 'WingetModulHatasi.txt'
+        $yakinHata = (Test-Path $kurulumHatasi) -and ((Get-Item $kurulumHatasi).LastWriteTime -gt (Get-Date).AddDays(-7))
+        if (-not (Get-Module -ListAvailable -Name Microsoft.WinGet.Client)) {
+            if ($yakinHata) { throw 'modül kurulumu yakın zamanda başarısız oldu' }   # çevrimdışı/proxy: her seferinde zaman aşımı bekleme
+            Bilgi 'winget PowerShell modülü kuruluyor (yalnızca ilk seferde)...'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            if (-not (Get-PackageProvider -ListAvailable -Name NuGet -ErrorAction SilentlyContinue)) {
+                Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope AllUsers -ErrorAction Stop | Out-Null
+            }
+            try { Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Scope AllUsers -Force -AllowClobber -ErrorAction Stop }
+            catch { Set-Content -LiteralPath $kurulumHatasi -Value "$(Get-Date -Format s) $($_.Exception.Message)" -Encoding UTF8 -ErrorAction SilentlyContinue; throw }
+        }
+        Import-Module Microsoft.WinGet.Client -ErrorAction Stop
+        $ham = @(Get-WinGetPackage -ErrorAction Stop | Where-Object { $_.IsUpdateAvailable } | ForEach-Object {
+            [pscustomobject]@{ Id = "$($_.Id)"; Ad = "$($_.Name)"; Kurulu = "$($_.InstalledVersion)"; Yeni = "$(@($_.AvailableVersions)[0])"; Kaynak = "$($_.Source)" }
+        })
+    } catch {
+        Bilgi "winget modülü kullanılamadı, yedek yöntemle taranıyor ($($_.Exception.Message))."
+        $ham = @(Get-WingetTablosu)
+    }
+
+    $temel = Read-Liste 'TemelGuncellemeler.txt'
+    $haric = Read-Liste 'HaricTutulanlar.txt'
+    $sonuc = foreach ($p in $ham) {
+        if (-not $p.Id -or (Test-Eslesme $p.Id $haric)) { continue }
+        $tur = if (Test-Eslesme $p.Id $temel) { 'Temel' } else { 'Diğer' }
+        $p | Add-Member -NotePropertyName Tur -NotePropertyValue $tur -PassThru
+    }
+    return @($sonuc | Sort-Object Tur, Ad)
+}
+
+# Yedek yöntem: "winget upgrade" tablosunu sütun başlıklarının konumuna göre okur
+function Get-WingetTablosu {
+    $satirlar = @(& winget.exe upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { "$_" })
+    # İlerleme göstergesi satırın başına \r ile yazılır; yalnızca son \r'den sonrası gerçek satırdır
+    $satirlar = @($satirlar | ForEach-Object { $_.Substring($_.LastIndexOf("`r") + 1) })
+    # Başlık, altında "-----" çizgisi olan satırdır (dilden bağımsız: Name/Id/Version/Available/Source)
+    $no = -1
+    for ($i = 0; $i -lt $satirlar.Count - 1; $i++) { if ($satirlar[$i + 1] -match '^-{10,}\s*$' -and $satirlar[$i].Trim()) { $no = $i; break } }
+    if ($no -lt 0) { return @() }
+    $sutun = @([regex]::Matches($satirlar[$no], '\S+') | ForEach-Object Index)
+    if ($sutun.Count -lt 4) { return @() }
+    $pAd, $pId, $pVer, $pAv = $sutun[0..3]; $pSrc = if ($sutun.Count -ge 5) { $sutun[4] } else { -1 }
+    foreach ($s in $satirlar[($no + 2)..($satirlar.Count - 1)]) {
+        if (-not $s.Trim()) { break }   # tablo boş satırda biter; sonrası özet ve "açık hedefleme gerekenler" bölümü
+        if ($s.Length -le $pAv -or $s -match '^-+\s*$') { continue }
+        $id = $s.Substring($pId, $pVer - $pId).Trim()
+        if (-not $id -or $id.Contains(' ') -or $id.EndsWith([string][char]0x2026)) { continue }
+        $yeni = if ($pSrc -gt 0 -and $s.Length -gt $pSrc) { $s.Substring($pAv, $pSrc - $pAv).Trim() } else { $s.Substring($pAv).Trim() }
+        [pscustomobject]@{ Id = $id; Ad = $s.Substring($pAd, $pId - $pAd).Trim(); Kurulu = $s.Substring($pVer, $pAv - $pVer).Trim(); Yeni = $yeni; Kaynak = 'winget' }
+    }
+}
+
+function Update-Uygulama {
+    param([Parameter(Mandatory)][string]$Id, [string]$Ad = $Id)
+    Bilgi "Güncelleniyor: $Ad"
+    $kod = Invoke-Harici 'winget.exe' @('upgrade', '--id', $Id, '--exact', '--silent',
+            '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+    if ($kod -eq 0) { Tamam "Güncellendi: $Ad"; return $true }
+    if ($kod -eq $script:WingetGuncelYok) { Tamam "Zaten güncel: $Ad"; return $true }
+    Uyari "Güncellenemedi: $Ad (kod $kod). Program açıksa kapatıp tekrar deneyin."
+    return $false
+}
+
+function Invoke-UygulamaBakimi {
+    Yaz 'ADIM' 'Uygulama güncellemeleri'
+    # Store'un kendi taraması (Fotoğraflar, Hesap Makinesi gibi Windows uygulamaları)
+    try {
+        Get-CimInstance -Namespace 'root\cimv2\mdm\dmmap' -ClassName 'MDM_EnterpriseModernAppManagement_AppManagement01' -ErrorAction Stop |
+            Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop | Out-Null
+        Tamam 'Microsoft Store güncelleme taraması başlatıldı.'
+    } catch { Bilgi 'Store taraması başlatılamadı (Araçlar > Microsoft Store ile elle yapabilirsiniz).' }
+
+    Bilgi 'Kurulu tüm uygulamalar taranıyor...'
+    $liste = @(Get-UygulamaGuncellemeleri)
+    $temel = @($liste | Where-Object { $_.Tur -eq 'Temel' })
+    $diger = @($liste | Where-Object { $_.Tur -ne 'Temel' })
+
+    if ($temel.Count -eq 0) { Tamam 'Windows temel bileşenleri (Visual C++, .NET, WebView2...) güncel.' }
+    else {
+        Bilgi "$($temel.Count) Windows temel bileşeni güncelleniyor."
+        foreach ($p in $temel) { [void](Update-Uygulama -Id $p.Id -Ad "$($p.Ad) $($p.Kurulu) → $($p.Yeni)") }
+    }
+
+    if ($diger.Count -eq 0) { Tamam 'Dışarıdan kurduğunuz uygulamaların hepsi güncel.' }
+    else {
+        foreach ($p in $diger) { Bilgi "Güncellemesi var: $($p.Ad)  $($p.Kurulu) → $($p.Yeni)"; $script:BekleyenUygulamalar.Add($p) }
+        Bildir "$($diger.Count) uygulamanın yeni sürümü var (otomatik güncellenmedi; Uygulamalar sayfasından seçip güncelleyebilirsiniz)."
+    }
+}
+
+# --- Sağlık kontrolü -------------------------------------------------------------------
+function Invoke-SaglikKontrolu {
+    Yaz 'ADIM' 'Windows sağlık kontrolü'
+
+    $os = Get-CimInstance Win32_OperatingSystem
+    $acik = (Get-Date) - $os.LastBootUpTime
+    if ($acik.Days -ge 7) { Uyari "Bilgisayar $($acik.Days) gündür yeniden başlatılmamış." }
+
+    foreach ($d in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
+        if (-not $d.Size) { continue }   # kilitli BitLocker / RAW sürücü
+        $yuzde = [math]::Round(($d.FreeSpace / $d.Size) * 100)
+        $bos = [math]::Round($d.FreeSpace / 1GB, 1)
+        if ($yuzde -lt 15) { Uyari "$($d.DeviceID) sürücüsünde az yer var: $bos GB (%$yuzde boş)" }
+        else { Tamam "$($d.DeviceID) boş alan: $bos GB (%$yuzde)" }
+    }
+
+    foreach ($d in Get-PhysicalDisk -ErrorAction SilentlyContinue) {
+        $ek = ''
+        try {
+            $rc = $d | Get-StorageReliabilityCounter -ErrorAction Stop
+            if ($rc.Temperature) { $ek += " | $($rc.Temperature)°C"; if ($rc.Temperature -ge 70) { Uyari "Disk çok sıcak: $($d.FriendlyName) $($rc.Temperature)°C" } }
+            if ($null -ne $rc.Wear) { $ek += " | aşınma %$($rc.Wear)"; if ($rc.Wear -ge 80) { Uyari "Disk ömrünün sonuna yaklaşıyor: $($d.FriendlyName) (%$($rc.Wear)). Yedek alın." } }
+        } catch {}
+        if ("$($d.HealthStatus)" -eq 'Healthy') { Tamam "Disk sağlıklı: $($d.FriendlyName)$ek" }
+        elseif ("$($d.HealthStatus)" -in 'Warning', 'Unhealthy') { Hata "Disk sorunlu: $($d.FriendlyName) ($($d.HealthStatus))$ek. Hemen yedek alın!" }
+        else { Bilgi "Disk sağlık durumu okunamadı: $($d.FriendlyName) ($($d.HealthStatus))$ek" }
+    }
+
+    try {
+        $tarama = Repair-Volume -DriveLetter $env:SystemDrive.TrimEnd(':') -Scan -ErrorAction Stop
+        if ("$tarama" -eq 'NoErrorsFound') { Tamam 'Sistem diski dosya sistemi hatasız.' }
+        else { Uyari "Dosya sistemi taraması: $tarama (onarım için yönetici komut isteminde: chkdsk C: /f)" }
+    } catch { Bilgi "Dosya sistemi taranamadı: $($_.Exception.Message)" }
+
+    Bilgi 'DISM: Windows görüntüsü denetleniyor ve onarılıyor (10-20 dakika sürebilir)...'
+    $kod = Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/RestoreHealth', '/NoRestart')
+    if ($kod -eq 0) { Tamam 'DISM: Windows görüntüsü sağlıklı.' }
+    elseif ($kod -eq 3010) { Tamam 'DISM: onarım yapıldı (yeniden başlatma gerekiyor).'; $script:YenidenBaslatGerekli = $true }
+    else { Hata "DISM tamamlanamadı (kod $kod). Ayrıntı: C:\Windows\Logs\DISM\dism.log" }
+
+    Bilgi 'SFC: sistem dosyaları denetleniyor...'
+    $kod = Invoke-Harici "$env:SystemRoot\System32\sfc.exe" @('/scannow')
+    if ($kod -eq 0) { Tamam 'SFC: sistem dosyalarında bütünlük ihlali yok.' }
+    else { Uyari "SFC bozuk dosya bulmuş olabilir (kod $kod). Ayrıntı: C:\Windows\Logs\CBS\CBS.log" }
+
+    try {
+        $mp = Get-MpComputerStatus -ErrorAction Stop
+        if (-not $mp.AMRunningMode -or "$($mp.AMRunningMode)" -eq 'Normal') {
+            Bilgi 'Windows Defender virüs tanımları güncelleniyor...'
+            Update-MpSignature -ErrorAction Stop
+            $mp = Get-MpComputerStatus -ErrorAction Stop
+        }
+        if ($mp.AMRunningMode -and "$($mp.AMRunningMode)" -ne 'Normal') {
+            Tamam "Virüs korumasını başka bir antivirüs sağlıyor (Defender: $($mp.AMRunningMode))."
+        } else {
+            if ($mp.RealTimeProtectionEnabled) { Tamam 'Defender gerçek zamanlı koruma açık, tanımlar güncel.' }
+            else { Hata 'Defender gerçek zamanlı koruma KAPALI!' }
+            Bilgi 'Hızlı virüs taraması yapılıyor...'
+            Start-MpScan -ScanType QuickScan -ErrorAction Stop
+            $tehdit = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddDays(-1) })
+            if ($tehdit.Count) { Hata "Son 24 saatte $($tehdit.Count) tehdit algılandı! Windows Güvenliği'ni açın." }
+            else { Tamam 'Hızlı virüs taramasında tehdit bulunmadı.' }
+        }
+    } catch {
+        Uyari "Defender kullanılamadı (başka bir antivirüs kurulu olabilir): $($_.Exception.Message)"
+    }
+
+    Invoke-OlayGunluguKontrolu
+    Invoke-BaslangicKontrolu
+
+    if (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue) {
+        $pil = Join-Path (Get-RaporKlasoru) "Pil_$(Get-Date -Format 'yyyy-MM-dd_HH-mm').html"
+        [void](Invoke-Harici "$env:SystemRoot\System32\powercfg.exe" @('/batteryreport', '/output', $pil) -Sessiz)
+        if (Test-Path $pil) { Tamam "Pil raporu oluşturuldu: $pil" }
+    }
+
+    if (Test-YenidenBaslatmaBekliyor) { $script:YenidenBaslatGerekli = $true; Uyari 'Windows yeniden başlatma bekliyor.' }
+}
+
+function Invoke-OlayGunluguKontrolu {
+    $olaylar = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = (Get-Date).AddDays(-7) } -ErrorAction SilentlyContinue)
+    # Windows'un hemen her bilgisayarda ürettiği zararsız kayıtlar
+    $gurultu = @('Microsoft-Windows-DistributedCOM', 'Microsoft-Windows-Windows Firewall With Advanced Security', 'EventLog')
+    $onemli = @($olaylar | Where-Object { $gurultu -notcontains $_.ProviderName })
+    Bilgi "Olay günlüğü (7 gün): $($olaylar.Count) hata kaydı, zararsızlar çıkarılınca $($onemli.Count)."
+
+    $kapanma  = @($onemli | Where-Object { $_.Id -eq 41 -and $_.ProviderName -eq 'Microsoft-Windows-Kernel-Power' }).Count
+    $donanim  = @($onemli | Where-Object { $_.ProviderName -eq 'Microsoft-Windows-WHEA-Logger' }).Count
+    $diskHata = @($onemli | Where-Object { $_.ProviderName -in 'disk', 'Ntfs', 'storahci', 'stornvme' }).Count
+    $mavi     = @($onemli | Where-Object { $_.Id -eq 1001 -and $_.ProviderName -eq 'Microsoft-Windows-WER-SystemErrorReporting' }).Count
+
+    if ($kapanma)  { Uyari "Son 7 günde $kapanma kez beklenmedik kapanma (elektrik kesintisi / donma / güç düğmesi)." }
+    if ($donanim)  { Hata  "$donanim donanım hatası (WHEA) kaydı var. İşlemci, RAM veya ekran kartını kontrol ettirin." }
+    if ($diskHata) { Uyari "$diskHata disk / dosya sistemi hata kaydı var. Yedeklerinizi kontrol edin." }
+    if ($mavi)     { Hata  "Son 7 günde $mavi kez mavi ekran (BSOD) oluşmuş." }
+
+    $hizmetler = @($onemli | Where-Object { $_.ProviderName -eq 'Service Control Manager' } |
+        ForEach-Object { if ($_.Properties.Count -gt 0) { "$($_.Properties[0].Value)" } } |
+        Group-Object | Sort-Object Count -Descending | Select-Object -First 5)
+    foreach ($h in $hizmetler) { Bilgi ("Hizmet sorunu: {0} ({1} kez)" -f $h.Name, $h.Count) }
+
+    if (-not ($kapanma -or $donanim -or $diskHata -or $mavi)) {
+        Tamam 'Olay günlüğünde ciddi sorun yok (kapanma, mavi ekran, donanım / disk hatası).'
+    }
+}
+
+function Invoke-BaslangicKontrolu {
+    $script:BaslangicProgramlari.Clear()
+    $liste = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue |
+               Where-Object { $_.Name -and $_.Name -ne 'desktop.ini' } | Sort-Object Name -Unique)
+    foreach ($p in $liste) { $script:BaslangicProgramlari.Add([pscustomobject]@{ Ad = $p.Name; Komut = $p.Command }) }
+    Bilgi "Açılışta çalışan program sayısı: $($liste.Count)"
+    if ($liste.Count -gt 12) { Bildir "Açılışta $($liste.Count) program çalışıyor. Gereksizleri Ayarlar > Uygulamalar > Başlangıç'tan kapatabilirsiniz." }
+}
+
+# --- Temizlik ----------------------------------------------------------------------------
+function Invoke-Temizlik {
+    param([int]$RaporSaklamaGun = 60, [switch]$GeriDonusumBosalt)
+    Yaz 'ADIM' 'Geçici dosya temizliği'
+    $surucu = $env:SystemDrive.TrimEnd(':')
+    $once = (Get-PSDrive $surucu).Free
+
+    $klasorler = @($env:TEMP, "$env:SystemRoot\Temp")
+    # Kurulum yarıdayken indirilen güncelleme dosyalarına dokunma
+    if (Test-YenidenBaslatmaBekliyor) { Bilgi 'Windows güncellemesi yeniden başlatma beklediği için güncelleme indirmeleri temizlenmedi.' }
+    else { $klasorler += "$env:SystemRoot\SoftwareDistribution\Download" }
+    foreach ($k in $klasorler) {
+        if ($k -and (Test-Path $k)) {
+            Get-ChildItem -Path $k -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-2) } |
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if ($GeriDonusumBosalt) {
+        try { Clear-RecycleBin -Force -ErrorAction Stop; Bilgi 'Geri dönüşüm kutusu boşaltıldı.' } catch {}
+    }
+
+    Bilgi 'Windows bileşen deposu temizleniyor (eski güncelleme kalıntıları)...'
+    [void](Invoke-Harici "$env:SystemRoot\System32\dism.exe" @('/Online', '/Cleanup-Image', '/StartComponentCleanup') -Sessiz)
+
+    $raporKlasoru = Get-Item -LiteralPath (Get-RaporKlasoru) -Force -ErrorAction SilentlyContinue
+    # Rapor klasörü bir bağlantıya (junction) çevrilmişse başka bir yerdeki dosyaları silmeyelim
+    if ($RaporSaklamaGun -gt 0 -and $raporKlasoru -and -not ($raporKlasoru.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Get-ChildItem -LiteralPath $raporKlasoru.FullName -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$RaporSaklamaGun) } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+
+    $kazanc = [math]::Max(0, [math]::Round(((Get-PSDrive $surucu).Free - $once) / 1MB))
+    Tamam "Temizlik tamamlandı, yaklaşık $kazanc MB yer açıldı."
+}
+
+# =====================================================================================
+#  Tam bakım akışı
+# =====================================================================================
+function Invoke-BakimAdimlari {
+    # GeriDonusumBosalt yalnızca arayüzden, kullanıcı işaretlerse verilir; otomatik bakım kutuyu hiç boşaltmaz.
+    param([string[]]$Adimlar = (Get-VarsayilanAdimlar), [int]$RaporSaklamaGun = 60, [switch]$GeriDonusumBosalt)
+
+    $script:Ozet.Clear(); $script:BekleyenUygulamalar.Clear(); $script:YenidenBaslatGerekli = $false
+    $adlar = @{ GeriYukleme = 'Geri yükleme noktası'; WindowsUpdate = 'Windows Update'; Surucu = 'Sürücüler';
+                Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
+    $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
+    $baslangic = Get-Date
+
+    for ($i = 0; $i -lt $sira.Count; $i++) {
+        Yaz 'ILERLEME' "$($i + 1)/$($sira.Count) · $($adlar[$sira[$i]])" ([math]::Round($i / $sira.Count * 100))
+        try {
+            switch ($sira[$i]) {
+                'GeriYukleme'   { Invoke-GeriYuklemeNoktasi }
+                'WindowsUpdate' { Invoke-WindowsUpdate }
+                'Surucu'        { Invoke-SurucuKontrolu }
+                'Uygulama'      { Invoke-UygulamaBakimi }
+                'Saglik'        { Invoke-SaglikKontrolu }
+                'Temizlik'      { Invoke-Temizlik -RaporSaklamaGun $RaporSaklamaGun -GeriDonusumBosalt:$GeriDonusumBosalt }
+            }
+        } catch {
+            Hata "$($adlar[$sira[$i]]) adımında beklenmeyen hata: $($_.Exception.Message)"
+        }
+    }
+    Yaz 'ILERLEME' 'Rapor hazırlanıyor' 100
+
+    $sure = (Get-Date) - $baslangic
+    $sonuc = [pscustomobject]@{
+        # PS 5.1 hatası: @($List[object]) her yerde "Bağımsız değişken türleri eşleşmiyor" fırlatır; her zaman .ToArray() kullan
+        Ozet          = $script:Ozet.ToArray()
+        Bekleyen      = $script:BekleyenUygulamalar.ToArray()
+        Hata          = @($script:Ozet | Where-Object { $_.Tur -eq 'HATA' }).Count
+        Uyari         = @($script:Ozet | Where-Object { $_.Tur -eq 'UYARI' }).Count
+        YenidenBaslat = $script:YenidenBaslatGerekli
+        Sure          = ('{0} dk {1} sn' -f [int][math]::Floor($sure.TotalMinutes), $sure.Seconds)
+        RaporYolu     = $null
+    }
+    try { $sonuc.RaporYolu = Write-BakimRaporu -Sonuc $sonuc } catch { Uyari "Rapor yazılamadı: $($_.Exception.Message)" }
+    try { Save-SonBakimDurumu $sonuc } catch {}
+    return $sonuc
+}
+
+# =====================================================================================
+#  HTML rapor
+# =====================================================================================
+function ConvertTo-Html2([string]$Metin) { [System.Net.WebUtility]::HtmlEncode($Metin) }
+
+function Write-BakimRaporu {
+    param($Sonuc)
+    $yol = Join-Path (Get-RaporKlasoru) "Rapor_$(Get-Date -Format 'yyyy-MM-dd_HH-mm').html"
+    $renk   = @{ OK = '#16a34a'; UYARI = '#d97706'; HATA = '#dc2626'; NOT = '#7c3aed' }
+    $etiket = @{ OK = 'Tamam'; UYARI = 'Uyarı'; HATA = 'Hata'; NOT = 'Bilgi' }
+
+    if ($Sonuc.Hata)      { $genel = "<span style='color:#dc2626'>Dikkat gerektiren $($Sonuc.Hata) sorun var</span>" }
+    elseif ($Sonuc.Uyari) { $genel = "<span style='color:#d97706'>Genel olarak iyi, $($Sonuc.Uyari) uyarı var</span>" }
+    else                  { $genel = "<span style='color:#16a34a'>Bilgisayar sağlıklı</span>" }
+
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append(@"
+<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><title>Bakım Raporu - $(ConvertTo-Html2 $env:COMPUTERNAME)</title>
+<style>
+body{font-family:'Segoe UI',sans-serif;background:#f3f4f6;color:#111827;margin:0;padding:32px}
+.kutu{max-width:980px;margin:0 auto 18px;background:#fff;border-radius:12px;padding:22px 28px;border:1px solid #e5e7eb}
+h1{margin:0 0 4px;font-size:24px}h2{font-size:17px;margin:0 0 12px}.alt{color:#6b7280}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px 10px;border-bottom:1px solid #f1f5f9;font-size:14px;vertical-align:top}
+th{color:#6b7280;font-weight:600}.rozet{display:inline-block;min-width:54px;text-align:center;color:#fff;border-radius:6px;padding:2px 6px;font-size:12px}
+code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
+</style></head><body>
+<div class="kutu"><h1>Bilgisayar Bakım Raporu</h1>
+<div class="alt">$(ConvertTo-Html2 $env:COMPUTERNAME) &middot; $(Get-Date -Format 'dd.MM.yyyy HH:mm') &middot; süre: $($Sonuc.Sure)</div>
+<h2 style="margin-top:14px">$genel</h2></div>
+<div class="kutu"><h2>Sonuçlar</h2><table>
+"@)
+    foreach ($s in $Sonuc.Ozet) {
+        [void]$sb.Append("<tr><td style='width:72px'><span class='rozet' style='background:$($renk[$s.Tur])'>$($etiket[$s.Tur])</span></td><td>$(ConvertTo-Html2 $s.Metin)</td></tr>")
+    }
+    [void]$sb.Append('</table></div>')
+
+    if ($Sonuc.Bekleyen.Count) {
+        [void]$sb.Append("<div class='kutu'><h2>Güncellemesi olan uygulamalar (otomatik güncellenmedi)</h2><p class='alt'>Bakım Merkezi &gt; Uygulamalar sayfasından seçip güncelleyebilirsiniz.</p>")
+        [void]$sb.Append('<table><tr><th>Uygulama</th><th>Kurulu</th><th>Yeni</th><th>Id</th></tr>')
+        foreach ($p in ($Sonuc.Bekleyen | Sort-Object Ad)) {
+            [void]$sb.Append("<tr><td>$(ConvertTo-Html2 $p.Ad)</td><td>$(ConvertTo-Html2 $p.Kurulu)</td><td><b>$(ConvertTo-Html2 $p.Yeni)</b></td><td><code>$(ConvertTo-Html2 $p.Id)</code></td></tr>")
+        }
+        [void]$sb.Append('</table></div>')
+    }
+    if ($script:BaslangicProgramlari.Count) {
+        [void]$sb.Append("<div class='kutu'><h2>Açılışta çalışan programlar ($($script:BaslangicProgramlari.Count))</h2><table>")
+        foreach ($p in $script:BaslangicProgramlari) {
+            [void]$sb.Append("<tr><td>$(ConvertTo-Html2 $p.Ad)</td><td class='alt' style='font-size:12px'>$(ConvertTo-Html2 $p.Komut)</td></tr>")
+        }
+        [void]$sb.Append('</table></div>')
+    }
+    [void]$sb.Append("<div class='kutu alt' style='font-size:12px'>Bilgisayar Bakım Merkezi $script:Surum</div></body></html>")
+    [System.IO.File]::WriteAllText($yol, $sb.ToString(), (New-Object System.Text.UTF8Encoding $true))
+    return $yol
+}
+
+function Get-RaporListesi {
+    @(Get-ChildItem (Get-RaporKlasoru) -Filter 'Rapor_*.html' -File -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending | ForEach-Object {
+        [pscustomobject]@{ Tarih = $_.LastWriteTime.ToString('dd.MM.yyyy HH:mm'); Dosya = $_.Name; Yol = $_.FullName; BoyutKB = [math]::Round($_.Length / 1KB) }
+    })
+}
+
+# =====================================================================================
+#  Araçlar
+# =====================================================================================
+# Windows'un ve yaygın programların ortak klasörleri: ad eşleşse bile asla "kalıntı" sayılmaz.
+$script:KorunanKlasorler = @('Microsoft*', 'Windows*', 'Packages', 'Programs', 'Common Files', 'Internet Explorer',
+    'Reference Assemblies', 'dotnet', 'Package Cache', 'SoftwareDistribution', 'USOShared', 'USOPrivate', 'regid.*',
+    'ModifiableWindowsApps', 'Google', 'Mozilla', 'Temp', 'Comms', 'ConnectedDevicesPlatform', 'Intel', 'NVIDIA*', 'AMD',
+    'Realtek', 'Package*', 'ssh', 'Ssh', 'chocolatey', 'Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos')
+
+function Get-KurulumKlasorleri {
+    $anahtarlar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                  'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                  'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    # Kurulum klasörleri + program adları (adı eşleşen veri klasörleri de korunur).
+    # MSI kayıtlarında InstallLocation çoğu zaman boştur; simge ve kaldırıcı yolunun klasörü de alınır.
+    @(Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue | ForEach-Object {
+        "$($_.InstallLocation)".Trim('"', ' ').TrimEnd('\'); "$($_.DisplayName)".Trim()
+        foreach ($yol in "$($_.DisplayIcon)", "$($_.UninstallString)") {
+            if ($yol -match '^\s*"?([A-Za-z]:\\[^"]*?\.exe)') { Split-Path $Matches[1] -Parent }
+        }
+    } | Where-Object { $_ -and $_ -notmatch '^[A-Za-z]:\\Windows(\\|$)' } | Sort-Object -Unique)
+}
+
+function ConvertTo-SadeAd([string]$Metin) { ($Metin -replace '[^\p{L}\p{Nd}]', '') }
+
+# Neden silinemeyeceğini döndürür; silinebilirse $null.
+function Get-KlasorKorumaNedeni {
+    param([Parameter(Mandatory)][string]$Yol, $KurulumKlasorleri = $null)
+    $ad = Split-Path $Yol -Leaf
+    foreach ($d in $script:KorunanKlasorler) { if (Test-Desen $ad $d) { return 'Windows veya yaygın programların ortak klasörü' } }
+    $oge = Get-Item -LiteralPath $Yol -Force -ErrorAction SilentlyContinue
+    if ($oge -and ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return 'Bağlantı (junction) klasörü' }
+    if ($null -eq $KurulumKlasorleri) { $KurulumKlasorleri = Get-KurulumKlasorleri }
+    $tam = $Yol.TrimEnd('\')
+    if ($script:Veri -and $tam -ieq $script:Veri.TrimEnd('\')) { return 'Bakım Merkezi''nin kendi ayar klasörü' }
+    $sade = ConvertTo-SadeAd $ad
+    foreach ($k in $KurulumKlasorleri) {
+        if ($k -ieq $tam -or $k.StartsWith("$tam\", [StringComparison]::OrdinalIgnoreCase)) { return 'Kurulu bir program bu klasörü kullanıyor' }
+        if ($k.Contains('\')) { continue }
+        # "nodejs" klasörü ile "Node.js" programı gibi noktalama/boşluk farklarını yok say, iki yönde karşılaştır
+        $kSade = ConvertTo-SadeAd $k
+        if (($sade.Length -ge 4 -and $kSade.StartsWith($sade, [StringComparison]::OrdinalIgnoreCase)) -or
+            ($kSade.Length -ge 4 -and $sade.StartsWith($kSade, [StringComparison]::OrdinalIgnoreCase))) { return "Program hâlâ kurulu ($k); önce programı kaldırın" }
+    }
+    # Program Files altında çalıştırılabilir dosya varsa büyük olasılıkla kurulu bir programdır
+    foreach ($pf in $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") {
+        if ($pf -and $tam.StartsWith("$($pf.TrimEnd('\'))\", [StringComparison]::OrdinalIgnoreCase) -and
+            (Get-ChildItem -LiteralPath $tam -Filter *.exe -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            return 'Çalışan program dosyaları (.exe) içeriyor; programı Ayarlar > Uygulamalar''dan kaldırın'
+        }
+    }
+    return $null
+}
+
+function Find-ProgramKalinti {
+    param([Parameter(Mandatory)][string]$Aranan)
+    $aranan = $Aranan.Trim()
+    if ($aranan.Length -lt 3) { return @() }
+    $desen = "*$aranan*"
+    $sonuc = New-Object System.Collections.Generic.List[object]
+
+    $anahtarlar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                  'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                  'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+    Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue | Where-Object { Test-Icerir $_.DisplayName $aranan } |
+        Sort-Object DisplayName -Unique | ForEach-Object {
+            $sonuc.Add([pscustomobject]@{ Tur = 'Program'; Ad = $_.DisplayName; Bilgi = "$($_.DisplayVersion) $($_.Publisher)".Trim(); Konum = "$($_.InstallLocation)" })
+        }
+    Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { Test-Icerir $_.Name $aranan } | ForEach-Object {
+        $sonuc.Add([pscustomobject]@{ Tur = 'Store'; Ad = $_.Name; Bilgi = "$($_.Version)"; Konum = "$($_.InstallLocation)" })
+    }
+    $kurulum = Get-KurulumKlasorleri
+    $yerler = @($env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)})
+    foreach ($y in $yerler) {
+        if (-not $y -or -not (Test-Path $y)) { continue }
+        Get-ChildItem $y -Directory -Filter $desen -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            $neden = Get-KlasorKorumaNedeni -Yol $_.FullName -KurulumKlasorleri $kurulum
+            if ($neden) {
+                $sonuc.Add([pscustomobject]@{ Tur = 'Korunuyor'; Ad = $_.Name; Bilgi = $neden; Konum = $_.FullName })
+            } else {
+                $boyut = (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+                $sonuc.Add([pscustomobject]@{ Tur = 'Klasör'; Ad = $_.Name; Bilgi = ('{0:N1} MB' -f ($boyut / 1MB)); Konum = $_.FullName })
+            }
+        }
+    }
+    return $sonuc.ToArray()
+}
+
+# Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,
+# korunmayan klasörlere izin verilir (arayüzden gelen yol burada yeniden denetlenir).
+# Sürücünün geri dönüşüm kutusu kapasitesi (bayt). Ayar yoksa Windows varsayılanı: sürücünün ~%5'i.
+function Get-GeriDonusumKapasitesi([string]$Yol) {
+    $harf = [System.IO.Path]::GetPathRoot($Yol).TrimEnd('\')
+    $hacim = Get-CimInstance Win32_Volume -Filter "DriveLetter='$harf'" -ErrorAction SilentlyContinue
+    if (-not $hacim) { return 0 }
+    $guid = [regex]::Match("$($hacim.DeviceID)", '\{[0-9A-Fa-f-]+\}').Value
+    $ayar = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$guid" -ErrorAction SilentlyContinue
+    if ($ayar -and $ayar.NukeOnDelete -eq 1) { return 0 }   # "dosyaları geri dönüşüm kutusuna taşıma" açık
+    if ($ayar -and $ayar.MaxCapacity) { return [int64]$ayar.MaxCapacity * 1MB }
+    return [int64]($hacim.Capacity * 0.05)
+}
+
+# Dönüş: 'Tamam', 'Hata' ya da 'Buyuk' (geri dönüşüm kutusuna sığmaz; -Kalici ile ve kullanıcı onayıyla silinebilir)
+function Remove-KalintiKlasoru {
+    param([Parameter(Mandatory)][string]$Yol, [switch]$Kalici)
+    $izinli = @($env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
+    $tam = [System.IO.Path]::GetFullPath($Yol).TrimEnd('\')
+    $ust = [System.IO.Path]::GetDirectoryName($tam)
+    if (-not ($izinli | Where-Object { $_.TrimEnd('\') -ieq $ust })) { Hata "Bu klasör güvenlik nedeniyle silinemez: $tam"; return 'Hata' }
+    $neden = Get-KlasorKorumaNedeni -Yol $tam
+    if ($neden) { Hata "Bu klasör silinemez ($neden): $tam"; return 'Hata' }
+    # Geri dönüşüm kutusuna sığmayan klasörü Windows sormadan kalıcı siler; bunu önceden yakala
+    if (-not $Kalici) {
+        $boyut = [int64](Get-ChildItem -LiteralPath $tam -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+        if ($boyut -ge (Get-GeriDonusumKapasitesi $tam) * 0.9) { return 'Buyuk' }
+    }
+    try {
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        $nereye = if ($Kalici) { 'DeletePermanently' } else { 'SendToRecycleBin' }
+        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($tam, 'OnlyErrorDialogs', $nereye)
+        if ($Kalici) { Tamam "Kalıcı olarak silindi: $tam" } else { Tamam "Geri Dönüşüm Kutusu'na taşındı: $tam" }
+        return 'Tamam'
+    } catch { Hata "Silinemedi: $tam ($($_.Exception.Message))"; return 'Hata' }
+}
+
+# --- Gereksiz (Windows ile gelen) uygulamalar ------------------------------------------
+# Yalnızca bu listedekiler önerilir. Store, Uygulama Yükleyicisi (winget), Fotoğraflar, Hesap Makinesi,
+# Not Defteri, Terminal, Windows Güvenliği, Xbox kimlik bileşenleri ve çerçeve paketleri bilerek listede YOK.
+# Oneri: 'Önerilir' = çoğu kişi kullanmaz (varsayılan seçili); 'İsteğe bağlı' = bazı kişiler kullanır (seçili gelmez).
+$script:GereksizListe = @(
+    ,@('Microsoft.BingNews',                    'Haberler',                     'Önerilir',     'Haber akışı uygulaması.')
+    ,@('Microsoft.BingWeather',                 'Hava Durumu',                  'İsteğe bağlı', 'Hava durumu uygulaması.')
+    ,@('Microsoft.BingSearch',                  'Bing Arama',                   'Önerilir',     'Bing arama uygulaması.')
+    ,@('Microsoft.GetHelp',                     'Yardım Alın',                  'Önerilir',     'Microsoft destek sohbeti.')
+    ,@('Microsoft.Getstarted',                  'İpuçları',                     'Önerilir',     'Windows tanıtım ipuçları.')
+    ,@('Microsoft.MicrosoftSolitaireCollection','Solitaire Collection',         'İsteğe bağlı', 'Kart oyunları (reklamlı); oynuyorsanız bırakın.')
+    ,@('Microsoft.MicrosoftOfficeHub',          'Microsoft 365 (Office) tanıtımı','Önerilir',   'Office satın alma/başlatma kısayolu; kurulu Office''i etkilemez.')
+    ,@('Microsoft.WindowsFeedbackHub',          'Geri Bildirim Merkezi',        'Önerilir',     'Microsoft''a geri bildirim gönderme.')
+    ,@('Microsoft.WindowsMaps',                 'Haritalar',                    'Önerilir',     'Çevrimdışı haritalar.')
+    ,@('Microsoft.Microsoft3DViewer',           '3D Görüntüleyici',             'Önerilir',     '3D model görüntüleyici.')
+    ,@('Microsoft.MixedReality.Portal',         'Karma Gerçeklik Portalı',      'Önerilir',     'VR gözlük kurulumu.')
+    ,@('Microsoft.People',                      'Kişiler',                      'Önerilir',     'Eski kişi listesi uygulaması.')
+    ,@('Microsoft.SkypeApp',                    'Skype',                        'Önerilir',     'Skype kapatıldı.')
+    ,@('Microsoft.Messaging',                   'Mesajlaşma',                   'Önerilir',     'Eski mesajlaşma uygulaması.')
+    ,@('Microsoft.OneConnect',                  'Mobil Planlar',                'Önerilir',     'Hücresel veri planları.')
+    ,@('Microsoft.Wallet',                      'Cüzdan',                       'Önerilir',     'Eski ödeme uygulaması.')
+    ,@('Microsoft.549981C3F5F10',               'Cortana',                      'Önerilir',     'Kullanımdan kalkan sesli asistan.')
+    ,@('Microsoft.ZuneVideo',                   'Filmler ve TV',                'İsteğe bağlı',     'Film kiralama/oynatma; video dosyaları Medya Oynatıcı ile de açılır.')
+    ,@('Clipchamp.Clipchamp',                   'Clipchamp',                    'Önerilir',     'Video düzenleyici.')
+    ,@('Microsoft.Windows.DevHome',             'Dev Home',                     'Önerilir',     'Yazılımcı panosu.')
+    ,@('Microsoft.PowerAutomateDesktop',        'Power Automate',               'Önerilir',     'İş akışı otomasyonu.')
+    ,@('MicrosoftCorporationII.MicrosoftFamily','Microsoft Family',             'İsteğe bağlı', 'Ebeveyn denetimi.')
+    ,@('Microsoft.Todos',                       'Microsoft To Do',              'İsteğe bağlı', 'Yapılacaklar listesi.')
+    ,@('Microsoft.YourPhone',                   'Telefon Bağlantısı',           'İsteğe bağlı', 'Telefonu bilgisayara bağlar.')
+    ,@('Microsoft.OutlookForWindows',           'Outlook (yeni)',               'İsteğe bağlı', 'Yeni Outlook posta uygulaması; Office Outlook''unu etkilemez.')
+    ,@('MSTeams',                               'Microsoft Teams',              'İsteğe bağlı', 'Görüntülü görüşme. İş veya okul için Teams kullanıyorsanız KALDIRMAYIN.')
+    ,@('MicrosoftTeams',                        'Microsoft Teams (kişisel)',    'İsteğe bağlı', 'Görüntülü görüşme.')
+    ,@('Microsoft.Copilot',                     'Copilot',                      'İsteğe bağlı', 'Yapay zekâ asistanı.')
+    ,@('Microsoft.WindowsSoundRecorder',        'Ses Kaydedici',                'İsteğe bağlı', 'Mikrofon kaydı.')
+    ,@('Microsoft.WindowsAlarms',               'Saat (Alarmlar)',              'İsteğe bağlı', 'Alarm, zamanlayıcı, odaklanma.')
+    ,@('Microsoft.ZuneMusic',                   'Medya Oynatıcı',               'İsteğe bağlı', 'Müzik/video oynatıcı; başka oynatıcı kullanıyorsanız kaldırılabilir.')
+    ,@('Microsoft.GamingApp',                   'Xbox uygulaması',              'İsteğe bağlı', 'Game Pass ve Xbox oyunları için gerekli.')
+    ,@('Microsoft.XboxGamingOverlay',           'Xbox Game Bar',                'İsteğe bağlı', 'Oyun içi kayıt/ekran görüntüsü (Win+G). Bazı oyunlar bunu ister.')
+    ,@('*CandyCrush*',                          'Candy Crush',                  'Önerilir',     'Önceden yüklenmiş reklam oyunu.')
+    ,@('king.com.*',                            'King oyunları',                'Önerilir',     'Önceden yüklenmiş reklam oyunu.')
+    ,@('*TikTok*',                              'TikTok',                       'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('Disney.37853FC22B2CE',                  'Disney+',                      'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('*Instagram*',                           'Instagram',                    'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('FACEBOOK.FACEBOOK',                     'Facebook',                     'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('FACEBOOK.317180B0BB486',                'Messenger',                    'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('SpotifyAB.SpotifyMusic',                'Spotify',                      'İsteğe bağlı', 'Önceden yüklenmiş olabilir; kullanıyorsanız bırakın.')
+    ,@('AmazonVideo.PrimeVideo',                'Prime Video',                  'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('4DF9E0F8.Netflix',                      'Netflix',                      'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('AdobeSystemsIncorporated.AdobePhotoshopExpress','Photoshop Express',   'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+    ,@('Microsoft.BingFinance',                 'Finans',                       'Önerilir',     'Eski borsa/finans uygulaması.')
+    ,@('Microsoft.BingSports',                  'Spor',                         'Önerilir',     'Eski spor haberleri uygulaması.')
+    ,@('Microsoft.Office.Sway',                 'Sway',                         'İsteğe bağlı', 'Sunum/hikâye uygulaması.')
+    ,@('Microsoft.XboxApp',                     'Xbox Console Companion',       'Önerilir',     'Eski Xbox uygulaması (yerini Xbox uygulaması aldı).')
+    ,@('microsoft.windowscommunicationsapps',   'Posta ve Takvim (eski)',       'İsteğe bağlı', 'Microsoft desteği bitti; postanızı başka uygulamada okuyorsanız kaldırılabilir.')
+    ,@('7EE7776C.LinkedInforWindows',           'LinkedIn',                     'İsteğe bağlı', 'Önceden yüklenmiş olabilir.')
+)
+
+function Get-GereksizUygulamalar {
+    $kurulu = @(Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable })
+    $sonuc = New-Object System.Collections.Generic.List[object]
+    foreach ($s in $script:GereksizListe) {
+        foreach ($p in @($kurulu | Where-Object { Test-Desen $_.Name $s[0] })) {
+            if ($sonuc | Where-Object { $_.Paket -eq $p.PackageFullName }) { continue }
+            $sonuc.Add([pscustomobject]@{ Ad = $s[1]; Oneri = $s[2]; Aciklama = $s[3]; Paket = $p.PackageFullName; Isim = $p.Name
+                Pfn = $p.PackageFamilyName; GeriYuklenebilir = ($script:GeriYuklenemez -notcontains $p.Name) })
+        }
+    }
+    return $sonuc.ToArray()
+}
+
+# Microsoft'un kullanımdan kaldırdığı, Store'dan artık geri yüklenemeyen uygulamalar
+$script:GeriYuklenemez = 'Microsoft.SkypeApp','Microsoft.549981C3F5F10','Microsoft.People','Microsoft.Messaging',
+    'Microsoft.Wallet','Microsoft.OneConnect','Microsoft.MixedReality.Portal','Microsoft.Microsoft3DViewer','microsoft.windowscommunicationsapps'
+
+# Yalnızca bu kullanıcı için kaldırır; Microsoft Store'dan tekrar kurulabilir.
+function Remove-GereksizUygulama {
+    param([Parameter(Mandatory)][string]$Paket, [string]$Ad = $Paket, [string]$Pfn)
+    # Güvenlik: yalnızca listede olan bir paket kaldırılabilir
+    $isim = ($Paket -split '_')[0]
+    if (-not ($script:GereksizListe | Where-Object { Test-Desen $isim $_[0] })) { Hata "Bu paket kaldırma listesinde değil: $isim"; return $false }
+    try {
+        Remove-AppxPackage -Package $Paket -ErrorAction Stop
+        Tamam "Kaldırıldı: $Ad"
+        # Geri yükleyebilmek için kayıt: tarih <tab> ad <tab> paket ailesi
+        if (-not $Pfn) { $Pfn = ($isim + '_' + ($Paket -split '_')[-1]) }
+        try { Add-Content -LiteralPath (Join-Path $script:Veri 'Kaldirilanlar.txt') -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm')`t$Ad`t$Pfn" -Encoding UTF8 } catch {}
+        return $true
+    }
+    catch { Uyari "Kaldırılamadı: $Ad ($($_.Exception.Message))"; return $false }
+}
+
+# --- Haftalık zamanlanmış bakım ---------------------------------------------------------
+function Get-HaftalikBakim {
+    $g = Get-ScheduledTask -TaskName $script:GorevAdi -ErrorAction SilentlyContinue
+    if (-not $g) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
+    $bilgi = $g | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
+    $tetik = @($g.Triggers)[0]
+    $saat = $null
+    try { $saat = ([datetime]$tetik.StartBoundary).ToString('HH:mm') } catch {}
+    $gun = $null   # DaysOfWeek bit maskesidir: Pazar=1, Pazartesi=2, Salı=4 ...
+    try {
+        $maske = [int]$tetik.DaysOfWeek
+        for ($i = 0; $i -lt 7; $i++) { if ($maske -band (1 -shl $i)) { $gun = [System.DayOfWeek]$i; break } }
+    } catch {}
+    [pscustomobject]@{ Kurulu = $true; Sonraki = $bilgi.NextRunTime; Gun = $gun; Saat = $saat }
+}
+
+function Set-HaftalikBakim {
+    param([Parameter(Mandatory)][System.DayOfWeek]$Gun, [Parameter(Mandatory)][string]$Saat, [Parameter(Mandatory)][string]$BetikYolu)
+    $zaman = [datetime]::ParseExact($Saat.Trim().PadLeft(5, '0'), 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+    # Program kuruluysa görev her zaman korumalı kurulum klasöründeki kopyayı çalıştırsın
+    $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi' -ErrorAction SilentlyContinue).InstallLocation
+    if ($kurulu -and (Test-Path (Join-Path $kurulu 'Program\BakimAraci.ps1'))) { $BetikYolu = Join-Path $kurulu 'Program\BakimAraci.ps1' }
+    $eylem = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$BetikYolu`" -Otomatik"
+    $tetik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Gun -At $zaman
+    $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+    $kim   = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-544' -RunLevel Highest   # oturum açmış herhangi bir yönetici
+    Register-ScheduledTask -TaskName $script:GorevAdi -Action $eylem -Trigger $tetik -Settings $ayar -Principal $kim `
+        -Description 'Bilgisayar Bakım Merkezi - haftalık tam bakım' -Force -ErrorAction Stop | Out-Null
+}
+
+function Remove-HaftalikBakim {
+    Unregister-ScheduledTask -TaskName $script:GorevAdi -Confirm:$false -ErrorAction SilentlyContinue
+}
+
+# --- Windows bildirimi (otomatik bakım bitince) ------------------------------------------
+function Show-WindowsBildirimi {
+    param([string]$Baslik, [string]$Metin)
+    try {
+        $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$([Security.SecurityElement]::Escape($Baslik))</text><text>$([Security.SecurityElement]::Escape($Metin))</text></binding></visual></toast>")
+        $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    } catch {}
+}
+
+# --- Başlangıç programları ---------------------------------------------------------------
+# Görev Yöneticisi'nin "Başlangıç" sekmesiyle aynı yöntem: kayıt silinmez, yalnızca
+# StartupApproved altında açık/kapalı işaretlenir; istenince geri açılabilir.
+$script:BaslangicKaynaklari = @(
+    @{ Kaynak = 'Kullanıcı';         Tur = 'Kayit';  Yol = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run';             Onay = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
+    @{ Kaynak = 'Tüm kullanıcılar';  Tur = 'Kayit';  Yol = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run';             Onay = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' }
+    @{ Kaynak = 'Tüm kullanıcılar';  Tur = 'Kayit';  Yol = 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Onay = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' }
+    @{ Kaynak = 'Başlangıç klasörü'; Tur = 'Klasor'; Yol = [Environment]::GetFolderPath('Startup');                           Onay = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+    @{ Kaynak = 'Başlangıç klasörü'; Tur = 'Klasor'; Yol = [Environment]::GetFolderPath('CommonStartup');                     Onay = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+)
+
+# Öneri: ilk eşleşen kazanır. Güvenlik ve donanım yazılımları kapatılmamalı.
+$script:BaslangicOnerileri = @(
+    ,@('Kapatmayın',    'Güvenlik yazılımı',             @('SecurityHealth', 'Windows Defender', 'Windows Security', 'Bitdefender', 'Kaspersky', 'ESET', 'Avast', 'AVG', 'Norton', 'McAfee', 'Malwarebytes', 'Sophos', 'Trend Micro', 'Vanguard', 'vgtray'))
+    ,@('Kapatmayın',    'Ses, dokunmatik yüzey veya ekran sürücüsü yardımcısı', @('Realtek', 'RtkAud', 'Waves', 'Nahimic', 'Dolby', 'Synaptics', 'ELAN', 'ETDCtrl', 'igfx', 'Intel', 'AMD', 'Radeon', 'NVIDIA'))
+    ,@('İsteğe bağlı', 'Fare/klavye/kulaklık ya da üretici yazılımı; kapatılırsa ışık, makro veya kısayol ayarları çalışmayabilir', @('Logitech', 'Razer', 'SteelSeries', 'Corsair', 'HyperX', 'ASUS', 'Armoury', 'MSI', 'Lenovo', 'Dell', 'HP '))
+    ,@('İsteğe bağlı', 'Dosya eşitleme; kapatılırsa dosyalarınız eşitlenmez', @('OneDrive', 'Dropbox', 'Google Drive', 'GoogleDrive', 'iCloud', 'Microsoft.Lists'))
+    ,@('Kapatılabilir', 'Oyun mağazası; oyun açınca kendisi başlar', @('Steam', 'EpicGames', 'Epic Games', 'Battle.net', 'EADesktop', 'EA Desktop', 'Origin', 'Ubisoft', 'GalaxyClient', 'GOG Galaxy', 'RiotClient', 'Riot Client', 'Blitz', 'Overwolf', 'Medal'))
+    ,@('Kapatılabilir', 'Mesajlaşma/görüşme; açtığınızda başlar', @('Discord', 'Skype', 'Teams', 'Zoom', 'WhatsApp', 'Telegram', 'Slack', 'Viber'))
+    ,@('Kapatılabilir', 'Müzik/video uygulaması', @('Spotify', 'iTunes', 'VLC'))
+    ,@('Kapatılabilir', 'Tarayıcı ön yüklemesi; tarayıcı yine çalışır', @('MicrosoftEdgeAutoLaunch', 'Opera', 'Brave', 'Chrome'))
+    ,@('Kapatılabilir', 'Güncelleyici veya yardımcı; açılışta gerekmez', @('Adobe', 'Acrobat', 'CCleaner', 'Java', 'jusched', 'uTorrent', 'BitTorrent', 'qBittorrent', 'Cortana'))
+)
+
+function Get-BaslangicOnerisi([string]$Metin) {
+    foreach ($o in $script:BaslangicOnerileri) {
+        foreach ($d in $o[2]) { if (Test-Icerir $Metin $d) { return $o } }
+    }
+    return @('İsteğe bağlı', '')
+}
+
+function Get-ProgramYolu([string]$Komut) {
+    $k = [Environment]::ExpandEnvironmentVariables("$Komut").Trim()
+    if ($k.StartsWith('"')) { return $k.Substring(1, [math]::Max(0, $k.IndexOf('"', 1) - 1)) }
+    $i = $k.IndexOf('.exe', [StringComparison]::OrdinalIgnoreCase)
+    if ($i -gt 0) { return $k.Substring(0, $i + 4) }
+    return ($k -split ' ')[0]
+}
+
+function Get-BaslangicProgramlari {
+    $kabuk = New-Object -ComObject WScript.Shell
+    $sonuc = New-Object System.Collections.Generic.List[object]
+    foreach ($s in $script:BaslangicKaynaklari) {
+        if (-not $s.Yol -or -not (Test-Path -LiteralPath $s.Yol)) { continue }
+        $onay = Get-ItemProperty -LiteralPath $s.Onay -ErrorAction SilentlyContinue
+        $girdiler = if ($s.Tur -eq 'Kayit') {
+            $anahtar = Get-Item -LiteralPath $s.Yol
+            foreach ($ad in $anahtar.GetValueNames()) { if ($ad) { @{ Ad = $ad; Komut = "$($anahtar.GetValue($ad))" } } }
+        } else {
+            foreach ($f in Get-ChildItem -LiteralPath $s.Yol -File -Force -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini') {
+                $hedef = if ($f.Extension -ieq '.lnk') { try { $kabuk.CreateShortcut($f.FullName).TargetPath } catch { '' } } else { $f.FullName }
+                @{ Ad = $f.Name; Komut = $hedef }
+            }
+        }
+        foreach ($g in $girdiler) {
+            $exe = Get-ProgramYolu $g.Komut
+            $var = $exe -and (Test-Path -LiteralPath $exe -PathType Leaf)
+            $bilgi = if ($var) { (Get-Item -LiteralPath $exe).VersionInfo } else { $null }
+            $gorunen = if ($bilgi -and $bilgi.FileDescription -and $bilgi.FileDescription.Trim().Length -gt 2) { $bilgi.FileDescription.Trim() } else { [IO.Path]::GetFileNameWithoutExtension($g.Ad) }
+            $durum = $onay.($g.Ad)
+            $acik = -not ($durum -is [byte[]] -and $durum.Length -gt 0 -and ($durum[0] -band 1))
+            $oneri = if (-not $var) { @('Kapatılabilir', 'Programın dosyası bulunamadı (kaldırılmış olabilir).') } else { Get-BaslangicOnerisi "$($g.Ad) $exe $gorunen" }
+            $sonuc.Add([pscustomobject]@{
+                Ad = $gorunen; Kayit = $g.Ad; Acik = $acik; Yayinci = if ($bilgi) { "$($bilgi.CompanyName)".Trim() } else { '' }
+                Oneri = $oneri[0]; Aciklama = $oneri[1]; Kaynak = $s.Kaynak; Onay = $s.Onay; Dosya = $exe; Komut = $g.Komut
+            })
+        }
+    }
+    return $sonuc.ToArray()
+}
+
+function Set-BaslangicDurumu {
+    param([Parameter(Mandatory)][string]$Onay, [Parameter(Mandatory)][string]$Kayit, [Parameter(Mandatory)][bool]$Acik)
+    # Yalnızca bilinen StartupApproved anahtarlarına yazılır
+    if (-not ($script:BaslangicKaynaklari | Where-Object { $_.Onay -eq $Onay })) { throw "Geçersiz başlangıç anahtarı: $Onay" }
+    if (-not (Test-Path -LiteralPath $Onay)) { New-Item -Path $Onay -Force | Out-Null }
+    # 12 bayt: [0]=2 açık / 3 kapalı, [4..11]=kapatılma zamanı (FILETIME)
+    $deger = New-Object byte[] 12
+    $deger[0] = if ($Acik) { 2 } else { 3 }
+    if (-not $Acik) { [BitConverter]::GetBytes([DateTime]::Now.ToFileTime()).CopyTo($deger, 4) }
+    Set-ItemProperty -LiteralPath $Onay -Name $Kayit -Value $deger -Type Binary
+}
+
+# --- Güncelleme denetimi -----------------------------------------------------------------
+# GitHub deposu ("kullanıcı/depo"). Boşsa denetim yapılmaz. Sürümler GitHub Releases'ta
+# "v4.3" gibi etiketlerle yayımlanır; program yalnızca indirme sayfasını açar, kendisi indirmez.
+$script:GuncellemeKaynagi = 'caglarcimm-web/BakimMerkezi'
+function Get-GuncellemeKaynagi { $script:GuncellemeKaynagi }
+
+function Get-YeniSurum {
+    param([switch]$Zorla)
+    if (-not $script:GuncellemeKaynagi) { return $null }
+    $kayit = Join-Path $script:Veri 'GuncellemeDenetimi.json'
+    if (-not $Zorla -and (Test-Path $kayit)) {
+        $eski = try { Get-Content $kayit -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
+        if ($eski -and ([datetime]$eski.Tarih) -gt (Get-Date).AddDays(-1)) { return $eski.Sonuc }   # günde bir kez
+    }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$script:GuncellemeKaynagi/releases/latest" -UserAgent 'BakimMerkezi' -TimeoutSec 8 -ErrorAction Stop
+    $yeni = "$($r.tag_name)".TrimStart('v', 'V') -as [version]
+    $sonuc = $null
+    if ($yeni -and $yeni -gt ($script:Surum -as [version])) {
+        $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)" }
+    }
+    try { @{ Tarih = (Get-Date).ToString('s'); Sonuc = $sonuc } | ConvertTo-Json -Depth 3 | Set-Content $kayit -Encoding UTF8 } catch {}
+    return $sonuc
+}
+Export-ModuleMember -Function * -Variable @()
