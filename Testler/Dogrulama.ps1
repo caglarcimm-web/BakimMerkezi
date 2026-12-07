@@ -75,7 +75,7 @@ $modul = Get-Module BakimMotoru
     $hizmet = @(Get-HizmetDenetimi)
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
     function Get-CimInstance {
-        [CmdletBinding()]param([Parameter(Position=0)]$ClassName,$Namespace,$Filter)
+        [CmdletBinding()]param([Parameter(Position=0)]$ClassName,$Namespace,$Filter,$Property)
         switch ($ClassName) {
             'Win32_BaseBoard' { [pscustomobject]@{Manufacturer='Test';Product='Board';Version='1'} }
             'Win32_BIOS' { [pscustomobject]@{Manufacturer='Test';SMBIOSBIOSVersion='1';ReleaseDate=Get-Date} }
@@ -170,6 +170,22 @@ try {
             if (-not $ayar.BakimOzetiIzni) { throw 'Bakim ozeti varsayilanlari hatali.' }
             $ayar.BakimOzetiIzni=$false; Save-BakimAyarlari $ayar
             if ((Get-BakimAyarlari).BakimOzetiIzni -or (Send-BakimOzeti ([pscustomobject]@{}))) { throw 'Kapatilan bakim ozeti gonderildi.' }
+            # Yarim kalmis / bozuk ayar dosyasi izni kendiliginden acmamali; sayi olmayan saklama gunu bakimi bozmamali
+            $ayarYolu = Join-Path (Get-VeriKlasoru) 'Ayarlar.json'
+            $ayarYedek = [IO.File]::ReadAllText($ayarYolu)
+            [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":')
+            if ((Get-BakimAyarlari).BakimOzetiIzni) { throw 'Bozuk ayar dosyasi bakim ozetini acti.' }
+            [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":"abc","BakimOzetiIzni":false}')
+            if ((Get-BakimAyarlari).RaporSaklamaGun -ne 60) { throw 'Gecersiz saklama gunu kabul edildi.' }
+            [IO.File]::WriteAllText($ayarYolu, $ayarYedek)
+            # Joker karakterli arama her klasoru eslestirmemeli; Turkce I kucuk/buyuk harf eslesmesini bozmamali
+            if (@(Find-ProgramKalinti -Aranan '***').Count -or @(Find-ProgramKalinti -Aranan 'a?b?c').Count -or @(Find-ProgramKalinti -Aranan '-.-').Count) { throw 'Joker karakterli arama reddedilmedi.' }
+            $eskiKultur = [Threading.Thread]::CurrentThread.CurrentCulture
+            try {
+                [Threading.Thread]::CurrentThread.CurrentCulture = 'tr-TR'
+                if (-not (Test-Desenle 'CONTOSO WIRELESS LAN DRIVER' '\b(driver|wireless)\b') -or -not (Test-Desenle 'INTEL' '^(Intel)')) { throw 'Turkce I eslesmesi hatali.' }
+            } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $eskiKultur }
+            if ((ConvertTo-UcParcaliSurum 'v5.5.0') -gt (ConvertTo-UcParcaliSurum '5.5') -or -not ((ConvertTo-UcParcaliSurum '5.4.10') -gt (ConvertTo-UcParcaliSurum '5.4.9'))) { throw 'Surum karsilastirmasi hatali.' }
             $ozetSonuc = [pscustomobject]@{ Ozet=@([pscustomobject]@{Tur='OK';Metin='Test'}); Adimlar=@('Saglik'); Hata=0; Uyari=1; YenidenBaslat=$false; Sure='1 dk 0 sn' }
             $oz = (New-BakimOzeti $ozetSonuc) -split "`n"
             $ozOlay = $oz[2] | ConvertFrom-Json

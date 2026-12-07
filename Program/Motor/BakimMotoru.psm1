@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.4.2'
+$script:Surum   = '5.4.3'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\Uptoday)
 $script:Cikis   = $null
@@ -30,7 +30,8 @@ function Initialize-Bakim {
     param(
         [Parameter(Mandatory)] [string]$Kok,
         [scriptblock]$Cikis,
-        [string]$Veri = (Join-Path $env:ProgramData 'Uptoday')
+        [string]$Veri = (Join-Path $env:ProgramData 'Uptoday'),
+        [switch]$KorumaAtla   # arayüzün arka plan işleri: izinler ana süreç açılırken zaten kuruldu (~1 sn/iş)
     )
     # 5.4'ten önceki ("Bakım Merkezi") ayar klasörünü bir kez yeni adına taşı; taşınamazsa eskisiyle devam et.
     # Yeni klasör zaten varsa hiçbir şey birleştirilmez.
@@ -53,7 +54,7 @@ function Initialize-Bakim {
     $script:BaslangicProgramlari.Clear()
     $script:YenidenBaslatGerekli = $false
     New-Item -ItemType Directory -Path $script:Veri -Force -ErrorAction Stop | Out-Null
-    Protect-VeriKlasoru
+    if (-not $KorumaAtla) { Protect-VeriKlasoru }
     New-Item -ItemType Directory -Path (Get-RaporKlasoru) -Force -ErrorAction Stop | Out-Null
     # İlk çalıştırmada varsayılan listeleri veri klasörüne kopyala (kullanıcı orada düzenler)
     foreach ($ad in 'TemelGuncellemeler.txt', 'HaricTutulanlar.txt') {
@@ -157,8 +158,14 @@ function Test-Eslesme([string]$Id, $Desenler) {
 }
 
 # -like tr-TR kültüründe 'I' ile 'i'yi eşleştirmez ('INTEL' -like '*intel*' = False); kültürden bağımsız karşılaştır.
+$script:DesenOnbellegi = @{}   # her çağrıda yeni WildcardPattern kurmak uygulama taramalarında saniyeler harcıyordu
 function Test-Desen([string]$Metin, [string]$Desen) {
-    [System.Management.Automation.WildcardPattern]::new($Desen, [System.Management.Automation.WildcardOptions]'IgnoreCase,CultureInvariant').IsMatch($Metin)
+    $d = $script:DesenOnbellegi[$Desen]
+    if (-not $d) { $d = [System.Management.Automation.WildcardPattern]::new($Desen, [System.Management.Automation.WildcardOptions]'IgnoreCase,CultureInvariant'); $script:DesenOnbellegi[$Desen] = $d }
+    $d.IsMatch($Metin)
+}
+function Test-Desenle([string]$Metin, [string]$Desen) {   # kültürden bağımsız, büyük/küçük harf duyarsız regex
+    [regex]::IsMatch($Metin, $Desen, [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant')
 }
 function Test-Icerir([string]$Metin, [string]$Aranan) {
     $Metin -and $Metin.IndexOf($Aranan, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -181,12 +188,17 @@ function Get-BakimAyarlari {
     if (Test-Path $yol) {
         try {
             $okunan = Get-Content $yol -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach ($ad in 'RaporuOtomatikAc', 'RaporSaklamaGun', 'SeciliAdimlar') {
+            if (-not $okunan) { throw 'Ayar dosyası boş.' }
+            foreach ($ad in 'RaporuOtomatikAc', 'SeciliAdimlar') {
                 if ($null -ne $okunan.$ad) { $varsayilan.$ad = $okunan.$ad }
             }
+            $gun = 0
+            if ([int]::TryParse("$($okunan.RaporSaklamaGun)", [ref]$gun)) { $varsayilan.RaporSaklamaGun = [math]::Max(0, [math]::Min(3650, $gun)) }
             $varsayilan.HataRaporuIzni = ($okunan.HataRaporuIzni -is [bool] -and $okunan.HataRaporuIzni)
             if ($okunan.BakimOzetiIzni -is [bool]) { $varsayilan.BakimOzetiIzni = $okunan.BakimOzetiIzni }
-        } catch {}
+        } catch {
+            $varsayilan.BakimOzetiIzni = $false   # dosya var ama okunamıyor: kullanıcının kapattığı gönderim kendiliğinden açılmasın
+        }
     }
     $varsayilan.SeciliAdimlar = @($varsayilan.SeciliAdimlar)
     return $varsayilan
@@ -194,7 +206,10 @@ function Get-BakimAyarlari {
 
 function Save-BakimAyarlari($Ayarlar) {
     $yol = Join-Path $script:Veri 'Ayarlar.json'
-    $Ayarlar | ConvertTo-Json -Depth 4 | Set-Content -Path $yol -Encoding UTF8
+    # Önce geçici dosyaya yaz, sonra değiştir: yazma yarıda kalırsa eski ayarlar bozulmaz
+    $gecici = "$yol.yeni"
+    [IO.File]::WriteAllText($gecici, ($Ayarlar | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $true))
+    if (Test-Path -LiteralPath $yol) { [IO.File]::Replace($gecici, $yol, [NullString]::Value) } else { [IO.File]::Move($gecici, $yol) }
 }
 
 # The public DSN permits event ingestion only. No account token is needed.
@@ -366,7 +381,7 @@ function Get-DiskAlanDurumu($Harf,$ToplamGB,$BosGB) {
 
 function Get-SistemOzeti {
     $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    $cpu = Get-CimInstance Win32_Processor -Property Name, Manufacturer -ErrorAction Stop | Select-Object -First 1   # özellik listesi olmadan ~1 sn sürer
     $cs  = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
     if (-not $os -or -not $os.TotalVisibleMemorySize -or -not $os.LastBootUpTime) { throw 'Sistem bilgileri doğrulanamadı.' }
     $nt  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
@@ -495,7 +510,7 @@ function Get-DonanimAyrintilari {
     Get-DonanimKategori 'BIOS / UEFI' { Get-CimInstance Win32_BIOS -ErrorAction Stop } {
         param($d) New-DonanimSatiri "$($d.Manufacturer) $($d.SMBIOSBIOSVersion)" @($(if ($d.ReleaseDate -is [datetime]) { "Yayın: $($d.ReleaseDate.ToString('dd.MM.yyyy'))" }))
     }
-    Get-DonanimKategori 'İşlemci' { Get-CimInstance Win32_Processor -ErrorAction Stop } {
+    Get-DonanimKategori 'İşlemci' { Get-CimInstance Win32_Processor -Property Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, SocketDesignation -ErrorAction Stop } {
         param($d) New-DonanimSatiri "$($d.Name)" @($(if ($d.NumberOfCores) { "$($d.NumberOfCores) çekirdek" }),$(if ($d.NumberOfLogicalProcessors) { "$($d.NumberOfLogicalProcessors) mantıksal işlemci" }),$(if ($d.MaxClockSpeed) { ('{0:N2} GHz (bildirilen azami hız)' -f ($d.MaxClockSpeed/1000)) }),$d.SocketDesignation)
     }
     Get-DonanimKategori 'RAM modülleri' { Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop } {
@@ -633,7 +648,7 @@ function Invoke-SurucuKontrolu {
         else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
     } catch { Uyari "Aygıtlar denetlenemedi: $($_.Exception.Message)" }
 
-    $cpu = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $cpu = try { Get-CimInstance Win32_Processor -Property Name -ErrorAction Stop | Select-Object -First 1 } catch { $null }
     $sistem = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
     $pil = try { @(Get-CimInstance Win32_Battery -ErrorAction Stop).Count -gt 0 } catch { $false }
     if ($cpu) { Bilgi "İşlemci: $("$($cpu.Name)".Trim())" }
@@ -777,7 +792,7 @@ function ConvertTo-KuruluProgram($Kayit,[string]$Kapsam) {
     $tarih = [datetime]::MinValue
     $tarihMetni = if ([datetime]::TryParseExact("$($Kayit.InstallDate)",'yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$tarih)) { $tarih.ToString('dd.MM.yyyy') } else { 'Bilinmiyor' }
     $msi = $Kapsam -eq 'Bilgisayar' -and $Kayit.WindowsInstaller -eq 1 -and $Kayit.PSChildName -match '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
-    $korunan = $Kayit.NoRemove -eq 1 -or $Kayit.DisplayName -match '(?i)^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Uptoday|Bakim Merkezi)' -or $Kayit.DisplayName -match '(?i)\b(driver|chipset|firmware|bluetooth|wireless|wi-?fi|wlan|ethernet|audio|graphics|touchpad|thunderbolt|management engine|serial io|rapid storage)\b' -or "$($Kayit.Publisher)" -match '(?i)^(Intel|Advanced Micro Devices|AMD|NVIDIA|Realtek|Qualcomm|MediaTek|Broadcom|Synaptics|ELAN|Dolby|Waves)\b'
+    $korunan = $Kayit.NoRemove -eq 1 -or (Test-Desenle "$($Kayit.DisplayName)" '^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Uptoday|Bakim Merkezi)') -or (Test-Desenle "$($Kayit.DisplayName)" '\b(driver|chipset|firmware|bluetooth|wireless|wi-?fi|wlan|ethernet|audio|graphics|touchpad|thunderbolt|management engine|serial io|rapid storage)\b') -or (Test-Desenle "$($Kayit.Publisher)" '^(Intel|Advanced Micro Devices|AMD|NVIDIA|Realtek|Qualcomm|MediaTek|Broadcom|Synaptics|ELAN|Dolby|Waves)\b')
     $yontem = if ($korunan) { 'Korunuyor' } elseif ($msi) { 'MSI' } else { 'Ayarlar' }
     [pscustomobject]@{Kimlik="$($Kayit.PSPath)";Ad="$($Kayit.DisplayName)";Surum="$($Kayit.DisplayVersion)";Yayinci="$($Kayit.Publisher)";Kapsam=$Kapsam;Tur=$(if ($msi) {'MSI'} else {'Masaüstü'});BoyutBayt=$boyut;Boyut=$(if($null -ne $boyut){('{0:N1} MB' -f ($boyut/1MB))}else{'Bilinmiyor'});Tarih=$tarihMetni;Yontem=$yontem;UrunKodu="$($Kayit.PSChildName)";Paket='';Pfn=''}
 }
@@ -1200,7 +1215,8 @@ function Get-KlasorKorumaNedeni {
 function Find-ProgramKalinti {
     param([Parameter(Mandatory)][string]$Aranan)
     $aranan = $Aranan.Trim()
-    if ($aranan.Length -lt 3) { return @() }
+    # Joker karakterler (* ? [ ]) -Filter'da her klasörü eşleştirip silinebilir gösterirdi; en az 3 harf/rakam şart
+    if ($aranan.Length -lt 3 -or $aranan -match '[\*\?\[\]]' -or ($aranan -replace '[^\p{L}\p{Nd}]', '').Length -lt 3) { return @() }
     $desen = "*$aranan*"
     $sonuc = New-Object System.Collections.Generic.List[object]
 
@@ -1272,7 +1288,7 @@ function Find-GelismisKalinti {
         if ($ust.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
         foreach ($d in Get-ChildItem -LiteralPath $kok -Directory -Force -ErrorAction Stop) {
             if ($d.LastWriteTime -gt $esik -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
-            if ($d.Name -match '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|Uptoday|OpenAI|ASUS|ASUSTeK|Armoury|ROG|MSI|Micro-Star|Realtek|Dell|Lenovo|HP|Hewlett)') { continue }
+            if (Test-Desenle $d.Name '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|Uptoday|OpenAI|ASUS|ASUSTeK|Armoury|ROG|MSI|Micro-Star|Realtek|Dell|Lenovo|HP|Hewlett)') { continue }
             if (Get-KlasorKorumaNedeni -Yol $d.FullName -KurulumKlasorleri $korunacak) { continue }
             $tam = $d.FullName.TrimEnd('\')
             if ($korunacak | Where-Object { $_ -match '^[A-Za-z]:\\' -and ($tam.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1) { continue }
@@ -1293,7 +1309,7 @@ function Find-GelismisKalinti {
             $aileler = @(Get-AppxPackage -ErrorAction Stop | ForEach-Object PackageFamilyName)
             if ($aileler.Count) {
                 foreach ($d in Get-ChildItem -LiteralPath $paketKoku -Directory -Force -ErrorAction Stop) {
-                    if ($d.Name -in $aileler -or $d.LastWriteTime -gt $esik -or $d.Name -match '^(Microsoft|Windows|Apple|ASUS|MSI|Intel|AMD|NVIDIA|Realtek)' -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
+                    if ($d.Name -in $aileler -or $d.LastWriteTime -gt $esik -or (Test-Desenle $d.Name '^(Microsoft|Windows|Apple|ASUS|MSI|Intel|AMD|NVIDIA|Realtek)') -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
                     $o = Get-KalintiKlasorOzeti -Yol $d.FullName
                     if (-not $o.Eksik -and $o.SonDegisiklik -ne [datetime]::MinValue -and $o.SonDegisiklik -le $esik) {
                         $sonuclar.Add([pscustomobject]@{ Tur='İnceleme adayı'; Ad=$d.Name; Konum=$d.FullName; Bayt=$o.Bayt; Bilgi=('Store veri klasörü | {0:N1} MB | eşleşen kullanıcı paketi yok; silinmez' -f ($o.Bayt/1MB)) })
@@ -1595,6 +1611,25 @@ function Remove-GereksizUygulama {
 # --- Haftalık zamanlanmış bakım ---------------------------------------------------------
 function Get-HaftalikBakim {
     param([string]$GorevAdi = $script:GorevAdi)
+    # Görev Zamanlayıcı COM nesnesi Get-ScheduledTask'tan ~20 kat hızlı (Ayarlar sayfası donmasın); hata olursa eski yola düş
+    try {
+        $servis = New-Object -ComObject Schedule.Service
+        $servis.Connect()
+        $gorev = try { $servis.GetFolder('\').GetTask($GorevAdi) } catch { $null }
+        if (-not $gorev) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
+        $tetik = $null
+        foreach ($x in $gorev.Definition.Triggers) { $tetik = $x; break }
+        $saat = $null
+        try { $saat = ([datetime]$tetik.StartBoundary).ToString('HH:mm') } catch {}
+        $gun = $null
+        try {
+            $maske = [int]$tetik.DaysOfWeek
+            for ($i = 0; $i -lt 7; $i++) { if ($maske -band (1 -shl $i)) { $gun = [System.DayOfWeek]$i; break } }
+        } catch {}
+        $sonraki = $gorev.NextRunTime
+        if ($sonraki -isnot [datetime] -or $sonraki.Year -lt 2000) { $sonraki = $null }
+        return [pscustomobject]@{ Kurulu = $true; Sonraki = $sonraki; Gun = $gun; Saat = $saat }
+    } catch {}
     $g = Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue
     if (-not $g) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
     $bilgi = $g | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
@@ -1822,6 +1857,12 @@ $script:GuncellemeKaynagi = 'caglarcimm-web/BakimMerkezi'
 $script:GuncellemeDepolari = @('caglarcimm-web/BakimMerkezi', 'caglarcimm-web/Uptoday')
 function Get-GuncellemeKaynagi { $script:GuncellemeKaynagi }
 
+# '5.5' ile 'v5.5.0' eşit sayılsın ([version]'5.5.0' -gt '5.5' doğru döner)
+function ConvertTo-UcParcaliSurum([string]$Metin) {
+    $v = "$Metin".Trim().TrimStart('v', 'V') -as [version]
+    if (-not $v) { return $null }
+    [version]::new($v.Major, $v.Minor, [math]::Max(0, $v.Build))
+}
 function Get-YeniSurum {
     param([switch]$Zorla)
     if (-not $script:GuncellemeKaynagi) { return $null }
@@ -1830,15 +1871,15 @@ function Get-YeniSurum {
         $eski = try { Get-Content $kayit -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
         if ($eski -and ([datetime]$eski.Tarih) -gt (Get-Date).AddDays(-1)) {   # günde bir kez
             # Kayıt eski sürümdeyken yazılmış olabilir: program o arada güncellendiyse "yeni sürüm var" deme
-            if ($eski.Sonuc -and ("$($eski.Sonuc.Surum)" -as [version]) -gt ($script:Surum -as [version])) { return $eski.Sonuc }
+            if ($eski.Sonuc -and (ConvertTo-UcParcaliSurum $eski.Sonuc.Surum) -gt (ConvertTo-UcParcaliSurum $script:Surum)) { return $eski.Sonuc }
             return $null
         }
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$script:GuncellemeKaynagi/releases/latest" -UserAgent 'Uptoday' -TimeoutSec 8 -ErrorAction Stop
-    $yeni = "$($r.tag_name)".TrimStart('v', 'V') -as [version]
+    $yeni = ConvertTo-UcParcaliSurum $r.tag_name
     $sonuc = $null
-    if ($yeni -and $yeni -gt ($script:Surum -as [version])) {
+    if ($yeni -and $yeni -gt (ConvertTo-UcParcaliSurum $script:Surum)) {
         $zip = @($r.assets | Where-Object { $_.name -like 'Uptoday-*.zip' })[0]
         $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
                                     ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }

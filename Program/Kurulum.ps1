@@ -137,6 +137,13 @@ try {
         throw $kurulumHatasi
     }
     Remove-Item -LiteralPath $yeniKlasor, $yedekKlasor -Recurse -Force -ErrorAction SilentlyContinue
+    # Önceki uygulama içi güncellemelerin indirme klasörleri (ProgramData\Uptoday\Guncelleme-<guid>) birikmesin; bu betiğin çalıştığı klasör kalır
+    if (Test-Path -LiteralPath $Veri) {
+        Get-ChildItem -LiteralPath $Veri -Directory -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^Guncelleme-[0-9a-f]{32}$' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                           -not $PSScriptRoot.StartsWith($_.FullName + '\', [StringComparison]::OrdinalIgnoreCase) } |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Get-ChildItem -LiteralPath (Join-Path $Hedef 'Program') -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
     Unblock-File -LiteralPath (Join-Path $Hedef 'Uptoday.exe') -ErrorAction SilentlyContinue
     $exe = Join-Path $Hedef 'Uptoday.exe'

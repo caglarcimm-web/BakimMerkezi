@@ -37,8 +37,10 @@ function Get-Firca([string]$Renk) {
 function Show-Kutu([string]$Metin, [string]$Ikon = 'Information') {
     [void][System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]$Ikon)
 }
-function Confirm-Kutu([string]$Metin) {
-    $c = [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question)
+# -Tehlikeli: geri alınamaz işlemler; varsayılan düğme "Hayır" olur, yanlışlıkla Enter onaylamaz
+function Confirm-Kutu([string]$Metin, [switch]$Tehlikeli) {
+    $c = if ($Tehlikeli) { [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Warning, [System.Windows.MessageBoxResult]::No) }
+         else { [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question) }
     return ($c -eq [System.Windows.MessageBoxResult]::Yes)
 }
 
@@ -52,7 +54,7 @@ function Invoke-Guvenli([scriptblock]$Blok) {
     catch {
         [void](Send-HataRaporu -Bolum Arayuz -Kod $_.Exception.HResult)
         Write-HataGunlugu ($_ | Out-String)
-        Show-Kutu "Beklenmeyen bir hata oluştu:`n`n$($_.Exception.Message)" 'Error'
+        Show-Kutu "Beklenmeyen bir hata oluştu:`n`n$($_.Exception.Message)`n`nSorun sürerse bu mesajın ekran görüntüsünü geliştiriciye gönderin." 'Error'
     }
 }
 
@@ -93,7 +95,7 @@ $IsOnEki = @'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'Continue'
 Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop
-Initialize-Bakim -Kok $Kok -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
+Initialize-Bakim -Kok $Kok -KorumaAtla -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
 $P = $Sync.Parametre
 '@
 
@@ -101,7 +103,7 @@ function Start-Is {
     param([string]$Baslik, [scriptblock]$Kod, $Parametre = $null, [scriptblock]$Bitince = $null)
     if ($script:Is) { Show-Kutu 'Şu anda başka bir işlem sürüyor. Lütfen bitmesini bekleyin.' 'Warning'; return $false }
 
-    $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.Parametre = $Parametre
+    $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.Parametre = $Parametre; $Sync.WingetYok = $false
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
     $rs.ThreadOptions = 'ReuseThread'
@@ -123,42 +125,59 @@ function Start-Is {
 function Stop-Is {
     if (-not $script:Is) { return }
     $script:Is.Durduruldu = $true
-    $UI.DurumMetni.Text = 'Durduruluyor... (Windows Update çalışıyorsa o adımın bitmesi beklenir)'
+    $UI.DurumMetni.Text = 'Durduruluyor... (çalışan Windows aracı kendi adımını bitirince durur)'
     $UI.BtnDurdur.IsEnabled = $false
     [void]$script:Is.PS.BeginStop($null, $null)
 }
 
+# Durdurulan / hata veren işin sayfasında "taranıyor..." yazısı takılı kalmasın: iş başlığı -> özet metni
+$script:IsOzetleri = @{
+    'Uygulamalar taranıyor' = 'UygulamaOzet'; 'Uygulamalar güncelleniyor' = 'UygulamaOzet'
+    'Kurulu uygulamalar taranıyor' = 'KuruluOzet'; 'Uygulama kaldırılıyor' = 'KuruluOzet'
+    'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
+    'Gereksiz uygulamalar taranıyor' = 'GereksizOzet'; 'Uygulamalar kaldırılıyor' = 'GereksizOzet'
+    'Başlangıç programları okunuyor' = 'BaslangicOzet'; 'Sistem denetimi' = 'SistemDenetimOzet'
+}
+# Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
+$script:DurumDegistirenIsler = @('Bakım', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Klasör siliniyor', 'Başlangıç kalıntısı kaldırılıyor')
+
 function Complete-Is {
     $is = $script:Is
     $script:Is = $null
-    try { [void]$is.PS.EndInvoke($is.Handle) } catch { if (-not $is.Durduruldu) { $Sync.Hata = ($_ | Out-String) } }
-    try { $is.PS.Dispose(); $is.Runspace.Close(); $is.Runspace.Dispose() } catch {}
-    Receive-Kuyruk
-    Set-Mesgul $false
+    try {
+        try { [void]$is.PS.EndInvoke($is.Handle) } catch { if (-not $is.Durduruldu) { $Sync.Hata = ($_ | Out-String) } }
+        try { $is.PS.Dispose(); $is.Runspace.Close(); $is.Runspace.Dispose() } catch {}
+        Receive-Kuyruk
+    } finally { Set-Mesgul $false }   # ne olursa olsun düğmeler kilitli kalmasın
+    if ($is.Baslik -in $script:DurumDegistirenIsler) { $script:SonOzetZamani = [datetime]::MinValue }
 
+    if ($is.Durduruldu -or $Sync.Hata) {
+        $ozet = $script:IsOzetleri[$is.Baslik]
+        if ($ozet) { $UI[$ozet].Text = if ($is.Durduruldu) { 'İşlem durduruldu. Yeniden denemek için tarayın.' } else { 'İşlem tamamlanamadı. Yeniden deneyin.' } }
+    }
     if ($is.Durduruldu) {
         Add-LogSatiri ([pscustomobject]@{ Tur = 'UYARI'; Metin = 'İşlem kullanıcı tarafından durduruldu.'; Zaman = Get-Date })
         if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Kullanıcı tarafından durduruldu'; $UI.BakimIlerleme.IsIndeterminate = $false }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama durduruldu.'; Restore-DonanimTablosu }
-        $script:SonOzetZamani = [datetime]::MinValue   # yarım kalan özet bir dahaki açılışta yenilensin
-        if ($is.Baslik -like '*uygulama*kaldır*') { Start-GereksizTarama }
+        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $script:SonOzetZamani = [datetime]::MinValue; $UI.PuanBaslik.Text = 'Okuma durduruldu'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden okuyabilirsiniz.' }
+        if ($is.Baslik -eq 'Uygulamalar kaldırılıyor') { Start-GereksizTarama }
+        elseif ($is.Baslik -eq 'Uygulama kaldırılıyor') { Start-KuruluTarama }
         return
     }
     if ($Sync.Hata) {
         Write-HataGunlugu $Sync.Hata
         $ilkSatir = ("$($Sync.Hata)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
         Add-LogSatiri ([pscustomobject]@{ Tur = 'HATA'; Metin = "Beklenmeyen hata: $ilkSatir"; Zaman = Get-Date })
-        Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: Raporlar\Hata.log" 'Error'
+        Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: $(Join-Path (Get-RaporKlasoru) 'Hata.log')" 'Error'
         if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Bakım tamamlanamadı.'; $UI.BakimIlerleme.IsIndeterminate = $false }
         if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama tamamlanamadı. Önceki kayıt korundu.' }
-        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = 'F5 ile yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
-        if ($is.Baslik -like 'Uygulamalar*') { $UI.UygulamaOzet.Text = 'Uygulama işlemi tamamlanamadı.' }
-        if ($is.Baslik -like 'Başlangıç*') { $UI.BaslangicOzet.Text = 'Başlangıç taraması tamamlanamadı.' }
-        if ($is.Baslik -like 'Gereksiz uygulamalar*') { $UI.GereksizOzet.Text = 'Tarama tamamlanamadı.' }
+        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
         return
     }
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
+    # Genel Bakış açıkken bilgisi eskidiyse hemen yenile
+    if (-not $script:Is -and $UI.SayfaGenel.IsVisible -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti }
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
@@ -187,7 +206,7 @@ $script:TurStili = @{
     NOT   = @(0xE946, '#7C3AED')
     BILGI = @(0xE76C, '#9CA3AF')
     HAM   = @(0xE756, '#9CA3AF')
-    ADIM  = @(0xE768, '#2563EB')
+    ADIM  = @(0xE768, '#0D9488')
     ADIMSONUC = @(0xE73E, '#64748B')
 }
 
@@ -242,11 +261,11 @@ function Show-MesajNesnesi($o) {
                 $UI.DurumIlerleme.Value = [math]::Max(0,$o.Yuzde)
                 $UI.BakimYuzdeMetni.Text = "%$([math]::Round([math]::Max(0,$o.Yuzde)))"
             }
-            $UI.DurumMetni.Text = "Bakım · $($o.Metin)"
+            if (-not $script:Is.Durduruldu) { $UI.DurumMetni.Text = "Bakım · $($o.Metin)" }
         }
         default {
             Add-LogSatiri $o
-            if ($o.Tur -ne 'HAM' -and $script:Is) {
+            if ($o.Tur -ne 'HAM' -and $script:Is -and -not $script:Is.Durduruldu) {
                 $on = if ($script:Is.Baslik -eq 'Bakım') { "Bakım · $($UI.BakimAdimMetni.Text)" } else { $script:Is.Baslik }
                 $UI.DurumMetni.Text = "$on  —  $($o.Metin)"
             }
@@ -274,6 +293,7 @@ $Zamanlayici.Add_Tick({
             $UI.BakimSureMetni.Text = "Geçen süre: $([int][math]::Floor($sure.TotalMinutes)) dk $($sure.Seconds) sn"
         }
         if ($script:Is -and $script:Is.Handle.IsCompleted -and $Sync.Kuyruk.IsEmpty) { Complete-Is }
+        if ($script:SurumDenetimi -and $script:SurumDenetimi.Handle.IsCompleted) { Complete-SurumDenetimi }
     } catch { Write-HataGunlugu ($_ | Out-String) }
 })
 
@@ -282,8 +302,8 @@ $script:Sayfalar = [ordered]@{
     Genel    = @('SayfaGenel',    'Genel Bakış',  'Bilgisayarınızın genel durumu', 0xE80F)
     Bakim    = @('SayfaBakim',    'Bakım',        'Güncelleme, sağlık kontrolü ve temizlik', 0xE90F)
     Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamalar, güncellemeler ve kaldırma', 0xE71D)
-    Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayar açılırken kendiliğinden başlayan programlar', 0xE7E8)
-    Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz Windows uygulamaları, program arama ve Windows araçları', 0xE721)
+    Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayarla birlikte açılan programlar', 0xE7E8)
+    Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz uygulamalar, temizlik ve Windows araçları', 0xE721)
     Donanim  = @('SayfaDonanim',  'Donanım',      'Bilgisayarınızın temel donanım bileşenleri', 0xE950)
     Rapor    = @('SayfaRapor',    'Raporlar',     'Önceki bakımların raporları', 0xE8A5)
     Ayar     = @('SayfaAyar',     'Ayarlar',      'Otomatik bakım ve seçenekler', 0xE713)
@@ -301,17 +321,33 @@ function Show-Sayfa([string]$Ad) {
         'Genel' { if (-not $script:Is -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti } }   # yalnızca bir işlem durumu değiştirdiyse yeniden oku
         'Rapor' { Update-RaporListesi }
         'Donanim' { if (-not $script:Is -or $script:Is.Baslik -ne 'Donanım ayrıntıları') { Restore-DonanimTablosu } }
-        'Baslangic' { if (-not $script:BaslangicTablosu -and -not $script:Is) { Start-BaslangicTarama } }
+        'Baslangic' { if (-not $script:BaslangicTablosu) { Start-BaslangicTarama } }
         'Ayar'  { Update-AyarSayfasi }
     }
 }
 
 # ------------------------------------------------------------ Genel Bakış -------
 function Start-SistemOzeti {
-    [void](Start-Is -Baslik 'Sistem bilgileri okunuyor' -Kod {
-            $Sync.Sonuc = Get-SistemOzeti
-            try { $Sync.YeniSurum = Get-YeniSurum } catch { $Sync.YeniSurum = $null }   # günde bir kez, internet yoksa sessizce geçer
-        } -Bitince { Update-GenelBakis $Sync.Sonuc; Show-GuncellemeBandi $Sync.YeniSurum })
+    [void](Start-Is -Baslik 'Sistem bilgileri okunuyor' -Kod { $Sync.Sonuc = Get-SistemOzeti } -Bitince { Update-GenelBakis $Sync.Sonuc })
+}
+
+# Günlük sürüm denetimi ayrı bir arka plan işinde: özet internet yanıtını beklemez, işlem yuvasını da tutmaz
+$script:SurumDenetimi = $null
+function Start-SurumDenetimi {
+    $ss = [hashtable]::Synchronized(@{ Kuyruk = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); Parametre = $null; YeniSurum = $null })
+    $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
+    $rs.SessionStateProxy.SetVariable('Sync', $ss)
+    $rs.SessionStateProxy.SetVariable('MotorYolu', $MotorYolu)
+    $rs.SessionStateProxy.SetVariable('Kok', $Kok)
+    $ps = [powershell]::Create(); $ps.Runspace = $rs
+    [void]$ps.AddScript($IsOnEki + "`ntry { `$Sync.YeniSurum = Get-YeniSurum } catch { `$Sync.YeniSurum = `$null }")   # günde bir kez, internet yoksa sessizce geçer
+    $script:SurumDenetimi = @{ PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Sync = $ss }
+}
+function Complete-SurumDenetimi {
+    $d = $script:SurumDenetimi; $script:SurumDenetimi = $null
+    try { [void]$d.PS.EndInvoke($d.Handle) } catch {}
+    try { $d.PS.Dispose(); $d.Runspace.Close(); $d.Runspace.Dispose() } catch {}
+    Show-GuncellemeBandi $d.Sync.YeniSurum
 }
 
 function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$Deger) {
@@ -339,7 +375,7 @@ function Set-DonanimTablosu($Liste) {
         $ek = $grup.Baslik -in $ekler
         $panel = New-Object System.Windows.Controls.StackPanel
         if (-not $ek) {
-            $baslik = New-Metin $grup.Baslik '#0067C0' 13 'SemiBold'
+            $baslik = New-Metin $grup.Baslik '#0F766E' 13 'SemiBold'
             $baslik.Margin = '0,0,0,3'
             [void]$panel.Children.Add($baslik)
         }
@@ -367,7 +403,7 @@ function Set-DonanimTablosu($Liste) {
         } else {
             $kart = New-Object System.Windows.Controls.Border
             $kart.Margin = '3,0,3,6'; $kart.Padding = '10,6'
-            $kart.CornerRadius = '6'; $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
+            $kart.CornerRadius = '10'; $kart.BorderBrush = Get-Firca '#E2E8F0'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
             $kart.Child = $panel
             $satirNo = [int][math]::Floor($i / 2)
             if (($i % 2) -eq 0) {
@@ -439,7 +475,7 @@ function Update-GenelBakis($o) {
         $once = if ($gun -eq 0) { 'bugün' } elseif ($gun -eq 1) { 'dün' } else { "$gun gün önce" }
         $UI.SonBakimMetni.Text = "$($t.ToString('dd.MM.yyyy HH:mm')) ($once)"
         $UI.SonBakimDetay.Text = Get-SonBakimOzetMetni $o.SonBakim
-        $script:SonRapor = $o.SonBakim.Rapor
+        $script:SonRapor = if ("$($o.SonBakim.Rapor)".StartsWith((Get-RaporKlasoru) + '\', [StringComparison]::OrdinalIgnoreCase)) { $o.SonBakim.Rapor } else { $null }   # yalnızca Raporlar klasöründeki dosya açılır
         $UI.BtnSonRaporGenel.Visibility = if ($script:SonRapor -and (Test-Path -LiteralPath $script:SonRapor -PathType Leaf)) { 'Visible' } else { 'Collapsed' }
     } else {
         $UI.SonBakimMetni.Text = 'Henüz bakım yapılmadı'
@@ -497,7 +533,7 @@ function Update-GenelBakis($o) {
         $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
         # Gezgin'deki sürücü çubuğu renkleri
         $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
-        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DA2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#0EA5E9' })
+        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DC2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#0EA5E9' })
         if ($null -eq $d.DoluYuzde) { $cubuk.Visibility = 'Collapsed' }
         [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
         [void]$UI.DiskPanel.Children.Add($s)
@@ -523,7 +559,7 @@ function Update-GenelBakis($o) {
         foreach ($m in $o.Oneriler) {
             $g = New-Object System.Windows.Controls.DockPanel
             $g.Margin = '0,0,0,6'
-            $i = New-Ikon 0xE946 '#0067C0' 12; $i.Margin = '0,2,8,0'
+            $i = New-Ikon 0xE946 '#D97706' 12; $i.Margin = '0,2,8,0'
             [System.Windows.Controls.DockPanel]::SetDock($i, 'Left')
             [void]$g.Children.Add($i)
             $eylem = Get-OneriEylemi $m
@@ -551,10 +587,19 @@ function Get-OneriEylemi([string]$Metin) {
         '*yeniden başlat*'                { return @('Yeniden başlat', { if (Confirm-Kutu 'Bilgisayar yeniden başlatılsın mı?') { Restart-Bilgisayar } }) }
         '*Defender*'                      { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
         '*tanımları*'                     { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
-        '*sürücüsü*dolu*'                 { return @('Temizle', { $UI.MenuBakim.IsChecked = $true }) }
-        '*yer azalıyor*'                  { return @('Temizle', { $UI.MenuBakim.IsChecked = $true }) }
+        '*kritik boş alan*'               { return @('Temizle', { Show-TemizlikAdimi }) }
+        '*yer azalıyor*'                  { return @('Temizle', { Show-TemizlikAdimi }) }
     }
     return $null
+}
+
+# Disk uyarısındaki "Temizle": tam bakım yerine yalnızca Temizlik adımını seçili hazırlar
+function Show-TemizlikAdimi {
+    if (-not $script:Is) {
+        foreach ($k in $script:AdimKutulari.Keys) { $UI[$script:AdimKutulari[$k]].IsChecked = ($k -eq 'Temizlik') }
+        $UI.BakimAdimMetni.Text = 'Yalnızca Temizlik seçildi. Başlatmak için "Seçilenleri Başlat"a basın.'
+    }
+    $UI.MenuBakim.IsChecked = $true
 }
 
 function Get-GunAdi($Gun) {
@@ -576,7 +621,7 @@ function Start-Bakim {
     $adimlar = @($script:AdimKutulari.Keys | Where-Object { $UI[$script:AdimKutulari[$_]].IsChecked })
     if ($adimlar.Count -eq 0) { Show-Kutu 'Lütfen en az bir bakım adımı seçin.' 'Warning'; return }
     if ($UI.AdimGeriDonusum.IsChecked -and ($adimlar -contains 'Temizlik') -and
-        -not (Confirm-Kutu 'Geri dönüşüm kutusu da boşaltılacak. İçindeki dosyalar geri alınamaz.
+        -not (Confirm-Kutu -Tehlikeli 'Geri dönüşüm kutusu da boşaltılacak. İçindeki dosyalar geri alınamaz.
 
 Devam edilsin mi?')) { return }
 
@@ -668,7 +713,8 @@ function Set-UygulamaTablosu($Liste) {
     $turler = @()
     if ($temel) { $turler += "$temel temel" }
     if ($toplam -gt $temel) { $turler += "$($toplam - $temel) diğer" }
-    $UI.UygulamaOzet.Text = if ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi. İşlem kaydını kontrol edin ve tekrar deneyin.' }
+    $UI.UygulamaOzet.Text = if ($Sync.WingetYok) { 'Uygulama güncelleme aracı (winget / Uygulama Yükleyicisi) bulunamadı. Microsoft Store''dan "Uygulama Yükleyicisi"ni güncelleyip tekrar deneyin.' }
+                             elseif ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi. İşlem kaydını kontrol edin ve tekrar deneyin.' }
                              elseif ($toplam -eq 0) { 'Taranan uygulamalarda yeni sürüm bulunmadı.' } else { "$toplam uygulamanın yeni sürümü var ($($turler -join ', '))." }
 }
 
@@ -677,8 +723,8 @@ function Start-UygulamaTarama {
     $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
     $UI.UygulamaOzet.Text = 'Uygulamalar taranıyor...'
     [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod {
-        $Sync.Denetlenemedi = $true
-        if (-not (Test-Winget)) { return }
+        $Sync.Denetlenemedi = $true; $Sync.WingetYok = $false
+        if (-not (Test-Winget)) { $Sync.WingetYok = $true; return }
         try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
         catch { $Sync.Hata = ($_ | Out-String) }
     } -Bitince { Set-UygulamaTablosu $Sync.Sonuc })
@@ -699,8 +745,8 @@ function Start-SeciliGuncelleme {
         -Kod {
             $Sync.Toplam = @($P).Count
             $Sync.Basarili = @(foreach ($p in $P) { if (Update-Uygulama -Id $p.Id -Ad $p.Ad) { $p.Ad } }).Count
-            $Sync.Denetlenemedi = $true
-            if (Test-Winget) {
+            $Sync.Denetlenemedi = $true; $Sync.WingetYok = -not (Test-Winget)
+            if (-not $Sync.WingetYok) {
                 try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
                 catch { $Sync.Hata = ($_ | Out-String) }
             }
@@ -756,7 +802,7 @@ function Start-KuruluKaldir {
     if ($script:Is -or $script:FarkliHesap) { return }
     $p=$UI.KuruluGrid.SelectedItem
     if (-not $p -or $p.Yontem -notin 'MSI','Store') { return }
-    if (-not (Confirm-Kutu "'$($p.Ad)' kaldırılacak. Uygulama verileri de kaybolabilir. İşlem geri alınamayabilir. Devam edilsin mi?")) { return }
+    if (-not (Confirm-Kutu -Tehlikeli "'$($p.Ad)' kaldırılacak. Uygulama verileri de kaybolabilir. İşlem geri alınamayabilir. Devam edilsin mi?")) { return }
     $UI.KuruluOzet.Text="Kaldırılıyor: $($p.Ad)"
     [void](Start-Is -Baslik 'Uygulama kaldırılıyor' -Parametre $p -Kod {
         $durum=Remove-KuruluProgram $P
@@ -782,25 +828,26 @@ function Start-KuruluKaldir {
 # ------------------------------------------------------------ Araçlar -----------
 $script:AramaTablosu = $null
 $script:SonArama = ''
+$script:SonTaramaTuru = 'Arama'   # klasör silindikten sonra aynı tarama yenilenir
 
 function Start-ProgramArama {
     if ($script:Is) { return }
     $aranan = $UI.AramaKutusu.Text.Trim()
-    if ($aranan.Length -lt 3) { Show-Kutu 'En az 3 harf yazın (örn: Chrome, Steam, Path of).' 'Warning'; return }
-    $script:SonArama = $aranan
+    if ($aranan.Length -lt 3 -or $aranan -match '[\*\?\[\]]' -or ($aranan -replace '[^\p{L}\p{Nd}]', '').Length -lt 3) { Show-Kutu 'Program adından en az 3 harf yazın; * ve ? gibi işaretler kullanılamaz (örn: Chrome, Steam, Path of).' 'Warning'; return }
+    $script:SonArama = $aranan; $script:SonTaramaTuru = 'Arama'
     $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
     [void](Start-Is -Baslik "'$aranan' aranıyor" -Parametre $aranan -Kod { $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
 
 function Start-GelismisKalintiTarama {
     if ($script:Is) { return }
-    $script:SonArama = 'Gelişmiş kalıntı taraması'
+    $script:SonArama = 'Gelişmiş kalıntı taraması'; $script:SonTaramaTuru = 'Gelismis'
     $script:AramaTablosu = $null
     $UI.AramaGrid.ItemsSource = $null
     [void](Start-Is -Baslik 'Gelişmiş kalıntı taraması' -Kod { $Sync.Sonuc = @(Find-GelismisKalinti) } -Bitince {
         if ($Sync.Hata) { return }
         Set-AramaTablosu $Sync.Sonuc
-        if (@($Sync.Sonuc).Count -gt 0) { Show-Kutu " $(@($Sync.Sonuc).Count) inceleme adayı bulundu. Klasörlerin kullanılmadığı kesin değildir; otomatik silme yapılmaz." 'Information' }
+        if (@($Sync.Sonuc).Count -gt 0) { Show-Kutu "$(@($Sync.Sonuc).Count) inceleme adayı bulundu. Klasörlerin kullanılmadığı kesin değildir; otomatik silme yapılmaz." 'Information' }
     })
 }
 
@@ -819,7 +866,7 @@ function Set-AramaTablosu($Liste) {
 
 function Start-DiskInceleme {
     if ($script:Is) { return }
-    $script:SonArama = 'Disk temizlik adayları'
+    $script:SonArama = 'Disk temizlik adayları'; $script:SonTaramaTuru = 'Disk'
     $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
     [void](Start-Is -Baslik 'Disk temizlik adayları' -Kod { $Sync.Sonuc = @(Get-GelismisDiskIncelemesi) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
@@ -855,7 +902,7 @@ function Start-SeciliTemizlik {
     $secili = @($UI.TemizlikGrid.SelectedItems)
     if (-not $secili.Count) { return }
     $bayt = ($secili | Measure-Object -Property Bayt -Sum).Sum
-    if (-not (Confirm-Kutu ('{0} seçili geçici dosya (yaklaşık {1:N2} MB) KALICI olarak silinecek. Değişen veya kullanımda olan dosyalar atlanacak. Devam edilsin mi?' -f $secili.Count,($bayt/1MB)))) { return }
+    if (-not (Confirm-Kutu -Tehlikeli ('{0} seçili geçici dosya (yaklaşık {1:N2} MB) KALICI olarak silinecek. Değişen veya kullanımda olan dosyalar atlanacak. Devam edilsin mi?' -f $secili.Count,($bayt/1MB)))) { return }
     $UI.TemizlikGrid.ItemsSource = $null
     $UI.TemizlikOzet.Text = 'Seçili dosyalar işleniyor...'
     [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -Parametre $secili -Kod {
@@ -933,10 +980,10 @@ function Start-GereksizKaldirma {
     $kalici = @($secili | Where-Object Kalici | ForEach-Object Ad)
     $geriNot = if ($kalici.Count) { "Şunlar Microsoft tarafından kullanımdan kaldırıldığı için geri yüklenemez: $($kalici -join ', ').`nDiğerlerini Microsoft Store'dan yeniden yükleyebilirsiniz." } else { "İstediğinizde Microsoft Store'dan yeniden yükleyebilirsiniz." }
     # Yönetici şifresini başka bir hesap girdiyse uygulamalar o hesaptan kaldırılır
-    $oturum = try { (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName } catch { $null }
+    $oturum = try { (Get-CimInstance Win32_ComputerSystem -Property UserName -ErrorAction Stop).UserName } catch { $null }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $hesapNot = if ($oturum -and $oturum -ne $ben) { "`n`nDİKKAT: Program $ben hesabıyla çalışıyor ama oturum $oturum hesabında açık. Uygulamalar $ben hesabından kaldırılır." } else { '' }
-    if (-not (Confirm-Kutu "Şu uygulamalar bu kullanıcı hesabından kaldırılacak:`n`n$adlar`n`n$geriNot$hesapNot`n`nDevam edilsin mi?")) { return }
+    if (-not (Confirm-Kutu -Tehlikeli "Şu uygulamalar bu kullanıcı hesabından kaldırılacak:`n`n$adlar`n`n$geriNot$hesapNot`n`nDevam edilsin mi?")) { return }
     [void](Start-Is -Baslik 'Uygulamalar kaldırılıyor' -Parametre $secili `
         -Kod {
             $Sync.Toplam = @($P).Count
@@ -996,7 +1043,8 @@ function Set-BaslangicTablosu($Liste) {
         else { "$($acik.Count) program açılışta başlıyor; kapatılması önerilen yok." }
 }
 function Start-BaslangicTarama {
-    if ($script:Is) { return }
+    if ($script:FarkliHesap) { $UI.BaslangicOzet.Text = 'Bu liste başka bir hesaba ait olacağı için gösterilmiyor. Yönetici hesabıyla oturum açın.'; return }
+    if ($script:Is) { $UI.BaslangicOzet.Text = 'Şu anda başka bir işlem sürüyor; bittiğinde "Yenile"ye basın.'; return }
     $script:BaslangicTablosu = $null; $UI.BaslangicGrid.ItemsSource = $null
     $UI.BaslangicOzet.Text = 'Taranıyor...'
     [void](Start-Is -Baslik 'Başlangıç programları okunuyor' -Kod { $Sync.Sonuc = Get-BaslangicProgramlari } -Bitince { Set-BaslangicTablosu $Sync.Sonuc })
@@ -1164,9 +1212,9 @@ function Update-AyarSayfasi {
         $UI.HaftalikDurum.Foreground = Get-Firca '#16A34A'
         if ($null -ne $h.Gun) { $UI.HaftalikGun.SelectedIndex = ([int]$h.Gun + 6) % 7 }
         if ($h.Saat) { $UI.HaftalikSaat.Text = $h.Saat }
-        $UI.BtnHaftalikKaldir.IsEnabled = $true
+        $UI.BtnHaftalikKaldir.IsEnabled = -not $script:FarkliHesap
     } else {
-        $UI.HaftalikDurum.Text = 'Kapalı. Gün ve saat seçip "Kaydet"e basarak açabilirsiniz.'
+        $UI.HaftalikDurum.Text = 'Kapalı. Gün ve saati seçip "Otomatik bakımı aç" düğmesine basın.'
         $UI.HaftalikDurum.Foreground = Get-Firca '#6B7280'
         $UI.BtnHaftalikKaldir.IsEnabled = $false
     }
@@ -1236,7 +1284,7 @@ $UI.BtnSonRaporGenel.Add_Click({ Invoke-Guvenli { Open-SonRapor } })
 $UI.BtnBakimBaslat.Add_Click({ Invoke-Guvenli { Start-Bakim } })
 $UI.BtnDurdur.Add_Click({
     Invoke-Guvenli {
-        if (Confirm-Kutu 'Çalışan işlem durdurulsun mu?') { Stop-Is }
+        if (Confirm-Kutu "'$($script:Is.Baslik)' durdurulsun mu?") { Stop-Is }
     }
 })
 $UI.BtnSonucRapor.Add_Click({
@@ -1295,10 +1343,10 @@ $UI.BtnKlasorSil.Add_Click({
     }
 })
 function Start-KlasorSilme([string]$Yol, [bool]$Kalici) {
-    [void](Start-Is -Baslik 'Klasör siliniyor' -Parametre @{ Yol = $Yol; Arama = $script:SonArama; Kalici = $Kalici } `
+    [void](Start-Is -Baslik 'Klasör siliniyor' -Parametre @{ Yol = $Yol; Arama = $script:SonArama; Tur = $script:SonTaramaTuru; Kalici = $Kalici } `
         -Kod {
             $Sync.SilmeSonucu = Remove-KalintiKlasoru -Yol $P.Yol -Kalici:$P.Kalici
-            $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P.Arama)
+            $Sync.Sonuc = switch ($P.Tur) { 'Gelismis' { @(Find-GelismisKalinti) } 'Disk' { @(Get-GelismisDiskIncelemesi) } default { @(Find-ProgramKalinti -Aranan $P.Arama) } }
         } `
         -Bitince {
             Set-AramaTablosu $Sync.Sonuc
@@ -1405,15 +1453,15 @@ $Pencere.Add_PreviewKeyDown({
 # Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
 # uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
 $script:FarkliHesap = $null
-$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti')
+$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti')
 function Test-HesapUyumu {
-    $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName)" } catch { '' }
+    $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -Property UserName -ErrorAction Stop).UserName)" } catch { '' }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     if (-not $oturum -or $oturum -ieq $ben) { return }
     $script:FarkliHesap = $oturum
-    foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false; $UI[$d].ToolTip = "$oturum hesabında kullanılamaz (program $ben olarak çalışıyor)" }
+    foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false; $UI[$d].ToolTip = "$oturum hesabında kullanılamaz (program $ben olarak çalışıyor)"; [System.Windows.Controls.ToolTipService]::SetShowOnDisabled($UI[$d], $true) }
     Show-Kutu ("Uptoday $ben hesabıyla çalışıyor, ancak oturum $oturum hesabında açık.`n`n" +
-               "Yönetici izni sorulduğunda başka bir hesabın şifresi girildiği için uygulama kaldırma, kalıntı klasörü silme ve haftalık bakım kapatıldı; " +
+               "Yönetici izni sorulduğunda başka bir hesabın şifresi girildiği için uygulama kaldırma, kalıntı silme, gelişmiş temizlik, başlangıç programlarını değiştirme, kurulu uygulamalar listesi ve haftalık bakım kapatıldı; " +
                "bunlar yanlış hesaba uygulanırdı. Windows güncellemeleri, sağlık kontrolü ve temizlik kullanılabilir.`n`n" +
                "Bu işlemler için yönetici hesabıyla oturum açın.") 'Warning'
 }
@@ -1427,6 +1475,7 @@ $Pencere.Add_Loaded({
         foreach ($k in $script:AdimKutulari.Keys) { $UI[$script:AdimKutulari[$k]].IsChecked = ($kayitli -contains $k) }
         $Zamanlayici.Start()
         Start-SistemOzeti
+        Start-SurumDenetimi
     }
 })
 

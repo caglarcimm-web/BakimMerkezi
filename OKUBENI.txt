@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.4.2   (eski adı: Bilgisayar Bakım Merkezi)
+﻿UPTODAY - Sürüm 5.4.3   (eski adı: Bilgisayar Bakım Merkezi)
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -59,7 +59,7 @@ SAYFALAR
 
 KLAVYE KISAYOLLARI
   F5           Sistem bilgilerini yenile
-  Ctrl+1..7    Sayfalar arasında geçiş
+  Ctrl+1..8    Sayfalar arasında geçiş
 
 ARAYÜZSÜZ ÇALIŞTIRMA
   Uptoday.exe -Otomatik
