@@ -1,4 +1,4 @@
-﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 5.1
+﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 5.2
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -7,8 +7,9 @@ Her bilgisayarda o bilgisayarın kendi donanımını, uygulamalarını ve günce
 
 
 KURULUM (önerilir)
-  1. Zip'in içindeki her şeyi bir klasöre çıkarın.
-  2. Kur.cmd'ye çift tıklayın ve yönetici iznine "Evet" deyin.
+  1. BakimMerkezi-Kurulum-<sürüm>.exe dosyasını çalıştırın ve yönetici iznine "Evet" deyin.
+  2. Sihirbazdaki adımları izleyin; son sayfada programı hemen başlatabilirsiniz.
+     (Zip ile kurmak için: zip'i bir klasöre çıkarıp Kur.cmd'ye çift tıklayın.)
   3. Program "C:\Program Files\Bakim Merkezi" klasörüne kurulur; Başlat menüsünde ve
      masaüstünde "Bakım Merkezi" kısayolu oluşur. Çıkardığınız klasörü silebilirsiniz.
 
@@ -16,7 +17,8 @@ KURULUM (önerilir)
   (Haftalık otomatik bakımı kullanacaksanız programı kurmanız daha güvenlidir.)
 
 GÜNCELLEME
-  Yeni sürümün zip'ini çıkarıp Kur.cmd'yi tekrar çalıştırın. Ayarlarınız ve raporlarınız korunur.
+  Program yeni sürümü kendisi bulur; "Şimdi güncelle" ile kurar (aşağıdaki GÜNCELLEMELER bölümü).
+  Elle güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Ayarlarınız ve raporlarınız korunur.
 
 KALDIRMA
   Ayarlar > Uygulamalar > Yüklü uygulamalar > Bilgisayar Bakım Merkezi > Kaldır

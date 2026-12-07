@@ -1,3 +1,4 @@
 # Derleme çıktısı (Kaynak\Derle.ps1 üretir; sürüm zip'inde dağıtılır)
 *.exe
 *.zip
+cikti/

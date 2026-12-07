@@ -10,7 +10,8 @@
 #>
 # -Sessiz: program içinden otomatik güncelleme (soru sormaz, bitince programı yeniden açar)
 # -BekleId: güncellemeyi başlatan programın kapanması beklenir
-param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0)
+# -Sihirbaz: kurulum sihirbazından (Setup.exe) çağrılır; soru sormaz, hatayı -HataDosyasi'na yazar, programı açmaz
+param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0, [switch]$Sihirbaz, [string]$HataDosyasi)
 
 $ErrorActionPreference = 'Stop'
 $UrunAdi   = 'Bilgisayar Bakım Merkezi'
@@ -48,6 +49,7 @@ function Close-AcikProgram {
                        $_.CommandLine.IndexOf("$Hedef\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
     if (-not $acik.Count) { return $true }
     if ($Sessiz) { throw 'Bakım Merkezi henüz kapanmadı; güncelleme ertelendi.' }
+    if ($Sihirbaz) { throw 'Bakım Merkezi şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
     if (-not $Sessiz -and (Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
     foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
@@ -87,7 +89,7 @@ try {
     $soru = if ($eski -and $eskiV -and $yeniV -and $eskiV -eq $yeniV) { "$UrunAdi $eski zaten kurulu. Yeniden kurulsun mu? (Ayarlarınız korunur.)" }
             elseif ($eski -and $eskiV -and $yeniV -and $eskiV -gt $yeniV) { "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" }
             elseif ($eski) { "$UrunAdi $eski kurulu. Sürüm $surum ile güncellensin mi? (Ayarlarınız korunur.)" } else { "$UrunAdi $surum şu klasöre kurulacak:`n$Hedef`n`nBaşlat menüsüne ve masaüstüne kısayol eklenecek. Devam edilsin mi?" }
-    if (-not $Sessiz -and (Show-Mesaj $soru 'Question' 'YesNo') -ne 'Yes') { exit }
+    if (-not ($Sessiz -or $Sihirbaz) -and (Show-Mesaj $soru 'Question' 'YesNo') -ne 'Yes') { exit }
     if (-not (Close-AcikProgram)) { exit }
 
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
@@ -157,10 +159,15 @@ try {
     }
 
     if ($Sessiz) { Start-Process -FilePath $exe; exit 0 }
+    if ($Sihirbaz) { exit 0 }   # programı sihirbazın son sayfası açar
     if ((Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
         Start-Process -FilePath $exe
     }
 } catch {
+    if ($Sihirbaz) {
+        if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $_.Exception.Message -Encoding UTF8 } catch {} }
+        exit 1
+    }
     [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$($_.Exception.Message)" 'Error')
     exit 1
 }

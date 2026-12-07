@@ -25,3 +25,15 @@ jobs:
           $version = [version](Get-BakimSurumu)
           $expected = '{0}.{1}.{2}.0' -f $version.Major, $version.Minor, [Math]::Max(0,$version.Build)
           if ((Get-Item .\BakimMerkezi.exe).VersionInfo.FileVersion -ne $expected) { throw 'EXE surumu uyusmuyor' }
+      - name: Kurulum sihirbazi
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
+          .\Kaynak\KurulumDerle.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kurulum-deneme
+          path: cikti/BakimMerkezi-Kurulum-*.exe
+          if-no-files-found: error
+          retention-days: 7
