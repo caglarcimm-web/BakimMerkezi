@@ -8,6 +8,8 @@ on:
       - 'Kaynak/Baslatici.cs'
       - 'Kaynak/BakimMerkezi.manifest'
       - '.github/workflows/yayin.yml'
+      - 'Testler/**'
+      - 'Kaynak/Derle.ps1'
   workflow_dispatch:
 
 permissions:
@@ -60,8 +62,8 @@ jobs:
             }
           } finally { $archive.Dispose() }
           $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "version=$version" >> $env:GITHUB_OUTPUT
-          "sha256=$sha" >> $env:GITHUB_OUTPUT
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@v4
         with:
           name: bakim-merkezi-paket
