@@ -5,6 +5,15 @@ $motor = Join-Path $kok 'Program\Motor\BakimMotoru.psm1'
 Import-Module $motor -Force -DisableNameChecking
 $surum = Get-BakimSurumu
 if ($surum -notmatch '^\d+\.\d+(\.\d+)?$') { throw 'Gecersiz surum.' }
+$tamam = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=0;Uyari=0;BekleyenSayisi=0})
+if ($tamam -match '\b0\b' -or -not $tamam) { throw 'Sifir bakim sayaci gosteriliyor.' }
+$bekleyen = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=0;Uyari=0;BekleyenSayisi=2})
+if ($bekleyen -notmatch '\b2\b' -or $bekleyen -match '\b0\b') { throw 'Bekleyen guncelleme ozeti hatali.' }
+$uyari = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=1;Uyari=2;BekleyenSayisi=0})
+if ($uyari -notmatch '1 hata' -or $uyari -notmatch '\b2\b' -or $uyari -match '\b0\b') { throw 'Bakim hata/uyari ozeti hatali.' }
+$ornek = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;AcikGun=10;SonBakim=$null;Puan=0;Oneriler=@()}
+Set-SaglikPuani $ornek
+if ($ornek.Puan -ne 100 -or $ornek.Oneriler.Count -ne 0) { throw 'Bakim gecmisi veya calisma suresi saglik puanini hatali etkiliyor.' }
 Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | ForEach-Object {
     $t = $null; $e = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)

@@ -149,6 +149,7 @@ function Complete-Is {
         Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: Raporlar\Hata.log" 'Error'
         if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Bakım tamamlanamadı.' }
         if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
+        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = 'F5 ile yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
         if ($is.Baslik -like 'Uygulamalar*') { $UI.UygulamaOzet.Text = 'Uygulama işlemi tamamlanamadı.' }
         if ($is.Baslik -like 'Başlangıç*') { $UI.BaslangicOzet.Text = 'Başlangıç taraması tamamlanamadı.' }
         return
@@ -290,7 +291,7 @@ function Start-SistemOzeti {
 function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$Deger) {
     $g = New-Object System.Windows.Controls.Grid
     $g.Margin = '0,0,0,6'
-    foreach ($w in 'Auto', '*', 'Auto') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1, $(if ($w -eq '*') { 'Star' } else { 'Auto' })); $g.ColumnDefinitions.Add($c) }
+    foreach ($w in 'Auto', '*', '*') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1, $(if ($w -eq '*') { 'Star' } else { 'Auto' })); $g.ColumnDefinitions.Add($c) }
     $i = New-Ikon $Ikon $Renk 13; $i.Margin = '0,1,8,0'
     $b = New-Metin $Baslik '#1A1A1A'
     $d = New-Metin $Deger $Renk 12 'SemiBold'; $d.TextAlignment = 'Right'; $d.Margin = '12,0,0,0'
@@ -309,10 +310,19 @@ function Update-GenelBakis($o) {
     elseif ($o.Puan -ge 65) { $renk = '#D97706'; $baslik = 'Birkaç konuya dikkat edin' }
     else                    { $renk = '#DC2626'; $baslik = 'Bakım gerekiyor' }
     $UI.PuanHalka.Stroke = Get-Firca $renk
+    $oran = [math]::Max(0,[math]::Min(100,[double]$o.Puan)) / 100
+    $UI.PuanHalka.Visibility = if ($oran -gt 0) { 'Visible' } else { 'Collapsed' }
+    $dash = [System.Windows.Media.DoubleCollection]::new()
+    if ($oran -lt 1) { $dash.Add([math]::Max(0.01,31.86*$oran)); $dash.Add([math]::Max(0.01,31.86*(1-$oran))) }
+    $UI.PuanHalka.StrokeDashArray = $dash
     $UI.PuanMetin.Foreground = Get-Firca $renk
     $UI.PuanBaslik.Text = $baslik
     $sayi = @($o.Oneriler).Count
-    $UI.PuanAciklama.Text = if ($sayi) { "$sayi öneri var. Ayrıntılar aşağıdaki Öneriler bölümünde." } else { 'Şu an yapmanız gereken bir şey yok.' }
+    $eksik = ($null -eq $o.DefenderAcik) -or (-not @($o.FizikselDisk).Count) -or (@($o.FizikselDisk | Where-Object { $_.Saglik -notin 'Healthy','Warning','Unhealthy' }).Count -gt 0)
+    $UI.PuanAciklama.Text = if ($sayi) { "$sayi dikkat edilmesi gereken durum var." } else { 'Denetlenen alanlarda dikkat gerektiren durum görülmedi.' }
+    if ($eksik) { $UI.PuanAciklama.Text += ' Bazı sağlık bilgileri doğrulanamadı.' }
+    if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'İncelenecek durumlar var' }
+    elseif ($eksik -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'Denetim kısmen tamamlandı' }
 
     # Son bakım
     if ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])) {
@@ -320,11 +330,14 @@ function Update-GenelBakis($o) {
         $gun = [int]((Get-Date).Date - $t.Date).TotalDays
         $once = if ($gun -eq 0) { 'bugün' } elseif ($gun -eq 1) { 'dün' } else { "$gun gün önce" }
         $UI.SonBakimMetni.Text = "$($t.ToString('dd.MM.yyyy HH:mm')) ($once)"
-        $UI.SonBakimDetay.Text = "$($o.SonBakim.Hata) hata · $($o.SonBakim.Uyari) uyarı · $($o.SonBakim.BekleyenSayisi) uygulama güncellemesi bekliyor"
+        $UI.SonBakimDetay.Text = Get-SonBakimOzetMetni $o.SonBakim
         $script:SonRapor = $o.SonBakim.Rapor
+        $UI.BtnSonRaporGenel.Visibility = if ($script:SonRapor -and (Test-Path -LiteralPath $script:SonRapor -PathType Leaf)) { 'Visible' } else { 'Collapsed' }
     } else {
         $UI.SonBakimMetni.Text = 'Henüz bakım yapılmadı'
         $UI.SonBakimDetay.Text = 'İlk bakım 20-60 dakika sürebilir.'
+        $script:SonRapor = $null
+        $UI.BtnSonRaporGenel.Visibility = 'Collapsed'
     }
 
     # Sistem
@@ -339,7 +352,7 @@ function Update-GenelBakis($o) {
 
     # Güvenlik ve durum
     $UI.DurumPanel.Children.Clear()
-    if ($null -eq $o.DefenderAcik) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Virüs koruması' 'Başka antivirüs')) | Out-Null }
+    if ($null -eq $o.DefenderAcik) { $mod = if ($o.DefenderModu -match 'Passive') { 'Pasif mod' } else { 'Doğrulanamadı' }; $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Windows Defender' $mod)) | Out-Null }
     elseif ($o.DefenderAcik)       { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#16A34A' 'Windows Defender' 'Açık')) | Out-Null }
     else                           { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#DC2626' 'Windows Defender' 'KAPALI')) | Out-Null }
     if ($null -ne $o.DefenderImzaGun) {
@@ -356,6 +369,7 @@ function Update-GenelBakis($o) {
 
     # Diskler
     $UI.DiskPanel.Children.Clear()
+    if (-not @($o.Diskler).Count) { [void]$UI.DiskPanel.Children.Add((New-Metin 'Sürücü kullanım bilgisi alınamadı.' '#6B7280')) }
     foreach ($d in $o.Diskler) {
         $s = New-Object System.Windows.Controls.StackPanel
         $s.Margin = '0,0,0,8'
@@ -363,6 +377,9 @@ function Update-GenelBakis($o) {
         $sol = New-Metin ("$($d.Harf)  $($d.Etiket)".Trim()) '#1A1A1A' 12 'SemiBold'
         $sag = New-Metin "$($d.BosGB) GB boş / $($d.ToplamGB) GB" '#5F5F5F' 12
         $sag.HorizontalAlignment = 'Right'
+        foreach ($w in 'Star','Star') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1,$w); $ust.ColumnDefinitions.Add($c) }
+        [System.Windows.Controls.Grid]::SetColumn($sag,1)
+        $sag.TextAlignment = 'Right'; $sag.Margin = '8,0,0,0'
         [void]$ust.Children.Add($sol); [void]$ust.Children.Add($sag)
         $cubuk = New-Object System.Windows.Controls.ProgressBar
         $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = $d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
@@ -376,13 +393,16 @@ function Update-GenelBakis($o) {
         $ek = @()
         if ($f.Sicaklik) { $ek += "$($f.Sicaklik)°C" }
         if ($null -ne $f.Asinma) { $ek += "aşınma %$($f.Asinma)" }
-        $deger = $(if ($saglikli) { 'Sağlıklı' } else { "Sorunlu ($($f.Saglik))" })
+        $sorunlu = $f.Saglik -in 'Warning','Unhealthy'
+        $deger = $(if ($saglikli) { 'Sağlıklı' } elseif ($sorunlu) { 'İnceleyin' } else { 'Doğrulanamadı' })
         if ($ek.Count) { $deger += ' · ' + ($ek -join ' · ') }
-        [void]$UI.DiskPanel.Children.Add((New-DurumSatiri 0xEDA2 $(if ($saglikli) { '#16A34A' } else { '#DC2626' }) $f.Ad $deger))
+        [void]$UI.DiskPanel.Children.Add((New-DurumSatiri 0xEDA2 $(if ($saglikli) { '#16A34A' } elseif ($sorunlu) { '#DC2626' } else { '#6B7280' }) $f.Ad $deger))
     }
+    if (-not @($o.FizikselDisk).Count) { [void]$UI.DiskPanel.Children.Add((New-Metin 'Fiziksel disk sağlık bilgisi alınamadı.' '#6B7280')) }
 
     # Öneriler
     $UI.OneriPanel.Children.Clear()
+    $UI.OneriKart.Visibility = if ($sayi) { 'Visible' } else { 'Collapsed' }
     if (@($o.Oneriler).Count -eq 0) {
         [void]$UI.OneriPanel.Children.Add((New-DurumSatiri 0xE73E '#16A34A' 'Her şey yolunda, öneri yok.' ''))
     } else {

@@ -186,6 +186,17 @@ function Get-SonBakimDurumu {
     try { return (Get-Content $yol -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
 }
 
+function Get-SonBakimOzetMetni($SonBakim) {
+    if (-not $SonBakim) { return 'Henüz bakım kaydı yok.' }
+    $parcalar = New-Object 'System.Collections.Generic.List[string]'
+    if ($SonBakim.Hata -gt 0) { $parcalar.Add("$($SonBakim.Hata) hata") }
+    if ($SonBakim.Uyari -gt 0) { $parcalar.Add("$($SonBakim.Uyari) uyarı") }
+    if ($SonBakim.BekleyenSayisi -gt 0) { $parcalar.Add("$($SonBakim.BekleyenSayisi) uygulama güncellemesi bulundu") }
+    if ($parcalar.Count) { return ($parcalar.ToArray() -join ' · ') }
+    if ($null -ne $SonBakim.Hata -and $null -ne $SonBakim.Uyari -and $null -ne $SonBakim.BekleyenSayisi) { return 'Bakımda bildirilen sorun yok.' }
+    return 'Sonuç ayrıntıları bulunamadı.'
+}
+
 function Save-SonBakimDurumu($Sonuc) {
     $yol = Join-Path $script:Veri 'Durum.json'
     [pscustomobject]@{
@@ -206,9 +217,10 @@ function Test-YenidenBaslatmaBekliyor {
 }
 
 function Get-SistemOzeti {
-    $os  = Get-CimInstance Win32_OperatingSystem
-    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-    $cs  = Get-CimInstance Win32_ComputerSystem
+    $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    $cs  = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    if (-not $os -or -not $os.TotalVisibleMemorySize -or -not $os.LastBootUpTime) { throw 'Sistem bilgileri doğrulanamadı.' }
     $nt  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
     $acik = (Get-Date) - $os.LastBootUpTime
 
@@ -240,11 +252,12 @@ function Get-SistemOzeti {
         }
     })
 
-    $defAcik = $null; $defImzaGun = $null
+    $defAcik = $null; $defImzaGun = $null; $defModu = 'Bilinmiyor'
     try {
         $mp = Get-MpComputerStatus -ErrorAction Stop
         # Başka antivirüs varken Defender pasif çalışır; bu "kapalı" değildir
-        $defAcik = if ($mp.AMRunningMode -and "$($mp.AMRunningMode)" -ne 'Normal') { $null } else { [bool]$mp.RealTimeProtectionEnabled }
+        $defModu = if ($mp.AMRunningMode) { "$($mp.AMRunningMode)" } elseif ($null -ne $mp.RealTimeProtectionEnabled) { 'Normal' } else { 'Bilinmiyor' }
+        if ($defModu -eq 'Normal' -and $null -ne $mp.RealTimeProtectionEnabled) { $defAcik = [bool]$mp.RealTimeProtectionEnabled }
         if ($null -ne $defAcik -and $mp.AntivirusSignatureLastUpdated) { $defImzaGun = [int]((Get-Date) - $mp.AntivirusSignatureLastUpdated).TotalDays }
     } catch {}
 
@@ -274,11 +287,11 @@ function Get-SistemOzeti {
         Diskler        = $diskler
         FizikselDisk   = $fiziksel
         DefenderAcik   = $defAcik
+        DefenderModu   = $defModu
         DefenderImzaGun = $defImzaGun
         YenidenBaslat  = Test-YenidenBaslatmaBekliyor
         SonBakim       = Get-SonBakimDurumu
         Haftalik       = Get-HaftalikBakim
-        GereksizSayisi = @(Get-GereksizUygulamalar | Where-Object { $_.Oneri -eq 'Önerilir' }).Count
         Puan           = 100
         Oneriler       = @()
     }
@@ -303,17 +316,8 @@ function Set-SaglikPuani($o) {
     if ($o.DefenderAcik -eq $false) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
     if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
     if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
-    if ($o.AcikGun -ge 7) { $puan -= 5; $oneri.Add("Bilgisayar $($o.AcikGun) gündür yeniden başlatılmadı.") }
-
-    if (-not ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime]))) {
-        $puan -= 10; $oneri.Add('Henüz bakım yapılmadı. "Tam Bakımı Başlat" ile ilk bakımı yapın.')
-    } else {
-        $gun = [int]((Get-Date) - [datetime]$o.SonBakim.Tarih).TotalDays
-        if ($gun -gt 14) { $puan -= 10; $oneri.Add("Son bakımın üzerinden $gun gün geçti.") }
-        if ($o.SonBakim.Hata -gt 0) { $puan -= [math]::Min(20, 5 * $o.SonBakim.Hata); $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
-    }
-    if ($o.GereksizSayisi -gt 0) { $oneri.Add("Windows ile gelen ve çoğu kişinin kullanmadığı $($o.GereksizSayisi) uygulama var. Araçlar > Gereksiz Windows uygulamaları bölümünden kaldırabilirsiniz.") }
-    if (-not $o.Haftalik.Kurulu) { $oneri.Add('Haftalık otomatik bakımı Ayarlar sayfasından açabilirsiniz.') }
+    # Bakım tarihi ve çalışma süresi tek başına sistem arızası değildir.
+    if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) { $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
 
     $o.Puan = [math]::Max(0, [math]::Min(100, $puan))
     $o.Oneriler = @($oneri)
