@@ -24,7 +24,7 @@ jobs:
           Import-Module .\Program\Motor\BakimMotoru.psm1 -Force -DisableNameChecking
           $version = [version](Get-BakimSurumu)
           $expected = '{0}.{1}.{2}.0' -f $version.Major, $version.Minor, [Math]::Max(0,$version.Build)
-          if ((Get-Item .\BakimMerkezi.exe).VersionInfo.FileVersion -ne $expected) { throw 'EXE surumu uyusmuyor' }
+          if ((Get-Item .\Uptoday.exe).VersionInfo.FileVersion -ne $expected) { throw 'EXE surumu uyusmuyor' }
       - name: Kurulum sihirbazi
         shell: powershell
         run: |

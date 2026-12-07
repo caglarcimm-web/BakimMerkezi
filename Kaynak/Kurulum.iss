@@ -2,7 +2,7 @@
 ; Tek dosyalık Uptoday-Kurulum-<sürüm>.exe üretir. Dosyaları kendisi kopyalamaz: paketi geçici
 ; klasöre açıp Program\Kurulum.ps1 -Sihirbaz'ı çalıştırır, böylece zip, Kur.cmd ve uygulama içi güncelleme
 ; ile aynı kurulum mantığı kullanılır (kaldırma da Windows "Yüklü uygulamalar" kaydından yapılır).
-; Derleme: ISCC.exe /DSurum=5.2 Kaynak\Kurulum.iss   (önce Kaynak\Derle.ps1 ile BakimMerkezi.exe üretilmeli)
+; Derleme: ISCC.exe /DSurum=5.2 Kaynak\Kurulum.iss   (önce Kaynak\Derle.ps1 ile Uptoday.exe üretilmeli)
 
 #ifndef Surum
   #error Surum tanımlı değil. ISCC /DSurum=<sürüm> ile derleyin.
@@ -30,7 +30,7 @@ DisableReadyPage=no
 CloseApplications=no
 WizardStyle=modern
 WizardSizePercent=110
-SetupIconFile={#Kok}\Program\BakimMerkezi.ico
+SetupIconFile={#Kok}\Program\Uptoday.ico
 OutputDir={#Kok}\cikti
 OutputBaseFilename=Uptoday-Kurulum-{#Surum}
 Compression=lzma2/max
@@ -47,7 +47,7 @@ FinishedLabelNoIcons=[name] bilgisayarınıza kuruldu.%n%nProgramı Başlat men�
 
 [Files]
 ; dontcopy: yalnızca PrepareToInstall'da geçici klasöre açılır
-Source: "{#Kok}\BakimMerkezi.exe"; DestDir: "{tmp}\paket"; Flags: dontcopy
+Source: "{#Kok}\Uptoday.exe"; DestDir: "{tmp}\paket"; Flags: dontcopy
 Source: "{#Kok}\OKUBENI.txt"; DestDir: "{tmp}\paket"; Flags: dontcopy
 Source: "{#Kok}\Program\*"; DestDir: "{tmp}\paket\Program"; Flags: dontcopy recursesubdirs
 
@@ -61,12 +61,12 @@ begin
   Result := GetEnv('ProgramW6432');
   if Result = '' then
     Result := ExpandConstant('{commonpf}');
-  Result := AddBackslash(Result) + 'Bakim Merkezi';
+  Result := AddBackslash(Result) + 'Uptoday';
 end;
 
 function ProgramExe(Param: String): String;
 begin
-  Result := HedefKlasor + '\BakimMerkezi.exe';
+  Result := HedefKlasor + '\Uptoday.exe';
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
@@ -74,7 +74,7 @@ function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoType
 begin
   Result := 'Kurulum klasörü:' + NewLine + Space + HedefKlasor + NewLine + NewLine +
             'Kısayollar:' + NewLine + Space + 'Başlat menüsü ve masaüstü' + NewLine + NewLine +
-            'Ayarlar ve raporlar:' + NewLine + Space + ExpandConstant('{commonappdata}') + '\BakimMerkezi (korunur)';
+            'Ayarlar ve raporlar:' + NewLine + Space + ExpandConstant('{commonappdata}') + '\Uptoday (korunur)';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

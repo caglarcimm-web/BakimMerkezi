@@ -12,15 +12,15 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.3'
+$script:Surum   = '5.4'
 $script:Kok     = $null   # program dosyaları (Program\)
-$script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
+$script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\Uptoday)
 $script:Cikis   = $null
 $script:Ozet    = New-Object System.Collections.Generic.List[object]
 $script:BekleyenUygulamalar  = New-Object System.Collections.Generic.List[object]
 $script:BaslangicProgramlari = New-Object System.Collections.Generic.List[object]
 $script:YenidenBaslatGerekli = $false
-$script:GorevAdi = 'Bilgisayar Bakim Araci'
+$script:GorevAdi = 'Uptoday'
 $script:WingetGuncelYok = -1978335189   # 0x8A15002B: uygulanabilir güncelleme yok
 
 # =====================================================================================
@@ -30,8 +30,21 @@ function Initialize-Bakim {
     param(
         [Parameter(Mandatory)] [string]$Kok,
         [scriptblock]$Cikis,
-        [string]$Veri = (Join-Path $env:ProgramData 'BakimMerkezi')
+        [string]$Veri = (Join-Path $env:ProgramData 'Uptoday')
     )
+    # 5.4'ten önceki ("Bakım Merkezi") ayar klasörünü bir kez yeni adına taşı; taşınamazsa eskisiyle devam et.
+    # Yeni klasör zaten varsa hiçbir şey birleştirilmez.
+    $eskiVeri = Join-Path $env:ProgramData 'BakimMerkezi'
+    if (-not $PSBoundParameters.ContainsKey('Veri') -and -not (Test-Path -LiteralPath $Veri) -and (Test-Path -LiteralPath $eskiVeri)) {
+        try {
+            Move-Item -LiteralPath $eskiVeri -Destination $Veri -ErrorAction Stop
+            $durum = Join-Path $Veri 'Durum.json'   # son raporun yolu JSON'da kaçışlı (\\) olarak durur
+            if (Test-Path -LiteralPath $durum) {
+                $t = [IO.File]::ReadAllText($durum)
+                [IO.File]::WriteAllText($durum, $t.Replace('ProgramData\\BakimMerkezi\\', 'ProgramData\\Uptoday\\'), (New-Object Text.UTF8Encoding $true))
+            }
+        } catch { $Veri = $eskiVeri }
+    }
     $script:Kok   = $Kok
     $script:Veri  = $Veri
     $script:Cikis = $Cikis
@@ -162,6 +175,8 @@ function Get-BakimAyarlari {
         RaporSaklamaGun  = 60
         SeciliAdimlar    = Get-VarsayilanAdimlar
         HataRaporuIzni  = $false
+        BakimOzetiIzni  = $true    # bakım özeti geliştiriciye gider; Ayarlar'dan kapatılabilir
+        BakimOzetiBildirildi = $false
     }
     $yol = Join-Path $script:Veri 'Ayarlar.json'
     if (Test-Path $yol) {
@@ -171,6 +186,7 @@ function Get-BakimAyarlari {
                 if ($null -ne $okunan.$ad) { $varsayilan.$ad = $okunan.$ad }
             }
             $varsayilan.HataRaporuIzni = ($okunan.HataRaporuIzni -is [bool] -and $okunan.HataRaporuIzni)
+            foreach ($ad in 'BakimOzetiIzni', 'BakimOzetiBildirildi') { if ($okunan.$ad -is [bool]) { $varsayilan.$ad = $okunan.$ad } }
         } catch {}
     }
     $varsayilan.SeciliAdimlar = @($varsayilan.SeciliAdimlar)
@@ -194,9 +210,9 @@ function New-HataRaporu {
     $id = [guid]::NewGuid().ToString('N')
     $zaman = [datetime]::UtcNow.ToString('o')
     $event = @{
-        event_id=$id; timestamp=$zaman; platform='other'; level='error'; release="BakimMerkezi@$script:Surum"
-        message="BakimMerkezi: $Bolum ($Kod)"; tags=@{ bolum=$Bolum; hata_kodu="$Kod" }
-        fingerprint=@('BakimMerkezi',$Bolum,"$Kod")
+        event_id=$id; timestamp=$zaman; platform='other'; level='error'; release="Uptoday@$script:Surum"
+        message="Uptoday: $Bolum ($Kod)"; tags=@{ bolum=$Bolum; hata_kodu="$Kod" }
+        fingerprint=@('Uptoday',$Bolum,"$Kod")
         contexts=@{ os=@{ name='Windows'; version=[Environment]::OSVersion.Version.ToString() } }
         user=@{ ip_address=$null }
     }
@@ -205,6 +221,46 @@ function New-HataRaporu {
     $header = @{event_id=$id;dsn=$script:HataDsn;sent_at=$zaman} | ConvertTo-Json -Compress
     $item = @{type='event';length=[Text.Encoding]::UTF8.GetByteCount($payload)} | ConvertTo-Json -Compress
     "$header`n$item`n$payload`n"
+}
+
+# Bakım bittiğinde geliştiriciye giden özet (Sentry'de "info" olayı). Bilgisayar adı, sürümler, adım sonuçları, C: doluluğu.
+function New-BakimOzeti {
+    param($Sonuc)
+    $id = [guid]::NewGuid().ToString('N')
+    $zaman = [datetime]::UtcNow.ToString('o')
+    $satirlar = @($Sonuc.Ozet | Select-Object -First 80 | ForEach-Object {
+        $m = "$($_.Metin)"; if ($m.Length -gt 300) { $m = $m.Substring(0, 300) + '…' }; "[$($_.Tur)] $m" })
+    $disk = try { $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction Stop
+                  if ($d.Size) { "%$([math]::Round(100 - $d.FreeSpace / $d.Size * 100)) dolu, $([math]::Round($d.FreeSpace / 1GB)) GB boş" } else { '' } } catch { '' }
+    $event = @{
+        event_id=$id; timestamp=$zaman; platform='other'; level='info'; release="Uptoday@$script:Surum"
+        message="Bakım: $env:COMPUTERNAME — $($Sonuc.Hata) hata, $($Sonuc.Uyari) uyarı"
+        tags=@{ tur='bakim'; bilgisayar=$env:COMPUTERNAME; hata="$($Sonuc.Hata)"; uyari="$($Sonuc.Uyari)"; yeniden_baslat="$([bool]$Sonuc.YenidenBaslat)" }
+        fingerprint=@('Uptoday','bakim',$env:COMPUTERNAME)
+        extra=@{ adimlar=($Sonuc.Adimlar -join ', '); sure="$($Sonuc.Sure)"; disk=$disk; sonuclar=($satirlar -join "`n") }
+        contexts=@{ os=@{ name='Windows'; version=[Environment]::OSVersion.Version.ToString() } }
+        user=@{ ip_address=$null }
+    }
+    $payload = $event | ConvertTo-Json -Depth 6 -Compress
+    $header = @{event_id=$id;dsn=$script:HataDsn;sent_at=$zaman} | ConvertTo-Json -Compress
+    $item = @{type='event';length=[Text.Encoding]::UTF8.GetByteCount($payload)} | ConvertTo-Json -Compress
+    "$header`n$item`n$payload`n"
+}
+
+function Send-BakimOzeti {
+    param($Sonuc)
+    try {
+        if (-not (Get-BakimAyarlari).BakimOzetiIzni) { return $false }
+        Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+        $handler = New-Object System.Net.Http.HttpClientHandler
+        $handler.AllowAutoRedirect = $false; $handler.UseCookies = $false
+        $http = New-Object System.Net.Http.HttpClient($handler)
+        $http.Timeout = [timespan]::FromSeconds(10)
+        $content = New-Object System.Net.Http.StringContent((New-BakimOzeti $Sonuc),[Text.Encoding]::UTF8,'application/x-sentry-envelope')
+        # Otomatik bakımda süreç hemen kapanır; gönderimin bitmesini bekle (en çok 10 sn)
+        try { $r = $http.PostAsync($script:HataEndpoint,$content).GetAwaiter().GetResult(); try { return [bool]$r.IsSuccessStatusCode } finally { $r.Dispose() } }
+        finally { $content.Dispose(); $http.Dispose() }
+    } catch { return $false }
 }
 
 function Send-HataRaporu {
@@ -1019,6 +1075,7 @@ function Invoke-BakimAdimlari {
     try { Save-SonBakimDurumu $sonuc } catch { Uyari "Son bakım durumu kaydedilemedi: $($_.Exception.Message)" }
     $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
     $sonuc.Ozet = $script:Ozet.ToArray()
+    [void](Send-BakimOzeti $sonuc)
     Yaz 'ILERLEME' 'Bakım tamamlandı' 100
     return $sonuc
 }
@@ -1216,7 +1273,7 @@ function Find-GelismisKalinti {
         if ($ust.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
         foreach ($d in Get-ChildItem -LiteralPath $kok -Directory -Force -ErrorAction Stop) {
             if ($d.LastWriteTime -gt $esik -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
-            if ($d.Name -match '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|OpenAI|ASUS|ASUSTeK|Armoury|ROG|MSI|Micro-Star|Realtek|Dell|Lenovo|HP|Hewlett)') { continue }
+            if ($d.Name -match '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|Uptoday|OpenAI|ASUS|ASUSTeK|Armoury|ROG|MSI|Micro-Star|Realtek|Dell|Lenovo|HP|Hewlett)') { continue }
             if (Get-KlasorKorumaNedeni -Yol $d.FullName -KurulumKlasorleri $korunacak) { continue }
             $tam = $d.FullName.TrimEnd('\')
             if ($korunacak | Where-Object { $_ -match '^[A-Za-z]:\\' -and ($tam.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1) { continue }
@@ -1538,7 +1595,8 @@ function Remove-GereksizUygulama {
 
 # --- Haftalık zamanlanmış bakım ---------------------------------------------------------
 function Get-HaftalikBakim {
-    $g = Get-ScheduledTask -TaskName $script:GorevAdi -ErrorAction SilentlyContinue
+    param([string]$GorevAdi = $script:GorevAdi)
+    $g = Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue
     if (-not $g) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
     $bilgi = $g | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
     $tetik = @($g.Triggers)[0]
@@ -1556,8 +1614,8 @@ function Set-HaftalikBakim {
     param([Parameter(Mandatory)][System.DayOfWeek]$Gun, [Parameter(Mandatory)][string]$Saat, [Parameter(Mandatory)][string]$BetikYolu)
     $zaman = [datetime]::ParseExact($Saat.Trim().PadLeft(5, '0'), 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
     # Program kuruluysa görev her zaman korumalı kurulum klasöründeki kopyayı çalıştırsın
-    $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi' -ErrorAction SilentlyContinue).InstallLocation
-    $beklenen = Join-Path $env:ProgramFiles 'Bakim Merkezi'
+    $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' -ErrorAction SilentlyContinue).InstallLocation
+    $beklenen = Join-Path $env:ProgramFiles 'Uptoday'
     if (-not $kurulu -or $kurulu.TrimEnd('\') -ine $beklenen -or -not (Test-Path -LiteralPath (Join-Path $beklenen 'Program\BakimAraci.ps1') -PathType Leaf)) {
         throw 'Haftalık bakım için Uptoday önce Program Files klasörüne kurulmalıdır.'
     }
@@ -1571,7 +1629,7 @@ function Set-HaftalikBakim {
 }
 
 function Remove-HaftalikBakim {
-    Unregister-ScheduledTask -TaskName $script:GorevAdi -Confirm:$false -ErrorAction SilentlyContinue
+    foreach ($g in $script:GorevAdi, 'Bilgisayar Bakim Araci') { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction SilentlyContinue }
 }
 
 # --- Windows bildirimi (otomatik bakım bitince) ------------------------------------------
@@ -1778,11 +1836,11 @@ function Get-YeniSurum {
         }
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$script:GuncellemeKaynagi/releases/latest" -UserAgent 'BakimMerkezi' -TimeoutSec 8 -ErrorAction Stop
+    $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$script:GuncellemeKaynagi/releases/latest" -UserAgent 'Uptoday' -TimeoutSec 8 -ErrorAction Stop
     $yeni = "$($r.tag_name)".TrimStart('v', 'V') -as [version]
     $sonuc = $null
     if ($yeni -and $yeni -gt ($script:Surum -as [version])) {
-        $zip = @($r.assets | Where-Object { $_.name -like 'BakimMerkezi-*.zip' })[0]
+        $zip = @($r.assets | Where-Object { $_.name -like 'Uptoday-*.zip' })[0]
         $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
                                     ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }
     }
@@ -1807,7 +1865,7 @@ function Get-GuncellemePaketi {
     Bilgi "İndiriliyor: Uptoday $($Yeni.Surum)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $eskiIlerleme = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirmeyi çok yavaşlatır
-    try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'BakimMerkezi' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }
+    try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'Uptoday' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }
     finally { $ProgressPreference = $eskiIlerleme }
 
     $ozet = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
@@ -1816,7 +1874,7 @@ function Get-GuncellemePaketi {
 
     $acik = Join-Path $klasor 'dosyalar'
     Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force
-    foreach ($gerekli in 'BakimMerkezi.exe', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
+    foreach ($gerekli in 'Uptoday.exe', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
         if (-not (Test-Path (Join-Path $acik $gerekli))) { throw "Güncelleme paketi eksik: $gerekli" }
     }
     Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue

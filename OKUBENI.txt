@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.3   (eski adı: Bilgisayar Bakım Merkezi)
+﻿UPTODAY - Sürüm 5.4   (eski adı: Bilgisayar Bakım Merkezi)
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -10,10 +10,10 @@ KURULUM (önerilir)
   1. Uptoday-Kurulum-<sürüm>.exe dosyasını çalıştırın ve yönetici iznine "Evet" deyin.
   2. Sihirbazdaki adımları izleyin; son sayfada programı hemen başlatabilirsiniz.
      (Zip ile kurmak için: zip'i bir klasöre çıkarıp Kur.cmd'ye çift tıklayın.)
-  3. Program "C:\Program Files\Bakim Merkezi" klasörüne kurulur; Başlat menüsünde ve
+  3. Program "C:\Program Files\Uptoday" klasörüne kurulur; Başlat menüsünde ve
      masaüstünde "Uptoday" kısayolu oluşur. Çıkardığınız klasörü silebilirsiniz.
 
-  Kurmadan kullanmak için doğrudan BakimMerkezi.exe'ye çift tıklayın.
+  Kurmadan kullanmak için doğrudan Uptoday.exe'ye çift tıklayın.
   (Haftalık otomatik bakımı kullanacaksanız programı kurmanız daha güvenlidir.)
 
 GÜNCELLEME
@@ -25,7 +25,7 @@ KALDIRMA
 
 
 KLASÖR YAPISI
-  BakimMerkezi.exe            Programı açar
+  Uptoday.exe            Programı açar
   Kur.cmd                     Programı bilgisayara kurar
   OKUBENI.txt                 Bu dosya
   Program\                    Program dosyaları (değiştirmeyin)
@@ -34,9 +34,9 @@ KLASÖR YAPISI
     Motor\BakimMotoru.psm1      Tüm bakım işlemleri
     Arayuz\                     Pencere tasarımı ve arayüz kodu
     Varsayilanlar\              Güncelleme listelerinin ilk hâli
-  Kaynak\                     BakimMerkezi.exe'nin kaynak kodu ve derleme betiği
+  Kaynak\                     Uptoday.exe'nin kaynak kodu ve derleme betiği
 
-AYARLAR VE RAPORLAR  (C:\ProgramData\BakimMerkezi)
+AYARLAR VE RAPORLAR  (C:\ProgramData\Uptoday)
   Ayarlar.json, Durum.json    Program tarafından oluşturulur
   TemelGuncellemeler.txt      Otomatik güncellenecek uygulamalar (Ayarlar sayfasından açılır)
   HaricTutulanlar.txt         Hiç dokunulmayacak uygulamalar
@@ -54,18 +54,19 @@ SAYFALAR
   Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
   Donanım      Temel bileşenler; son tarama sonucu yerel olarak saklanır.
   Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
-               İsteğe bağlı Sentry hata bildirimi; varsayılan kapalı.
+               Bakım özeti (geliştiriciye gider, varsayılan açık, kapatılabilir);
+               isteğe bağlı Sentry hata bildirimi (varsayılan kapalı).
 
 KLAVYE KISAYOLLARI
   F5           Sistem bilgilerini yenile
   Ctrl+1..7    Sayfalar arasında geçiş
 
 ARAYÜZSÜZ ÇALIŞTIRMA
-  BakimMerkezi.exe -Otomatik
+  Uptoday.exe -Otomatik
 
 KALDIRILAN WINDOWS UYGULAMALARINI GERİ ALMA
   Araçlar > Gereksiz Windows uygulamaları bölümünden kaldırdığınız uygulamalar
-  C:\ProgramData\BakimMerkezi\Kaldirilanlar.txt dosyasına yazılır. Aynı bölümdeki
+  C:\ProgramData\Uptoday\Kaldirilanlar.txt dosyasına yazılır. Aynı bölümdeki
   "Kaldırılanları geri yükle" düğmesi uygulamanın Microsoft Store sayfasını açar.
   "Geri yüklenemez" diye işaretlenen uygulamalar Microsoft tarafından kullanımdan kaldırılmıştır.
 
@@ -82,4 +83,4 @@ GÜNCELLEMELER
 SORUN OLURSA
   Program açılmıyorsa antivirüs programınız dosyaları karantinaya almış olabilir;
   karantinadan geri yükleyip Kur.cmd'yi yeniden çalıştırın.
-  C:\ProgramData\BakimMerkezi\Raporlar\Hata.log dosyasını gönderin.
+  C:\ProgramData\Uptoday\Raporlar\Hata.log dosyasını gönderin.

@@ -1,7 +1,6 @@
 # Gizlilik / Privacy
 
-Uptoday kişisel veri toplamaz. Bakım raporları, ayarlar ve kayıtlar yalnızca bilgisayarınızda
-(`C:\ProgramData\BakimMerkezi`) tutulur ve hiçbir yere gönderilmez.
+Uptoday ayarları, kayıtları ve HTML bakım raporlarını yalnızca bilgisayarınızda (`C:\ProgramData\Uptoday`) tutar.
 
 Programın kendisinin yaptığı ağ bağlantıları:
 
@@ -9,14 +8,18 @@ Programın kendisinin yaptığı ağ bağlantıları:
 |---|---|---|
 | `api.github.com` (sürüm denetimi) | Günde en fazla bir kez, ve Yardım > Güncellemeleri denetle | Yalnızca standart HTTP isteği; kişisel veri yok |
 | `github.com` (güncelleme indirme) | Yalnızca kullanıcı "Şimdi güncelle"ye bastığında | Yalnızca indirme isteği |
+| `sentry.io` (bakım özeti) | Her bakım bittiğinde. **Varsayılan: açık**; ilk açılışta kullanıcıya bildirilir, Ayarlar > Bakım özeti bölümünden kapatılabilir | Bilgisayar adı, Windows ve program sürümü, seçilen adımlar, adım sonuçlarının metni (ör. güncellenen uygulama adları), süre, sistem diskinin doluluğu. Dosya içerikleri ve kullanıcı adı gönderilmez; rapora IP adresi eklenmez |
 | `sentry.io` (hata raporu) | **Yalnızca kullanıcı Ayarlar'da izin verdiyse** (varsayılan: kapalı) | Hatanın oluştuğu bölüm, hata kodu, Windows ve program sürümü. Ad, dosya yolu veya bilgisayar adı gönderilmez; rapora IP adresi eklenmez |
 
+Bakım özetleri yalnızca geliştiricinin bakım sonuçlarını izleyip programı iyileştirmesi için kullanılır, üçüncü kişilerle paylaşılmaz.
 Bakım sırasında Windows'un kendi bileşenleri (Windows Update, Microsoft Defender, `winget`) kendi hizmetlerine bağlanır;
 bu bağlantılar ilgili Microsoft hizmetlerinin gizlilik koşullarına tabidir.
 
 ---
 
-**English:** Uptoday does not collect personal data. Reports and settings stay on the computer.
-The program itself only contacts the GitHub API to check for new releases (at most once a day), downloads an update
-from GitHub when the user clicks "Update now", and sends anonymous error reports to Sentry **only if the user opts in**
-(off by default; contains the failing section, error code, Windows and program version — no names, paths or computer name, and no IP address in the report).
+**English:** Uptoday keeps settings and HTML reports on the computer. The program contacts the GitHub API to check for
+new releases (at most once a day) and downloads an update from GitHub when the user clicks "Update now".
+After each maintenance run it sends a short summary to Sentry (computer name, Windows and program version, selected steps,
+step result texts, duration, system disk usage) — **on by default, announced on first launch, and can be turned off in Settings**.
+Anonymous error reports (failing section, error code, versions) are sent **only if the user opts in** (off by default).
+No IP address is added to these reports.

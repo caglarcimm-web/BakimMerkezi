@@ -12,9 +12,9 @@ $Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReade
 # Görev çubuğunda PowerShell yerine programın kendi adı ve simgesi görünsün
 try {
     Add-Type -Namespace BakimMerkezi -Name Kabuk -MemberDefinition '[DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);' -ErrorAction Stop
-    [void][BakimMerkezi.Kabuk]::SetCurrentProcessExplicitAppUserModelID('BakimMerkezi.Uygulama')
+    [void][BakimMerkezi.Kabuk]::SetCurrentProcessExplicitAppUserModelID('Uptoday.Uygulama')
 } catch {}
-$SimgeYolu = Join-Path $Kok 'BakimMerkezi.ico'
+$SimgeYolu = Join-Path $Kok 'Uptoday.ico'
 if (Test-Path $SimgeYolu) { try { $Pencere.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$SimgeYolu) } catch {} }
 
 $UI = @{}
@@ -215,7 +215,7 @@ function Add-LogSatiri($o) {
     if ($o.Tur -eq 'HAM') { $renk = '#6B7280' } elseif ($o.Tur -eq 'BILGI') { $renk = '#374151' }
     $metin = New-Metin $o.Metin $renk 12
     if ($o.Tur -eq 'HAM') { $metin.FontFamily = 'Consolas'; $metin.FontSize = 12 }
-    if ($o.Tur -eq 'ADIM') { $metin.FontWeight = 'SemiBold'; $metin.FontSize = 13; $metin.Foreground = Get-Firca '#003E92' }
+    if ($o.Tur -eq 'ADIM') { $metin.FontWeight = 'SemiBold'; $metin.FontSize = 13; $metin.Foreground = Get-Firca '#0F1E3D' }
     if ($o.Tur -eq 'HATA') { $metin.Foreground = Get-Firca '#B91C1C' }
     [System.Windows.Controls.Grid]::SetColumn($metin, 2)
 
@@ -415,7 +415,7 @@ function Update-GenelBakis($o) {
 
     # Sağlık puanı
     $UI.PuanMetin.Text = "$($o.Puan)"
-    if ($o.Puan -ge 85)     { $renk = '#16A34A'; $baslik = 'Sisteminiz iyi durumda' }
+    if ($o.Puan -ge 85)     { $renk = '#14B8A6'; $baslik = 'Sisteminiz iyi durumda' }
     elseif ($o.Puan -ge 65) { $renk = '#D97706'; $baslik = 'Birkaç konuya dikkat edin' }
     else                    { $renk = '#DC2626'; $baslik = 'Bakım gerekiyor' }
     $UI.PuanHalka.Stroke = Get-Firca $renk
@@ -499,7 +499,7 @@ function Update-GenelBakis($o) {
         $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
         # Gezgin'deki sürücü çubuğu renkleri
         $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
-        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DA2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#26A0DA' })
+        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DA2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#0EA5E9' })
         if ($null -eq $d.DoluYuzde) { $cubuk.Visibility = 'Collapsed' }
         [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
         [void]$UI.DiskPanel.Children.Add($s)
@@ -1156,6 +1156,7 @@ function Update-AyarSayfasi {
     $a = Get-BakimAyarlari
     $UI.AyarRaporAc.IsChecked = [bool]$a.RaporuOtomatikAc
     $UI.AyarHataRaporu.IsChecked = [bool]$a.HataRaporuIzni
+    $UI.AyarBakimOzeti.IsChecked = [bool]$a.BakimOzetiIzni
     $UI.AyarRaporGun.Text = "$($a.RaporSaklamaGun)"
 
     $h = Get-HaftalikBakim
@@ -1192,6 +1193,7 @@ function Save-Secenekler {
     $a.RaporuOtomatikAc = [bool]$UI.AyarRaporAc.IsChecked
     $a.RaporSaklamaGun = $gun
     $a.HataRaporuIzni = [bool]$UI.AyarHataRaporu.IsChecked
+    $a.BakimOzetiIzni = [bool]$UI.AyarBakimOzeti.IsChecked
     Save-BakimAyarlari $a
     Show-Kutu 'Ayarlar kaydedildi.'
 }
@@ -1431,6 +1433,12 @@ $Pencere.Add_Loaded({
         foreach ($k in $script:AdimKutulari.Keys) { $UI[$script:AdimKutulari[$k]].IsChecked = ($kayitli -contains $k) }
         $Zamanlayici.Start()
         Start-SistemOzeti
+        $a = Get-BakimAyarlari
+        if (-not $a.BakimOzetiBildirildi) {
+            $a.BakimOzetiBildirildi = $true; Save-BakimAyarlari $a
+            Show-Kutu ("Bakım bittiğinde kısa bir özet geliştiriciye gönderilir: bilgisayar adı, Windows ve program sürümü, yapılan adımlar ve sonuçları, disk doluluğu. " +
+                       "Dosyalarınız ve kullanıcı adınız gönderilmez.`n`nİstemezseniz Ayarlar > Bakım özeti bölümünden kapatabilirsiniz.")
+        }
     }
 })
 

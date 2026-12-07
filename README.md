@@ -26,13 +26,13 @@ Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.
 
 ## Gizlilik ve lisans
 
-Program kişisel veri toplamaz; ağ bağlantılarının tam listesi: [GIZLILIK.md](GIZLILIK.md).
+Bakım bitince kısa bir özet geliştiriciye gönderilir (Ayarlar'dan kapatılabilir); ağ bağlantılarının ve gönderilenlerin tam listesi: [GIZLILIK.md](GIZLILIK.md).
 Lisans: [MIT](LICENSE).
 
 ## Geliştirme
 
 - `Program\` — PowerShell + WPF uygulaması (`Motor\BakimMotoru.psm1` bakım işlemleri, `Arayuz\` pencere)
-- `Kaynak\` — `BakimMerkezi.exe` başlatıcısının kaynağı; `Kaynak\Derle.ps1` ile derlenir (Windows'taki yerleşik C# derleyicisi)
+- `Kaynak\` — `Uptoday.exe` başlatıcısının kaynağı; `Kaynak\Derle.ps1` ile derlenir (Windows'taki yerleşik C# derleyicisi)
 - `Kaynak\Kurulum.iss` — kurulum sihirbazı (Inno Setup 6); `Kaynak\KurulumDerle.ps1` ile derlenir
 
 Yeni sürüm: `BakimMotoru.psm1` içindeki `$script:Surum` değerini ve `Kaynak\` içindeki exe/manifest sürümünü artırıp
