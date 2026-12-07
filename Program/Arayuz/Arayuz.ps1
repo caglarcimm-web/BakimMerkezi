@@ -95,7 +95,7 @@ $IsOnEki = @'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'Continue'
 Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop
-Initialize-Bakim -Kok $Kok -KorumaAtla -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
+Initialize-Bakim -Kok $Kok -Veri $VeriKoku -KorumaAtla -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
 $P = $Sync.Parametre
 '@
 
@@ -111,6 +111,7 @@ function Start-Is {
     $rs.SessionStateProxy.SetVariable('Sync', $Sync)
     $rs.SessionStateProxy.SetVariable('MotorYolu', $MotorYolu)
     $rs.SessionStateProxy.SetVariable('Kok', $Kok)
+    $rs.SessionStateProxy.SetVariable('VeriKoku', (Get-VeriKlasoru))
 
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
@@ -339,6 +340,7 @@ function Start-SurumDenetimi {
     $rs.SessionStateProxy.SetVariable('Sync', $ss)
     $rs.SessionStateProxy.SetVariable('MotorYolu', $MotorYolu)
     $rs.SessionStateProxy.SetVariable('Kok', $Kok)
+    $rs.SessionStateProxy.SetVariable('VeriKoku', (Get-VeriKlasoru))
     $ps = [powershell]::Create(); $ps.Runspace = $rs
     [void]$ps.AddScript($IsOnEki + "`ntry { `$Sync.YeniSurum = Get-YeniSurum } catch { `$Sync.YeniSurum = `$null }")   # günde bir kez, internet yoksa sessizce geçer
     $script:SurumDenetimi = @{ PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Sync = $ss }
@@ -794,6 +796,7 @@ function Start-KuruluKalinti {
     if (-not $p -or $p.Ad.Length -lt 3) { return }
     $UI.AramaKutusu.Text=$p.Ad
     $UI.MenuArac.IsChecked=$true
+    $UI.AracSekmeKalinti.IsSelected=$true
     Start-ProgramArama
     $UI.AramaGrid.BringIntoView()
 }
@@ -817,6 +820,7 @@ function Start-KuruluKaldir {
         if ($r.Durum -eq 'Tamam') {
             $script:SonArama=$r.Ad; $UI.AramaKutusu.Text=$r.Ad
             $UI.MenuArac.IsChecked=$true
+            $UI.AracSekmeKalinti.IsSelected=$true
             Set-AramaTablosu $r.Kalintilar
             $UI.AramaGrid.BringIntoView()
             Show-Kutu "Uygulama kaldırıldı. Kalıntı incelemesi tamamlandı; hiçbir kalıntı otomatik silinmedi."
@@ -1416,6 +1420,7 @@ function Update-Ozet {
 }
 function Show-GereksizBolumu {
     $UI.MenuArac.IsChecked = $true
+    $UI.AracSekmeWindows.IsSelected = $true
     # sayfa yerleşimi bitmeden kaydırma işe yaramaz
     [void]$Pencere.Dispatcher.BeginInvoke([action]{ $UI.GereksizKart.BringIntoView() }, [System.Windows.Threading.DispatcherPriority]::Loaded)
     if (-not $script:GereksizTablosu -and -not $script:Is) { Start-GereksizTarama }
@@ -1499,3 +1504,4 @@ $Pencere.Width     = [math]::Min($Pencere.Width,     $alan.Width)
 $Pencere.Height    = [math]::Min($Pencere.Height,    $alan.Height)
 [void]$Pencere.ShowDialog()
 $Zamanlayici.Stop()
+

@@ -85,6 +85,23 @@ try {
         $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,960,600))
         $Pencere.Content.UpdateLayout()
     }
+    Show-Sayfa 'Arac'
+    Assert-Test ($UI.SayfaArac.Items.Count -eq 5 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeKalinti) 'Tools tabs order incorrect.'
+    foreach ($test in @(
+        @{Tab='AracSekmeWindows';Grid='GereksizGrid'},
+        @{Tab='AracSekmeSistem';Grid='HizmetGrid'},
+        @{Tab='AracSekmeTemizlik';Grid='TemizlikGrid'},
+        @{Tab='AracSekmeKalinti';Grid='AramaGrid'}
+    )) {
+        $UI[$test.Tab].IsSelected=$true
+        $Pencere.Content.Measure([System.Windows.Size]::new(960,600))
+        $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,960,600))
+        $Pencere.Content.UpdateLayout()
+        Assert-Test ($UI[$test.Grid].Visibility -eq 'Visible' -and $UI[$test.Grid].ActualHeight -gt 60) "Tools table collapsed or too small: $($test.Grid)"
+    }
+    $UI.AracSekmeHizli.IsSelected=$true
+    $Pencere.Content.UpdateLayout()
+    Assert-Test ($UI.AracPanel.Children.Count -gt 0) 'Quick tools missing.'
     Show-Sayfa 'Genel'
     $o=[pscustomobject]@{
         Puan=100;Oneriler=@();SonBakim=[pscustomobject]@{Tarih=(Get-Date).ToString('o');Hata=0;Uyari=0;BekleyenSayisi=0;Rapor=$null};
@@ -133,7 +150,7 @@ try {
     Assert-Test ($script:TestUninstall -eq 0) 'Uninstall ran without confirmation.'
     $script:TestConfirm=$true
     $UI.BtnKuruluKaldir.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
-    Assert-Test ($script:TestUninstall -eq 1 -and $UI.AramaGrid.Items.Count -eq 1) 'Uninstall did not refresh residue results.'
+    Assert-Test ($script:TestUninstall -eq 1 -and $UI.AramaGrid.Items.Count -eq 1 -and $UI.AracSekmeKalinti.IsSelected) 'Uninstall did not navigate to residue results.'
     $script:TestConfirm=$false
     Set-BaslangicTablosu @([pscustomobject]@{Ad='Test';Kayit='Test';Acik=$true;Yayinci='Test';Oneri='Test';Aciklama='Test';Onay='';Dosya=''})
     Assert-Test ($UI.BaslangicGrid.Items.Count -eq 1) 'Startup list failed.'
@@ -205,3 +222,4 @@ try {
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $script:TestScanCount -eq 1) 'Stored inventory not restored without scan.'
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }
+

@@ -66,6 +66,48 @@ function Close-AcikProgram {
     return $true
 }
 
+# Copy all incoming files before changing the installed version. Return staging paths
+# so the caller can keep the backup until shortcut and registry setup succeeds.
+function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
+    $ogeler = @('Program','Uptoday.exe','OKUBENI.txt')
+    if ([IO.Path]::GetFullPath($Kaynak).TrimEnd('\') -ieq [IO.Path]::GetFullPath($Hedef).TrimEnd('\')) { throw 'Kaynak ve hedef aynı olamaz.' }
+    foreach ($d in $ogeler) { if (-not (Test-Path -LiteralPath (Join-Path $Kaynak $d))) { throw "Kurulum kaynağı eksik: $d" } }
+    New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
+    if ((Get-Item -LiteralPath $Hedef -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Kurulum hedefi bağlantı olamaz.' }
+    $kod=[guid]::NewGuid().ToString('N')
+    $hazirlik=Join-Path $Hedef ('Hazirlik-' + $kod)
+    $yedek=Join-Path $Hedef ('OncekiSurum-' + $kod)
+    New-Item -ItemType Directory -Path $hazirlik,$yedek -ErrorAction Stop | Out-Null
+    foreach ($d in $ogeler) { Copy-Item -LiteralPath (Join-Path $Kaynak $d) -Destination $hazirlik -Recurse -Force -ErrorAction Stop }
+    $eskiTasindi=New-Object 'System.Collections.Generic.List[string]'
+    $yeniTasindi=New-Object 'System.Collections.Generic.List[string]'
+    try {
+        foreach ($d in $ogeler) {
+            $hedefOge=Join-Path $Hedef $d
+            if (Test-Path -LiteralPath $hedefOge) {
+                Move-Item -LiteralPath $hedefOge -Destination (Join-Path $yedek $d) -ErrorAction Stop
+                $eskiTasindi.Add($d)
+            }
+            Move-Item -LiteralPath (Join-Path $hazirlik $d) -Destination $hedefOge -ErrorAction Stop
+            $yeniTasindi.Add($d)
+        }
+    } catch {
+        $hata=$_
+        $geriAlmaHatalari=New-Object 'System.Collections.Generic.List[string]'
+        foreach ($d in $yeniTasindi) {
+            try { Move-Item -LiteralPath (Join-Path $Hedef $d) -Destination (Join-Path $hazirlik $d) -ErrorAction Stop }
+            catch { $geriAlmaHatalari.Add($d) }
+        }
+        foreach ($d in $eskiTasindi) {
+            try { Move-Item -LiteralPath (Join-Path $yedek $d) -Destination (Join-Path $Hedef $d) -ErrorAction Stop }
+            catch { $geriAlmaHatalari.Add($d) }
+        }
+        if ($geriAlmaHatalari.Count) { throw "Kurulum ve geri alma tamamlanamadı. Önceki dosyalar korunuyor: $yedek" }
+        throw $hata
+    }
+    [pscustomobject]@{Hazirlik=$hazirlik;Yedek=$yedek}
+}
+
 try {
     # ================================================================ KALDIRMA ===
     if ($Kaldir) {
@@ -98,6 +140,10 @@ try {
     $eski = (Get-ItemProperty -Path $Anahtar -ErrorAction SilentlyContinue).DisplayVersion
     if (-not $eski) { $eski = (Get-ItemProperty -Path $EskiAnahtar -ErrorAction SilentlyContinue).DisplayVersion }
     $eskiV = $eski -as [version]; $yeniV = $surum -as [version]
+    if (-not $yeniV) { throw 'Kurulum paketinin sürüm bilgisi geçersiz.' }
+    $beklenen = '{0}.{1}.{2}.0' -f $yeniV.Major,$yeniV.Minor,[math]::Max(0,$yeniV.Build)
+    if ((Get-Item -LiteralPath (Join-Path $kaynak 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Kurulum paketinin EXE sürümü uyuşmuyor.' }
+    if (($Sessiz -or $Sihirbaz) -and $eskiV -and $eskiV -gt $yeniV) { throw 'Daha yeni bir sürüm kurulu; eski sürüm otomatik olarak kurulmadı.' }
     $soru = if ($eski -and $eskiV -and $yeniV -and $eskiV -eq $yeniV) { "$UrunAdi $eski zaten kurulu. Yeniden kurulsun mu? (Ayarlarınız korunur.)" }
             elseif ($eski -and $eskiV -and $yeniV -and $eskiV -gt $yeniV) { "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" }
             elseif ($eski) { "$UrunAdi $eski kurulu. Sürüm $surum ile güncellensin mi? (Ayarlarınız korunur.)" } else { "$UrunAdi $surum şu klasöre kurulacak:`n$Hedef`n`nBaşlat menüsüne ve masaüstüne kısayol eklenecek. Devam edilsin mi?" }
@@ -106,37 +152,7 @@ try {
 
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
     # Önce yanına kopyala, sonra değiştir: kopyalama yarıda kalırsa eski kurulum bozulmaz
-    New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
-    $ogeler = @('Program','Uptoday.exe','OKUBENI.txt')
-    # Önceki güncellemelerden kalan geçici klasörleri temizle; kurulum eksiksizse yedeklere gerek yoktur
-    if (-not ($ogeler | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Hedef $_)) })) {
-        Get-ChildItem -LiteralPath $Hedef -Directory -Force | Where-Object Name -match '^(Hazirlik|OncekiSurum)-[0-9a-f]{32}$' |
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    $kimlikKodu = [guid]::NewGuid().ToString('N')
-    $yeniKlasor = Join-Path $Hedef ('Hazirlik-' + $kimlikKodu)
-    $yedekKlasor = Join-Path $Hedef ('OncekiSurum-' + $kimlikKodu)
-    New-Item -ItemType Directory -Path $yeniKlasor,$yedekKlasor -ErrorAction Stop | Out-Null
-    foreach ($d in $ogeler) { Copy-Item -LiteralPath (Join-Path $kaynak $d) -Destination $yeniKlasor -Recurse -Force -ErrorAction Stop }
-    $eskiTasindi = New-Object 'System.Collections.Generic.List[string]'
-    $yeniTasindi = New-Object 'System.Collections.Generic.List[string]'
-    try {
-        foreach ($d in $ogeler) {
-            $hedefOge = Join-Path $Hedef $d
-            if (Test-Path -LiteralPath $hedefOge) {
-                Move-Item -LiteralPath $hedefOge -Destination (Join-Path $yedekKlasor $d) -ErrorAction Stop
-                $eskiTasindi.Add($d)
-            }
-            Move-Item -LiteralPath (Join-Path $yeniKlasor $d) -Destination $hedefOge -ErrorAction Stop
-            $yeniTasindi.Add($d)
-        }
-    } catch {
-        $kurulumHatasi = $_
-        foreach ($d in $yeniTasindi) { Move-Item -LiteralPath (Join-Path $Hedef $d) -Destination (Join-Path $yeniKlasor $d) -ErrorAction Stop }
-        foreach ($d in $eskiTasindi) { Move-Item -LiteralPath (Join-Path $yedekKlasor $d) -Destination (Join-Path $Hedef $d) -ErrorAction Stop }
-        throw $kurulumHatasi
-    }
-    Remove-Item -LiteralPath $yeniKlasor, $yedekKlasor -Recurse -Force -ErrorAction SilentlyContinue
+    $kurulumDosyalari = Install-UptodayDosyalari $kaynak $Hedef
     # Önceki uygulama içi güncellemelerin indirme klasörleri (ProgramData\Uptoday\Guncelleme-<guid>) birikmesin; bu betiğin çalıştığı klasör kalır
     if (Test-Path -LiteralPath $Veri) {
         Get-ChildItem -LiteralPath $Veri -Directory -Force -ErrorAction SilentlyContinue |
@@ -193,6 +209,8 @@ try {
                 -ArgumentList "/c ping 127.0.0.1 -n 6 >nul & rmdir /s /q `"$EskiHedef`""
         }
     }
+    # Only the staging directories created by this successful transaction are removed.
+    Remove-Item -LiteralPath $kurulumDosyalari.Hazirlik,$kurulumDosyalari.Yedek -Recurse -Force -ErrorAction SilentlyContinue
 
     if ($Sessiz) { Start-Process -FilePath $exe; exit 0 }
     if ($Sihirbaz) { exit 0 }   # programı sihirbazın son sayfası açar
@@ -200,10 +218,15 @@ try {
         Start-Process -FilePath $exe
     }
 } catch {
+    $hataMetni = $_.Exception.Message
+    if ($kurulumDosyalari -and $kurulumDosyalari.Yedek -and (Test-Path -LiteralPath $kurulumDosyalari.Yedek)) {
+        $hataMetni += "`n`nÖnceki kurulum dosyaları korundu: $($kurulumDosyalari.Yedek)"
+    }
     if ($Sihirbaz) {
-        if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $_.Exception.Message -Encoding UTF8 } catch {} }
+        if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $hataMetni -Encoding UTF8 } catch {} }
         exit 1
     }
-    [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$($_.Exception.Message)" 'Error')
+    [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$hataMetni" 'Error')
     exit 1
 }
+
