@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme'
+$functions = 'Get-Firca','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -46,13 +46,17 @@ function Start-Is {
     if ($Bitince) { & $Bitince }
     return $true
 }
-function Get-DonanimAyrintilari { [pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})} }
+$script:TestScanCount = 0
+$script:TestInventory = $null
+function Get-DonanimAyrintilari { $script:TestScanCount++; [pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})} }
+function Save-DonanimKaydi($Liste) { $script:TestInventory = [pscustomobject]@{Tarih=(Get-Date).ToString('o');Liste=$Liste}; $script:TestInventory }
+function Get-DonanimKaydi { $script:TestInventory }
 function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.lnk' -or $Onay -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return 'TestBackup.json' }
 function Start-SistemDenetimi { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
 # Attach production navigation event handlers, not destructive operation handlers.
 $source = Get-Content (Join-Path $program 'Arayuz\Arayuz.ps1') -Encoding UTF8
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Rapor|Ayar)\.Add_Checked\(' }) {
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil)\.Add_Click\(' -or $_ -match '^\$UI\.KalintiBaslangicGrid\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
@@ -126,9 +130,12 @@ try {
     Assert-Test ($script:TestRemoval -eq 1 -and $script:TestRefresh -eq 1) 'Confirmed orphan button failed to invoke mocked operation/refresh.'
     Set-DonanimTablosu @([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})},[pscustomobject]@{Baslik='Unavailable';Durum='Unknown';Kayitlar=@()})
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 2) 'Hardware category UI failed.'
-    Assert-Test ($UI.DonanimPanel.Children[0].Header -match '\b1\b' -and $UI.DonanimPanel.Children[1].Header -notmatch '\b0\b') 'Hardware counters incorrect.'
-    Show-Sayfa 'Genel'
+    Assert-Test ($UI.DonanimPanel.Children[0] -is [System.Windows.Controls.Border] -and $UI.DonanimPanel.Children[0].Child.Children[0].Text -eq 'CPU') 'Hardware cards not directly visible.'
+    Show-Sayfa 'Donanim'
     $UI.BtnDonanimTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
-    Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $UI.DonanimPanel.Children[0].Header -match 'CPU') 'Hardware scan button failed.'
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $UI.DonanimPanel.Children[0].Child.Children[0].Text -eq 'CPU') 'Hardware scan button failed.'
+    $UI.DonanimPanel.Children.Clear()
+    Show-Sayfa 'Genel'; Show-Sayfa 'Donanim'
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $script:TestScanCount -eq 1) 'Stored inventory not restored without scan.'
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }

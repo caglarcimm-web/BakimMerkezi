@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '4.8'
+$script:Surum   = '4.9'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -161,6 +161,7 @@ function Get-BakimAyarlari {
         RaporuOtomatikAc = $true
         RaporSaklamaGun  = 60
         SeciliAdimlar    = Get-VarsayilanAdimlar
+        HataRaporuIzni  = $false
     }
     $yol = Join-Path $script:Veri 'Ayarlar.json'
     if (Test-Path $yol) {
@@ -169,6 +170,7 @@ function Get-BakimAyarlari {
             foreach ($ad in 'RaporuOtomatikAc', 'RaporSaklamaGun', 'SeciliAdimlar') {
                 if ($null -ne $okunan.$ad) { $varsayilan.$ad = $okunan.$ad }
             }
+            $varsayilan.HataRaporuIzni = ($okunan.HataRaporuIzni -is [bool] -and $okunan.HataRaporuIzni)
         } catch {}
     }
     $varsayilan.SeciliAdimlar = @($varsayilan.SeciliAdimlar)
@@ -178,6 +180,60 @@ function Get-BakimAyarlari {
 function Save-BakimAyarlari($Ayarlar) {
     $yol = Join-Path $script:Veri 'Ayarlar.json'
     $Ayarlar | ConvertTo-Json -Depth 4 | Set-Content -Path $yol -Encoding UTF8
+}
+
+# The public DSN permits event ingestion only. No account token is needed.
+$script:HataDsn = 'https://52f21a861fdf3b119425700eaebec52b@o4512560038543360.ingest.de.sentry.io/4512560099033168'
+$script:HataEndpoint = 'https://o4512560038543360.ingest.de.sentry.io/api/4512560099033168/envelope/'
+$script:HataSonGonderim = @{}
+$script:HataIstekleri = @()
+$script:HataHttp = $null
+
+function New-HataRaporu {
+    param([ValidateSet('Arayuz','ArkaPlan','Baslangic','GeriYukleme','WindowsUpdate','Surucu','Uygulama','Saglik','Temizlik','Rapor','Test')][string]$Bolum,[int]$Kod=0)
+    $id = [guid]::NewGuid().ToString('N')
+    $zaman = [datetime]::UtcNow.ToString('o')
+    $event = @{
+        event_id=$id; timestamp=$zaman; platform='other'; level='error'; release="BakimMerkezi@$script:Surum"
+        message="BakimMerkezi: $Bolum ($Kod)"; tags=@{ bolum=$Bolum; hata_kodu="$Kod" }
+        fingerprint=@('BakimMerkezi',$Bolum,"$Kod")
+        contexts=@{ os=@{ name='Windows'; version=[Environment]::OSVersion.Version.ToString() } }
+        user=@{ ip_address=$null }
+    }
+    # Explicitly disable automatic IP association instead of supplying user data.
+    $payload = $event | ConvertTo-Json -Depth 6 -Compress
+    $header = @{event_id=$id;dsn=$script:HataDsn;sent_at=$zaman} | ConvertTo-Json -Compress
+    $item = @{type='event';length=[Text.Encoding]::UTF8.GetByteCount($payload)} | ConvertTo-Json -Compress
+    "$header`n$item`n$payload`n"
+}
+
+function Send-HataRaporu {
+    param([ValidateSet('Arayuz','ArkaPlan','Baslangic','GeriYukleme','WindowsUpdate','Surucu','Uygulama','Saglik','Temizlik','Rapor','Test')][string]$Bolum,[int]$Kod=0,[switch]$Bekle)
+    try {
+        if (-not (Get-BakimAyarlari).HataRaporuIzni) { return $false }
+        $anahtar = "$Bolum/$Kod"
+        if ($Bolum -ne 'Test' -and $script:HataSonGonderim.ContainsKey($anahtar) -and ((Get-Date)-$script:HataSonGonderim[$anahtar]).TotalMinutes -lt 15) { return $false }
+        $script:HataIstekleri = @($script:HataIstekleri | Where-Object { -not $_.IsCompleted })
+        if ($script:HataIstekleri.Count -ge 4) { return $false }
+        if (-not $script:HataHttp) {
+            Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+            $handler = New-Object System.Net.Http.HttpClientHandler
+            $handler.AllowAutoRedirect = $false
+            $handler.UseCookies = $false
+            $script:HataHttp = New-Object System.Net.Http.HttpClient($handler)
+            $script:HataHttp.Timeout = [timespan]::FromSeconds(5)
+        }
+        $envelope = New-HataRaporu $Bolum $Kod
+        $content = New-Object System.Net.Http.StringContent($envelope,[Text.Encoding]::UTF8,'application/x-sentry-envelope')
+        $task = $script:HataHttp.PostAsync($script:HataEndpoint,$content)
+        $script:HataSonGonderim[$anahtar] = Get-Date
+        if ($Bekle) {
+            $response = $task.GetAwaiter().GetResult()
+            try { return [bool]$response.IsSuccessStatusCode } finally { $response.Dispose(); $content.Dispose() }
+        }
+        $script:HataIstekleri += $task
+        return $true
+    } catch { return $false }
 }
 
 function Get-SonBakimDurumu {
@@ -380,11 +436,30 @@ function Get-DonanimAyrintilari {
     Get-DonanimKategori 'Pil' { Get-CimInstance Win32_Battery -ErrorAction Stop } {
         param($d) New-DonanimSatiri "$($d.Name)" @($(if ($null -ne $d.EstimatedChargeRemaining -and $d.EstimatedChargeRemaining -le 100) { "%$($d.EstimatedChargeRemaining) şarj" }))
     }
-    Get-DonanimKategori 'Bağlı donanımlar ve denetleyiciler' {
-        Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.FriendlyName -and $_.Class -in 'Bluetooth','Camera','Image','HIDClass','Keyboard','Mouse','USB','USBDevice','System','Ports','Modem','Sensor','Biometric','SCSIAdapter','HDC','CDROM','Printer' } | Sort-Object Class,FriendlyName -Unique
-    } {
-        param($d) New-DonanimSatiri "$($d.FriendlyName)" @($d.Class,$(if ($d.Status -eq 'Error') { 'Aygıt hatası bildirildi' }))
+}
+
+function Get-DonanimKaydi {
+    try {
+        $yol = Join-Path $script:Veri 'Donanim.json'
+        if (-not (Test-Path -LiteralPath $yol -PathType Leaf)) { return }
+        $kayit = Get-Content -LiteralPath $yol -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($kayit.Sema -ne 1 -or -not $kayit.Liste -or -not $kayit.Tarih) { return }
+        [void][datetime]::Parse($kayit.Tarih)
+        $kayit
+    } catch { return }
+}
+
+function Save-DonanimKaydi($Liste) {
+    $kayit = [pscustomobject]@{ Sema=1; Tarih=(Get-Date).ToString('o'); Liste=@($Liste) }
+    $yol = Join-Path $script:Veri 'Donanim.json'
+    $gecici = Join-Path $script:Veri ('Donanim-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        $kayit | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $gecici -Encoding UTF8 -ErrorAction Stop
+        if ([IO.File]::Exists($yol)) { [IO.File]::Replace($gecici,$yol,[NullString]::Value) } else { [IO.File]::Move($gecici,$yol) }
+    } finally {
+        if ([IO.File]::Exists($gecici)) { [IO.File]::Delete($gecici) }
     }
+    $kayit
 }
 
 # =====================================================================================
@@ -787,6 +862,7 @@ function Invoke-BakimAdimlari {
                 'Temizlik'      { Invoke-Temizlik -RaporSaklamaGun $RaporSaklamaGun -GeriDonusumBosalt:$GeriDonusumBosalt }
             }
         } catch {
+            [void](Send-HataRaporu -Bolum $sira[$i] -Kod $_.Exception.HResult)
             Hata "$($adlar[$sira[$i]]) adımında beklenmeyen hata: $($_.Exception.Message)"
         }
         $adimSonuc = @($script:Ozet.ToArray() | Select-Object -Skip $once)
@@ -810,7 +886,7 @@ function Invoke-BakimAdimlari {
         Sure          = ('{0} dk {1} sn' -f [int][math]::Floor($sure.TotalMinutes), $sure.Seconds)
         RaporYolu     = $null
     }
-    try { $sonuc.RaporYolu = Write-BakimRaporu -Sonuc $sonuc } catch { Uyari "Rapor yazılamadı: $($_.Exception.Message)" }
+    try { $sonuc.RaporYolu = Write-BakimRaporu -Sonuc $sonuc } catch { [void](Send-HataRaporu -Bolum Rapor -Kod $_.Exception.HResult); Uyari "Rapor yazılamadı: $($_.Exception.Message)" }
     $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
     $sonuc.Ozet = $script:Ozet.ToArray()
     try { Save-SonBakimDurumu $sonuc } catch { Uyari "Son bakım durumu kaydedilemedi: $($_.Exception.Message)" }

@@ -124,6 +124,7 @@ if ($Otomatik) {
 try {
     . (Join-Path $Kok 'Arayuz\Arayuz.ps1')
 } catch {
+    [void](Send-HataRaporu -Bolum Baslangic -Kod $_.Exception.HResult -Bekle)
     Show-BaslangicHatasi ("Arayüz açılamadı:`n$($_.Exception.Message)`n`n$($_.InvocationInfo.PositionMessage)`n`n" +
                           "Arayüzsüz bakım için: BakimMerkezi.exe -Otomatik")
     exit 1

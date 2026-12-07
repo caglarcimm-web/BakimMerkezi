@@ -53,7 +53,7 @@ $modul = Get-Module BakimMotoru
     function Get-PhysicalDisk { [CmdletBinding()]param() [pscustomobject]@{FriendlyName='Test SSD';Size=1TB;MediaType='SSD';BusType='NVMe';FirmwareVersion='1'} }
     function Get-PnpDevice { [CmdletBinding()]param([switch]$PresentOnly) [pscustomobject]@{FriendlyName='Test USB';Class='USB';Status='OK'} }
     $donanim = @(Get-DonanimAyrintilari)
-    if ($donanim.Count -ne 11 -or @($donanim | Where-Object { $_.Kayitlar.Count -gt 0 }).Count -ne 9) { throw 'Donanim kategorileri eksik.' }
+    if ($donanim.Count -ne 10 -or @($donanim | Where-Object { $_.Kayitlar.Count -gt 0 }).Count -ne 8) { throw 'Donanim kategorileri eksik.' }
     if (-not ($donanim | Where-Object { $_.Kayitlar.Bilgi -match 'DDR4' })) { throw 'RAM bilgisi hatali.' }
     if (-not ($donanim | Where-Object { $_.Kayitlar.Ad -contains 'Test' })) { throw 'Monitor bilgisi hatali.' }
     $hataKategori = Get-DonanimKategori 'Unavailable' { throw 'Test' } { param($d) $d }
@@ -103,6 +103,48 @@ $modul = Get-Module BakimMotoru
     } finally { $script:BaslangicKaynaklari = $gercekKaynaklar }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
+$inventoryTest = Join-Path ([IO.Path]::GetTempPath()) ('BakimInventory-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($inventoryTest)
+try {
+    & (Get-Module BakimMotoru) {
+        param($dir)
+        $oldData=$script:Veri
+        try {
+            $script:Veri=$dir
+            if ((Get-BakimAyarlari).HataRaporuIzni) { throw 'Telemetry enabled by default.' }
+            if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Telemetry sent without consent.' }
+            $envelope = (New-HataRaporu -Bolum Test -Kod 123) -split "`n"
+            $header = $envelope[0] | ConvertFrom-Json
+            $item = $envelope[1] | ConvertFrom-Json
+            $event = $envelope[2] | ConvertFrom-Json
+            if ($header.event_id -ne $event.event_id -or $item.length -ne [Text.Encoding]::UTF8.GetByteCount($envelope[2]) -or $event.tags.hata_kodu -ne '123' -or $event.user.ip_address) { throw 'Invalid telemetry envelope.' }
+            if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
+            $ayar = Get-BakimAyarlari; $ayar.HataRaporuIzni=$true; Save-BakimAyarlari $ayar
+            if (-not (Get-BakimAyarlari).HataRaporuIzni) { throw 'Consent not persisted.' }
+            # Synthetic event only, on the dedicated development PR, never on release or normal CI.
+            if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_HEAD_REF -eq 'donanim-kalici-envanter') {
+                if (-not (Send-HataRaporu -Bolum Test -Kod 49 -Bekle)) { throw 'Sentry synthetic event delivery failed.' }
+                Write-Host 'Sentry synthetic event accepted.'
+            }
+            $ayar.HataRaporuIzni=$false; Save-BakimAyarlari $ayar
+            if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Revoked consent ignored.' }
+            if (Get-DonanimKaydi) { throw 'Unexpected initial inventory.' }
+            $sample=@([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='First';Bilgi='8 cores'})})
+            Save-DonanimKaydi $sample | Out-Null
+            if ((Get-DonanimKaydi).Liste[0].Kayitlar[0].Ad -ne 'First') { throw 'Inventory persistence failed.' }
+            $sample[0].Kayitlar[0].Ad='Second'
+            Save-DonanimKaydi $sample | Out-Null
+            if ((Get-DonanimKaydi).Liste[0].Kayitlar[0].Ad -ne 'Second') { throw 'Inventory replacement failed.' }
+            [IO.File]::WriteAllText((Join-Path $dir 'Donanim.json'),'invalid json')
+            if (Get-DonanimKaydi) { throw 'Corrupt inventory accepted.' }
+        } finally { $script:Veri=$oldData }
+    } $inventoryTest
+} finally {
+    [IO.File]::Delete((Join-Path $inventoryTest 'Donanim.json'))
+    [IO.File]::Delete((Join-Path $inventoryTest 'Ayarlar.json'))
+    [IO.Directory]::Delete($inventoryTest)
+}
+Write-Host 'Hardware inventory persistence passed.'
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8
@@ -112,7 +154,7 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
     & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
     $donanimGercek = @(Get-DonanimAyrintilari)
-    if ($donanimGercek.Count -ne 11) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
+    if ($donanimGercek.Count -ne 10) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
     if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
     # Isolated CI registry fixture; never points to the host's actual startup keys.
     $testRoot = 'HKCU:\Software\BakimMerkezi-Integration-' + [guid]::NewGuid().ToString('N')
