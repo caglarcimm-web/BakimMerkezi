@@ -137,7 +137,7 @@ function Complete-Is {
 
     if ($is.Durduruldu) {
         Add-LogSatiri ([pscustomobject]@{ Tur = 'UYARI'; Metin = 'İşlem kullanıcı tarafından durduruldu.'; Zaman = Get-Date })
-        if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Durduruldu' }
+        if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Kullanıcı tarafından durduruldu'; $UI.BakimIlerleme.IsIndeterminate = $false }
         $script:SonOzetZamani = [datetime]::MinValue   # yarım kalan özet bir dahaki açılışta yenilensin
         if ($is.Baslik -like '*uygulama*kaldır*') { Start-GereksizTarama }
         return
@@ -147,10 +147,12 @@ function Complete-Is {
         $ilkSatir = ("$($Sync.Hata)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
         Add-LogSatiri ([pscustomobject]@{ Tur = 'HATA'; Metin = "Beklenmeyen hata: $ilkSatir"; Zaman = Get-Date })
         Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: Raporlar\Hata.log" 'Error'
-        if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Bakım tamamlanamadı.' }
+        if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Bakım tamamlanamadı.'; $UI.BakimIlerleme.IsIndeterminate = $false }
         if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
+        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = 'F5 ile yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
         if ($is.Baslik -like 'Uygulamalar*') { $UI.UygulamaOzet.Text = 'Uygulama işlemi tamamlanamadı.' }
         if ($is.Baslik -like 'Başlangıç*') { $UI.BaslangicOzet.Text = 'Başlangıç taraması tamamlanamadı.' }
+        if ($is.Baslik -like 'Gereksiz uygulamalar*') { $UI.GereksizOzet.Text = 'Tarama tamamlanamadı.' }
         return
     }
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
@@ -160,6 +162,7 @@ $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', '
                            'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
+    $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
     # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
@@ -182,11 +185,15 @@ $script:TurStili = @{
     BILGI = @(0xE76C, '#9CA3AF')
     HAM   = @(0xE756, '#9CA3AF')
     ADIM  = @(0xE768, '#2563EB')
+    ADIMSONUC = @(0xE73E, '#64748B')
 }
 
 function Add-LogSatiri($o) {
     $stil = $script:TurStili[$o.Tur]
     if (-not $stil) { $stil = $script:TurStili['BILGI'] }
+    if ($o.Tur -eq 'ADIMSONUC') {
+        $stil = if ($o.Metin -like '*Hata bildirildi') { @(0xEA39,'#DC2626') } elseif ($o.Metin -like '*Uyarıyla tamamlandı') { @(0xE7BA,'#D97706') } else { @(0xE73E,'#16A34A') }
+    }
 
     $izgara = New-Object System.Windows.Controls.Grid
     foreach ($g in 22, 62) { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new($g); $izgara.ColumnDefinitions.Add($c) }
@@ -222,10 +229,16 @@ function Add-LogSatiri($o) {
 function Show-MesajNesnesi($o) {
     switch ($o.Tur) {
         'ILERLEME' {
-            $UI.BakimIlerleme.Value = [math]::Max(0, $o.Yuzde)
             $UI.BakimAdimMetni.Text = $o.Metin
-            $UI.DurumIlerleme.IsIndeterminate = $false
-            $UI.DurumIlerleme.Value = [math]::Max(0, $o.Yuzde)
+            $belirsiz = $o.Yuzde -lt 0
+            $UI.BakimIlerleme.IsIndeterminate = $belirsiz
+            $UI.DurumIlerleme.IsIndeterminate = $belirsiz
+            if ($belirsiz) { $UI.BakimYuzdeMetni.Text = '' }
+            else {
+                $UI.BakimIlerleme.Value = [math]::Max(0,$o.Yuzde)
+                $UI.DurumIlerleme.Value = [math]::Max(0,$o.Yuzde)
+                $UI.BakimYuzdeMetni.Text = "%$([math]::Round([math]::Max(0,$o.Yuzde)))"
+            }
             $UI.DurumMetni.Text = "Bakım · $($o.Metin)"
         }
         default {
@@ -240,8 +253,12 @@ function Show-MesajNesnesi($o) {
 
 function Receive-Kuyruk {
     $o = $null; $n = 0
-    while ($n -lt 400 -and $Sync.Kuyruk.TryDequeue([ref]$o)) { Show-MesajNesnesi $o; $n++ }
-    if ($n -gt 0 -and $UI.LogListe.Items.Count -gt 0) { $UI.LogListe.ScrollIntoView($UI.LogListe.Items[$UI.LogListe.Items.Count - 1]) }
+    while ($n -lt 80 -and $Sync.Kuyruk.TryDequeue([ref]$o)) { Show-MesajNesnesi $o; $n++ }
+    if ($n -gt 0 -and $UI.SayfaBakim.IsVisible -and $UI.LogListe.Items.Count -gt 0) {
+        for ($i = $UI.LogListe.Items.Count - 1; $i -ge 0; $i--) {
+            if ($UI.LogListe.Items[$i].Visibility -eq 'Visible') { $UI.LogListe.ScrollIntoView($UI.LogListe.Items[$i]); break }
+        }
+    }
 }
 
 $Zamanlayici = New-Object System.Windows.Threading.DispatcherTimer
@@ -249,7 +266,11 @@ $Zamanlayici.Interval = [TimeSpan]::FromMilliseconds(150)
 $Zamanlayici.Add_Tick({
     try {
         Receive-Kuyruk
-        if ($script:Is -and $script:Is.Handle.IsCompleted) { Complete-Is }
+        if ($script:Is -and $script:Is.Baslik -eq 'Bakım' -and $script:BakimBaslangic) {
+            $sure = (Get-Date) - $script:BakimBaslangic
+            $UI.BakimSureMetni.Text = "Geçen süre: $([int][math]::Floor($sure.TotalMinutes)) dk $($sure.Seconds) sn"
+        }
+        if ($script:Is -and $script:Is.Handle.IsCompleted -and $Sync.Kuyruk.IsEmpty) { Complete-Is }
     } catch { Write-HataGunlugu ($_ | Out-String) }
 })
 
@@ -290,7 +311,7 @@ function Start-SistemOzeti {
 function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$Deger) {
     $g = New-Object System.Windows.Controls.Grid
     $g.Margin = '0,0,0,6'
-    foreach ($w in 'Auto', '*', 'Auto') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1, $(if ($w -eq '*') { 'Star' } else { 'Auto' })); $g.ColumnDefinitions.Add($c) }
+    foreach ($w in 'Auto', '*', '*') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1, $(if ($w -eq '*') { 'Star' } else { 'Auto' })); $g.ColumnDefinitions.Add($c) }
     $i = New-Ikon $Ikon $Renk 13; $i.Margin = '0,1,8,0'
     $b = New-Metin $Baslik '#1A1A1A'
     $d = New-Metin $Deger $Renk 12 'SemiBold'; $d.TextAlignment = 'Right'; $d.Margin = '12,0,0,0'
@@ -309,10 +330,19 @@ function Update-GenelBakis($o) {
     elseif ($o.Puan -ge 65) { $renk = '#D97706'; $baslik = 'Birkaç konuya dikkat edin' }
     else                    { $renk = '#DC2626'; $baslik = 'Bakım gerekiyor' }
     $UI.PuanHalka.Stroke = Get-Firca $renk
+    $oran = [math]::Max(0,[math]::Min(100,[double]$o.Puan)) / 100
+    $UI.PuanHalka.Visibility = if ($oran -gt 0) { 'Visible' } else { 'Collapsed' }
+    $dash = [System.Windows.Media.DoubleCollection]::new()
+    if ($oran -lt 1) { $dash.Add([math]::Max(0.01,31.86*$oran)); $dash.Add([math]::Max(0.01,31.86*(1-$oran))) }
+    $UI.PuanHalka.StrokeDashArray = $dash
     $UI.PuanMetin.Foreground = Get-Firca $renk
     $UI.PuanBaslik.Text = $baslik
     $sayi = @($o.Oneriler).Count
-    $UI.PuanAciklama.Text = if ($sayi) { "$sayi öneri var. Ayrıntılar aşağıdaki Öneriler bölümünde." } else { 'Şu an yapmanız gereken bir şey yok.' }
+    $eksik = ($null -eq $o.DefenderAcik) -or (-not @($o.FizikselDisk).Count) -or (@($o.FizikselDisk | Where-Object { $_.Saglik -notin 'Healthy','Warning','Unhealthy' }).Count -gt 0)
+    $UI.PuanAciklama.Text = if ($sayi) { "$sayi dikkat edilmesi gereken durum var." } else { 'Denetlenen alanlarda dikkat gerektiren durum görülmedi.' }
+    if ($eksik) { $UI.PuanAciklama.Text += ' Bazı sağlık bilgileri doğrulanamadı.' }
+    if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'İncelenecek durumlar var' }
+    elseif ($eksik -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'Denetim kısmen tamamlandı' }
 
     # Son bakım
     if ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])) {
@@ -320,11 +350,14 @@ function Update-GenelBakis($o) {
         $gun = [int]((Get-Date).Date - $t.Date).TotalDays
         $once = if ($gun -eq 0) { 'bugün' } elseif ($gun -eq 1) { 'dün' } else { "$gun gün önce" }
         $UI.SonBakimMetni.Text = "$($t.ToString('dd.MM.yyyy HH:mm')) ($once)"
-        $UI.SonBakimDetay.Text = "$($o.SonBakim.Hata) hata · $($o.SonBakim.Uyari) uyarı · $($o.SonBakim.BekleyenSayisi) uygulama güncellemesi bekliyor"
+        $UI.SonBakimDetay.Text = Get-SonBakimOzetMetni $o.SonBakim
         $script:SonRapor = $o.SonBakim.Rapor
+        $UI.BtnSonRaporGenel.Visibility = if ($script:SonRapor -and (Test-Path -LiteralPath $script:SonRapor -PathType Leaf)) { 'Visible' } else { 'Collapsed' }
     } else {
         $UI.SonBakimMetni.Text = 'Henüz bakım yapılmadı'
         $UI.SonBakimDetay.Text = 'İlk bakım 20-60 dakika sürebilir.'
+        $script:SonRapor = $null
+        $UI.BtnSonRaporGenel.Visibility = 'Collapsed'
     }
 
     # Sistem
@@ -339,7 +372,7 @@ function Update-GenelBakis($o) {
 
     # Güvenlik ve durum
     $UI.DurumPanel.Children.Clear()
-    if ($null -eq $o.DefenderAcik) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Virüs koruması' 'Başka antivirüs')) | Out-Null }
+    if ($null -eq $o.DefenderAcik) { $mod = if ($o.DefenderModu -match 'Passive') { 'Pasif mod' } else { 'Doğrulanamadı' }; $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Windows Defender' $mod)) | Out-Null }
     elseif ($o.DefenderAcik)       { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#16A34A' 'Windows Defender' 'Açık')) | Out-Null }
     else                           { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#DC2626' 'Windows Defender' 'KAPALI')) | Out-Null }
     if ($null -ne $o.DefenderImzaGun) {
@@ -356,6 +389,7 @@ function Update-GenelBakis($o) {
 
     # Diskler
     $UI.DiskPanel.Children.Clear()
+    if (-not @($o.Diskler).Count) { [void]$UI.DiskPanel.Children.Add((New-Metin 'Sürücü kullanım bilgisi alınamadı.' '#6B7280')) }
     foreach ($d in $o.Diskler) {
         $s = New-Object System.Windows.Controls.StackPanel
         $s.Margin = '0,0,0,8'
@@ -363,6 +397,9 @@ function Update-GenelBakis($o) {
         $sol = New-Metin ("$($d.Harf)  $($d.Etiket)".Trim()) '#1A1A1A' 12 'SemiBold'
         $sag = New-Metin "$($d.BosGB) GB boş / $($d.ToplamGB) GB" '#5F5F5F' 12
         $sag.HorizontalAlignment = 'Right'
+        foreach ($w in 'Star','Star') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1,$w); $ust.ColumnDefinitions.Add($c) }
+        [System.Windows.Controls.Grid]::SetColumn($sag,1)
+        $sag.TextAlignment = 'Right'; $sag.Margin = '8,0,0,0'
         [void]$ust.Children.Add($sol); [void]$ust.Children.Add($sag)
         $cubuk = New-Object System.Windows.Controls.ProgressBar
         $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = $d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
@@ -376,13 +413,16 @@ function Update-GenelBakis($o) {
         $ek = @()
         if ($f.Sicaklik) { $ek += "$($f.Sicaklik)°C" }
         if ($null -ne $f.Asinma) { $ek += "aşınma %$($f.Asinma)" }
-        $deger = $(if ($saglikli) { 'Sağlıklı' } else { "Sorunlu ($($f.Saglik))" })
+        $sorunlu = $f.Saglik -in 'Warning','Unhealthy'
+        $deger = $(if ($saglikli) { 'Sağlıklı' } elseif ($sorunlu) { 'İnceleyin' } else { 'Doğrulanamadı' })
         if ($ek.Count) { $deger += ' · ' + ($ek -join ' · ') }
-        [void]$UI.DiskPanel.Children.Add((New-DurumSatiri 0xEDA2 $(if ($saglikli) { '#16A34A' } else { '#DC2626' }) $f.Ad $deger))
+        [void]$UI.DiskPanel.Children.Add((New-DurumSatiri 0xEDA2 $(if ($saglikli) { '#16A34A' } elseif ($sorunlu) { '#DC2626' } else { '#6B7280' }) $f.Ad $deger))
     }
+    if (-not @($o.FizikselDisk).Count) { [void]$UI.DiskPanel.Children.Add((New-Metin 'Fiziksel disk sağlık bilgisi alınamadı.' '#6B7280')) }
 
     # Öneriler
     $UI.OneriPanel.Children.Clear()
+    $UI.OneriKart.Visibility = if ($sayi) { 'Visible' } else { 'Collapsed' }
     if (@($o.Oneriler).Count -eq 0) {
         [void]$UI.OneriPanel.Children.Add((New-DurumSatiri 0xE73E '#16A34A' 'Her şey yolunda, öneri yok.' ''))
     } else {
@@ -438,6 +478,7 @@ $script:AdimKutulari = [ordered]@{
 $script:SonRapor = $null
 
 function Start-Bakim {
+    if ($script:Is) { return }
     $adimlar = @($script:AdimKutulari.Keys | Where-Object { $UI[$script:AdimKutulari[$_]].IsChecked })
     if ($adimlar.Count -eq 0) { Show-Kutu 'Lütfen en az bir bakım adımı seçin.' 'Warning'; return }
     if ($UI.AdimGeriDonusum.IsChecked -and ($adimlar -contains 'Temizlik') -and
@@ -452,6 +493,10 @@ Devam edilsin mi?')) { return }
     $UI.LogListe.Items.Clear()
     $UI.SonucBant.Visibility = 'Collapsed'
     $UI.BakimIlerleme.Value = 0
+    $UI.BakimIlerleme.IsIndeterminate = $false
+    $UI.BakimYuzdeMetni.Text = '%0'
+    $UI.BakimSureMetni.Text = 'Geçen süre: 0 dk 0 sn'
+    $script:BakimBaslangic = Get-Date
     $UI.BakimAdimMetni.Text = 'Başlatılıyor...'
     $UI.MenuBakim.IsChecked = $true
 
@@ -465,7 +510,10 @@ function Complete-Bakim {
     $s = $Sync.Sonuc
     if (-not $s) { return }
     $UI.BakimIlerleme.Value = 100
+    $UI.BakimIlerleme.IsIndeterminate = $false
     $UI.BakimAdimMetni.Text = "Tamamlandı · süre $($s.Sure)"
+    $UI.BakimYuzdeMetni.Text = '%100'
+    $UI.BakimSureMetni.Text = "Toplam süre: $($s.Sure)"
     $script:SonRapor = $s.RaporYolu
 
     if ($s.Hata) {
@@ -476,16 +524,18 @@ function Complete-Bakim {
         $UI.SonucBaslik.Text = "Bakım tamamlandı: $($s.Uyari) uyarı var"
     } else {
         $UI.SonucBant.Background = Get-Firca '#ECFDF5'; $UI.SonucBant.BorderBrush = Get-Firca '#A7F3D0'
-        $UI.SonucBaslik.Text = 'Bakım tamamlandı, her şey yolunda'
+        $UI.SonucBaslik.Text = 'Seçilen bakım adımları tamamlandı'
     }
-    $parcalar = @("$($s.Hata) hata", "$($s.Uyari) uyarı")
-    if (@($s.Bekleyen).Count) { $parcalar += "$(@($s.Bekleyen).Count) uygulamanın güncellemesi var" }
-    $parcalar += "süre $($s.Sure)"
-    $UI.SonucMetin.Text = $parcalar -join ' · '
+    $UI.SonucMetin.Text = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=$s.Hata;Uyari=$s.Uyari;BekleyenSayisi=@($s.Bekleyen).Count})
+    $UI.BtnSonucRapor.Visibility = if ($s.RaporYolu -and (Test-Path -LiteralPath $s.RaporYolu -PathType Leaf)) { 'Visible' } else { 'Collapsed' }
     $UI.BtnYenidenBaslat.Visibility = if ($s.YenidenBaslat) { 'Visible' } else { 'Collapsed' }
     $UI.SonucBant.Visibility = 'Visible'
 
-    if (@($s.Bekleyen).Count) { Set-UygulamaTablosu $s.Bekleyen }
+    if (@($s.Bekleyen).Count) { $Sync.Denetlenemedi = $false; Set-UygulamaTablosu $s.Bekleyen }
+    elseif ($s.Adimlar -contains 'Uygulama') {
+        $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
+        $UI.UygulamaOzet.Text = 'Bakım sonrası güncelleme durumunu görmek için yeniden tarayın.'
+    }
 
     $ayar = Get-BakimAyarlari
     if ($ayar.RaporuOtomatikAc -and $s.RaporYolu -and (Test-Path $s.RaporYolu)) { Update-RaporListesi; Show-RaporIcinde $s.RaporYolu }
@@ -507,7 +557,7 @@ function Set-UygulamaTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
     foreach ($k in 'Ad', 'Kurulu', 'Yeni', 'Tur', 'Id') { [void]$t.Columns.Add($k, [string]) }
-    foreach ($p in @($Liste)) {
+    foreach ($p in @($Liste | Where-Object { $_ } | Sort-Object @{e={ $_.Tur -ne 'Temel' }},Ad)) {
         if (-not $p) { continue }
         $r = $t.NewRow()
         $r['Sec'] = ($p.Tur -eq 'Temel')
@@ -521,11 +571,16 @@ function Set-UygulamaTablosu($Liste) {
 
     $temel = @($Liste | Where-Object { $_ -and $_.Tur -eq 'Temel' }).Count
     $toplam = $t.Rows.Count
+    $turler = @()
+    if ($temel) { $turler += "$temel temel" }
+    if ($toplam -gt $temel) { $turler += "$($toplam - $temel) diğer" }
     $UI.UygulamaOzet.Text = if ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi. İşlem kaydını kontrol edin ve tekrar deneyin.' }
-                             elseif ($toplam -eq 0) { 'Tüm uygulamalar güncel.' } else { "$toplam uygulamanın yeni sürümü var ($temel temel, $($toplam - $temel) diğer)." }
+                             elseif ($toplam -eq 0) { 'Taranan uygulamalarda yeni sürüm bulunmadı.' } else { "$toplam uygulamanın yeni sürümü var ($($turler -join ', '))." }
 }
 
 function Start-UygulamaTarama {
+    if ($script:Is) { return }
+    $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
     $UI.UygulamaOzet.Text = 'Uygulamalar taranıyor...'
     [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod {
         $Sync.Denetlenemedi = $true
@@ -536,6 +591,7 @@ function Start-UygulamaTarama {
 }
 
 function Start-SeciliGuncelleme {
+    if ($script:Is) { return }
     if (-not $script:UygulamaTablosu) { Show-Kutu 'Önce "Tara" ile uygulamaları listeleyin.'; return }
     [void]$UI.UygulamaGrid.CommitEdit(); [void]$UI.UygulamaGrid.CommitEdit()
     $secili = @($script:UygulamaTablosu.Rows | Where-Object { $_['Sec'] -eq $true } |
@@ -543,6 +599,7 @@ function Start-SeciliGuncelleme {
     if ($secili.Count -eq 0) { Show-Kutu 'Güncellenecek uygulama seçmediniz.' 'Warning'; return }
     $adlar = ($secili | ForEach-Object { "• $($_.Ad)" }) -join "`n"
     if (-not (Confirm-Kutu "Şu uygulamalar güncellenecek:`n`n$adlar`n`nAçık olanları kapatmanız önerilir. Devam edilsin mi?")) { return }
+    $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
     $UI.UygulamaOzet.Text = 'Seçilen uygulamalar güncelleniyor...'
     [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili `
         -Kod {
@@ -567,9 +624,11 @@ $script:AramaTablosu = $null
 $script:SonArama = ''
 
 function Start-ProgramArama {
+    if ($script:Is) { return }
     $aranan = $UI.AramaKutusu.Text.Trim()
     if ($aranan.Length -lt 3) { Show-Kutu 'En az 3 harf yazın (örn: Chrome, Steam, Path of).' 'Warning'; return }
     $script:SonArama = $aranan
+    $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
     [void](Start-Is -Baslik "'$aranan' aranıyor" -Parametre $aranan -Kod { $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
 
@@ -638,15 +697,20 @@ function Set-GereksizTablosu($Liste) {
     $script:GereksizTablosu = $t
     $UI.GereksizGrid.ItemsSource = $t.DefaultView
     $oneri = @($Liste | Where-Object { $_ -and $_.Oneri -eq 'Önerilir' }).Count
-    $UI.GereksizOzet.Text = if ($t.Rows.Count -eq 0) { 'Kaldırılabilecek gereksiz uygulama bulunamadı.' } else { "$($t.Rows.Count) uygulama bulundu; $oneri tanesinin kaldırılması önerilir." }
+    $UI.GereksizOzet.Text = if ($t.Rows.Count -eq 0) { 'Kaldırma listesinde uygulama bulunamadı.' }
+        elseif ($oneri) { "$($t.Rows.Count) uygulama bulundu; $oneri tanesi öneri listesinde." }
+        else { "$($t.Rows.Count) isteğe bağlı uygulama bulundu." }
 }
 
 function Start-GereksizTarama {
+    if ($script:Is) { return }
+    $script:GereksizTablosu = $null; $UI.GereksizGrid.ItemsSource = $null
     $UI.GereksizOzet.Text = 'Taranıyor...'
     [void](Start-Is -Baslik 'Gereksiz uygulamalar taranıyor' -Kod { $Sync.Sonuc = Get-GereksizUygulamalar } -Bitince { Set-GereksizTablosu $Sync.Sonuc })
 }
 
 function Start-GereksizKaldirma {
+    if ($script:Is) { return }
     if (-not $script:GereksizTablosu) { Show-Kutu 'Önce "Tara" ile listeyi oluşturun.'; return }
     [void]$UI.GereksizGrid.CommitEdit(); [void]$UI.GereksizGrid.CommitEdit()
     $secili = @($script:GereksizTablosu.Rows | Where-Object { $_['Sec'] -eq $true } |
@@ -719,6 +783,8 @@ function Set-BaslangicTablosu($Liste) {
         else { "$($acik.Count) program açılışta başlıyor; kapatılması önerilen yok." }
 }
 function Start-BaslangicTarama {
+    if ($script:Is) { return }
+    $script:BaslangicTablosu = $null; $UI.BaslangicGrid.ItemsSource = $null
     $UI.BaslangicOzet.Text = 'Taranıyor...'
     [void](Start-Is -Baslik 'Başlangıç programları okunuyor' -Kod { $Sync.Sonuc = Get-BaslangicProgramlari } -Bitince { Set-BaslangicTablosu $Sync.Sonuc })
 }
@@ -757,7 +823,12 @@ function Start-SistemDenetimi {
         $UI.HizmetGrid.ItemsSource = @($Sync.Sonuc.Hizmetler)
         $UI.KalintiBaslangicGrid.ItemsSource = @($Sync.Sonuc.Kalintilar)
         $incele = @($Sync.Sonuc.Hizmetler | Where-Object Incele).Count
-        $UI.SistemDenetimOzet.Text = "$(@($Sync.Sonuc.Hizmetler).Count) hizmet; $incele inceleme adayı; $(@($Sync.Sonuc.Kalintilar).Count) başlangıç kalıntısı adayı."
+        $parcalar = @("$(@($Sync.Sonuc.Hizmetler).Count) hizmet incelendi")
+        if ($incele) { $parcalar += "$incele inceleme adayı" }
+        $kalinti = @($Sync.Sonuc.Kalintilar).Count
+        if ($kalinti) { $parcalar += "$kalinti başlangıç kalıntısı adayı" }
+        if (-not ($incele -or $kalinti)) { $parcalar += 'İnceleme adayı bulunmadı' }
+        $UI.SistemDenetimOzet.Text = $parcalar -join ' · '
     })
 }
 
@@ -802,6 +873,7 @@ function Start-GuncellemeKurulumu($Yeni) {
 
 # ------------------------------------------------------------ Raporlar ----------
 function Update-RaporListesi {
+    $secili = if ($UI.RaporGrid.SelectedItem) { "$($UI.RaporGrid.SelectedItem.Row['Yol'])" } else { '' }
     $t = New-Object System.Data.DataTable
     foreach ($k in 'Tarih', 'Dosya', 'BoyutKB', 'Yol') { [void]$t.Columns.Add($k, [string]) }
     foreach ($r in Get-RaporListesi) {
@@ -809,13 +881,16 @@ function Update-RaporListesi {
         $t.Rows.Add($s)
     }
     $UI.RaporGrid.ItemsSource = $t.DefaultView
-    if ($t.Rows.Count) { $UI.RaporGrid.SelectedIndex = 0 } else { Show-RaporOnizleme $null }
+    if ($t.Rows.Count) {
+        $eski = @($UI.RaporGrid.Items | Where-Object { $_.Row['Yol'] -eq $secili } | Select-Object -First 1)
+        if ($eski.Count) { $UI.RaporGrid.SelectedItem = $eski[0] } else { $UI.RaporGrid.SelectedIndex = 0 }
+    } else { Show-RaporOnizleme $null }
 }
 
 # Raporu programın içinde gösterir (Windows'un yerleşik tarayıcı bileşeniyle)
 $script:GosterilenRapor = $null
 function Show-RaporOnizleme([string]$Yol) {
-    $var = $Yol -and (Test-Path -LiteralPath $Yol)
+    $var = $Yol -and (Test-Path -LiteralPath $Yol -PathType Leaf)
     $UI.RaporCerceve.Visibility = if ($var) { 'Visible' } else { 'Collapsed' }
     $UI.RaporBos.Visibility     = if ($var) { 'Collapsed' } else { 'Visible' }
     $UI.BtnRaporAc.IsEnabled    = [bool]$var

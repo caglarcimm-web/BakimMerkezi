@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '4.7'
+$script:Surum   = '4.7.1'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -186,6 +186,17 @@ function Get-SonBakimDurumu {
     try { return (Get-Content $yol -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
 }
 
+function Get-SonBakimOzetMetni($SonBakim) {
+    if (-not $SonBakim) { return 'Henüz bakım kaydı yok.' }
+    $parcalar = New-Object 'System.Collections.Generic.List[string]'
+    if ($SonBakim.Hata -gt 0) { $parcalar.Add("$($SonBakim.Hata) hata") }
+    if ($SonBakim.Uyari -gt 0) { $parcalar.Add("$($SonBakim.Uyari) uyarı") }
+    if ($SonBakim.BekleyenSayisi -gt 0) { $parcalar.Add("$($SonBakim.BekleyenSayisi) uygulama güncellemesi bulundu") }
+    if ($parcalar.Count) { return ($parcalar.ToArray() -join ' · ') }
+    if ($null -ne $SonBakim.Hata -and $null -ne $SonBakim.Uyari -and $null -ne $SonBakim.BekleyenSayisi) { return 'Bakımda bildirilen sorun yok.' }
+    return 'Sonuç ayrıntıları bulunamadı.'
+}
+
 function Save-SonBakimDurumu($Sonuc) {
     $yol = Join-Path $script:Veri 'Durum.json'
     [pscustomobject]@{
@@ -194,7 +205,7 @@ function Save-SonBakimDurumu($Sonuc) {
         Uyari          = $Sonuc.Uyari
         BekleyenSayisi = $Sonuc.Bekleyen.Count
         Rapor          = $Sonuc.RaporYolu
-    } | ConvertTo-Json | Set-Content -Path $yol -Encoding UTF8
+    } | ConvertTo-Json | Set-Content -LiteralPath $yol -Encoding UTF8 -ErrorAction Stop
 }
 
 # =====================================================================================
@@ -206,9 +217,10 @@ function Test-YenidenBaslatmaBekliyor {
 }
 
 function Get-SistemOzeti {
-    $os  = Get-CimInstance Win32_OperatingSystem
-    $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-    $cs  = Get-CimInstance Win32_ComputerSystem
+    $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    $cs  = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    if (-not $os -or -not $os.TotalVisibleMemorySize -or -not $os.LastBootUpTime) { throw 'Sistem bilgileri doğrulanamadı.' }
     $nt  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
     $acik = (Get-Date) - $os.LastBootUpTime
 
@@ -240,11 +252,12 @@ function Get-SistemOzeti {
         }
     })
 
-    $defAcik = $null; $defImzaGun = $null
+    $defAcik = $null; $defImzaGun = $null; $defModu = 'Bilinmiyor'
     try {
         $mp = Get-MpComputerStatus -ErrorAction Stop
         # Başka antivirüs varken Defender pasif çalışır; bu "kapalı" değildir
-        $defAcik = if ($mp.AMRunningMode -and "$($mp.AMRunningMode)" -ne 'Normal') { $null } else { [bool]$mp.RealTimeProtectionEnabled }
+        $defModu = if ($mp.AMRunningMode) { "$($mp.AMRunningMode)" } elseif ($null -ne $mp.RealTimeProtectionEnabled) { 'Normal' } else { 'Bilinmiyor' }
+        if ($defModu -eq 'Normal' -and $null -ne $mp.RealTimeProtectionEnabled) { $defAcik = [bool]$mp.RealTimeProtectionEnabled }
         if ($null -ne $defAcik -and $mp.AntivirusSignatureLastUpdated) { $defImzaGun = [int]((Get-Date) - $mp.AntivirusSignatureLastUpdated).TotalDays }
     } catch {}
 
@@ -274,11 +287,11 @@ function Get-SistemOzeti {
         Diskler        = $diskler
         FizikselDisk   = $fiziksel
         DefenderAcik   = $defAcik
+        DefenderModu   = $defModu
         DefenderImzaGun = $defImzaGun
         YenidenBaslat  = Test-YenidenBaslatmaBekliyor
         SonBakim       = Get-SonBakimDurumu
         Haftalik       = Get-HaftalikBakim
-        GereksizSayisi = @(Get-GereksizUygulamalar | Where-Object { $_.Oneri -eq 'Önerilir' }).Count
         Puan           = 100
         Oneriler       = @()
     }
@@ -303,17 +316,8 @@ function Set-SaglikPuani($o) {
     if ($o.DefenderAcik -eq $false) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
     if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
     if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
-    if ($o.AcikGun -ge 7) { $puan -= 5; $oneri.Add("Bilgisayar $($o.AcikGun) gündür yeniden başlatılmadı.") }
-
-    if (-not ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime]))) {
-        $puan -= 10; $oneri.Add('Henüz bakım yapılmadı. "Tam Bakımı Başlat" ile ilk bakımı yapın.')
-    } else {
-        $gun = [int]((Get-Date) - [datetime]$o.SonBakim.Tarih).TotalDays
-        if ($gun -gt 14) { $puan -= 10; $oneri.Add("Son bakımın üzerinden $gun gün geçti.") }
-        if ($o.SonBakim.Hata -gt 0) { $puan -= [math]::Min(20, 5 * $o.SonBakim.Hata); $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
-    }
-    if ($o.GereksizSayisi -gt 0) { $oneri.Add("Windows ile gelen ve çoğu kişinin kullanmadığı $($o.GereksizSayisi) uygulama var. Araçlar > Gereksiz Windows uygulamaları bölümünden kaldırabilirsiniz.") }
-    if (-not $o.Haftalik.Kurulu) { $oneri.Add('Haftalık otomatik bakımı Ayarlar sayfasından açabilirsiniz.') }
+    # Bakım tarihi ve çalışma süresi tek başına sistem arızası değildir.
+    if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) { $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
 
     $o.Puan = [math]::Max(0, [math]::Min(100, $puan))
     $o.Oneriler = @($oneri)
@@ -703,10 +707,12 @@ function Invoke-BakimAdimlari {
     $adlar = @{ GeriYukleme = 'Geri yükleme noktası'; WindowsUpdate = 'Windows Update'; Surucu = 'Sürücüler';
                 Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
     $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
+    if (-not $sira.Count) { throw 'Geçerli bir bakım adımı seçilmedi.' }
     $baslangic = Get-Date
 
     for ($i = 0; $i -lt $sira.Count; $i++) {
-        Yaz 'ILERLEME' "$($i + 1)/$($sira.Count) · $($adlar[$sira[$i]])" ([math]::Round($i / $sira.Count * 100))
+        $once = $script:Ozet.Count
+        Yaz 'ILERLEME' "Adım $($i + 1)/$($sira.Count): $($adlar[$sira[$i]])" ([math]::Round($i / $sira.Count * 100))
         try {
             switch ($sira[$i]) {
                 'GeriYukleme'   { Invoke-GeriYuklemeNoktasi }
@@ -719,13 +725,20 @@ function Invoke-BakimAdimlari {
         } catch {
             Hata "$($adlar[$sira[$i]]) adımında beklenmeyen hata: $($_.Exception.Message)"
         }
+        $adimSonuc = @($script:Ozet.ToArray() | Select-Object -Skip $once)
+        $durum = if ($adimSonuc | Where-Object Tur -eq 'HATA') { 'Hata bildirildi' }
+                 elseif ($adimSonuc | Where-Object Tur -eq 'UYARI') { 'Uyarıyla tamamlandı' }
+                 else { 'Tamamlandı' }
+        Yaz 'ADIMSONUC' "$($adlar[$sira[$i]]): $durum"
+        Yaz 'ILERLEME' "$($i + 1)/$($sira.Count) adım tamamlandı" ([math]::Round(($i + 1) / $sira.Count * 100))
     }
-    Yaz 'ILERLEME' 'Rapor hazırlanıyor' 100
+    Yaz 'ILERLEME' 'Rapor hazırlanıyor...' -1
 
     $sure = (Get-Date) - $baslangic
     $sonuc = [pscustomobject]@{
         # PS 5.1 hatası: @($List[object]) her yerde "Bağımsız değişken türleri eşleşmiyor" fırlatır; her zaman .ToArray() kullan
         Ozet          = $script:Ozet.ToArray()
+        Adimlar       = $sira
         Bekleyen      = $script:BekleyenUygulamalar.ToArray()
         Hata          = @($script:Ozet | Where-Object { $_.Tur -eq 'HATA' }).Count
         Uyari         = @($script:Ozet | Where-Object { $_.Tur -eq 'UYARI' }).Count
@@ -734,7 +747,12 @@ function Invoke-BakimAdimlari {
         RaporYolu     = $null
     }
     try { $sonuc.RaporYolu = Write-BakimRaporu -Sonuc $sonuc } catch { Uyari "Rapor yazılamadı: $($_.Exception.Message)" }
-    try { Save-SonBakimDurumu $sonuc } catch {}
+    $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
+    $sonuc.Ozet = $script:Ozet.ToArray()
+    try { Save-SonBakimDurumu $sonuc } catch { Uyari "Son bakım durumu kaydedilemedi: $($_.Exception.Message)" }
+    $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
+    $sonuc.Ozet = $script:Ozet.ToArray()
+    Yaz 'ILERLEME' 'Bakım tamamlandı' 100
     return $sonuc
 }
 
@@ -745,13 +763,13 @@ function ConvertTo-Html2([string]$Metin) { [System.Net.WebUtility]::HtmlEncode($
 
 function Write-BakimRaporu {
     param($Sonuc)
-    $yol = Join-Path (Get-RaporKlasoru) "Rapor_$(Get-Date -Format 'yyyy-MM-dd_HH-mm').html"
+    $yol = Join-Path (Get-RaporKlasoru) "Rapor_$(Get-Date -Format 'yyyy-MM-dd_HH-mm-ss').html"
     $renk   = @{ OK = '#16a34a'; UYARI = '#d97706'; HATA = '#dc2626'; NOT = '#7c3aed' }
     $etiket = @{ OK = 'Tamam'; UYARI = 'Uyarı'; HATA = 'Hata'; NOT = 'Bilgi' }
 
     if ($Sonuc.Hata)      { $genel = "<span style='color:#dc2626'>Dikkat gerektiren $($Sonuc.Hata) sorun var</span>" }
     elseif ($Sonuc.Uyari) { $genel = "<span style='color:#d97706'>Genel olarak iyi, $($Sonuc.Uyari) uyarı var</span>" }
-    else                  { $genel = "<span style='color:#16a34a'>Bilgisayar sağlıklı</span>" }
+    else                  { $genel = "<span style='color:#16a34a'>Seçilen bakım adımlarında sorun bildirilmedi</span>" }
 
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.Append(@"
@@ -1053,7 +1071,7 @@ $script:GereksizListe = @(
 )
 
 function Get-GereksizUygulamalar {
-    $kurulu = @(Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable })
+    $kurulu = @(Get-AppxPackage -ErrorAction Stop | Where-Object { -not $_.IsFramework -and -not $_.NonRemovable })
     $sonuc = New-Object System.Collections.Generic.List[object]
     foreach ($s in $script:GereksizListe) {
         foreach ($p in @($kurulu | Where-Object { Test-Desen $_.Name $s[0] })) {

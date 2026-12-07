@@ -5,6 +5,15 @@ $motor = Join-Path $kok 'Program\Motor\BakimMotoru.psm1'
 Import-Module $motor -Force -DisableNameChecking
 $surum = Get-BakimSurumu
 if ($surum -notmatch '^\d+\.\d+(\.\d+)?$') { throw 'Gecersiz surum.' }
+$tamam = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=0;Uyari=0;BekleyenSayisi=0})
+if ($tamam -match '\b0\b' -or -not $tamam) { throw 'Sifir bakim sayaci gosteriliyor.' }
+$bekleyen = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=0;Uyari=0;BekleyenSayisi=2})
+if ($bekleyen -notmatch '\b2\b' -or $bekleyen -match '\b0\b') { throw 'Bekleyen guncelleme ozeti hatali.' }
+$uyari = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=1;Uyari=2;BekleyenSayisi=0})
+if ($uyari -notmatch '1 hata' -or $uyari -notmatch '\b2\b' -or $uyari -match '\b0\b') { throw 'Bakim hata/uyari ozeti hatali.' }
+$ornek = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;AcikGun=10;SonBakim=$null;Puan=0;Oneriler=@()}
+Set-SaglikPuani $ornek
+if ($ornek.Puan -ne 100 -or $ornek.Oneriler.Count -ne 0) { throw 'Bakim gecmisi veya calisma suresi saglik puanini hatali etkiliyor.' }
 Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | ForEach-Object {
     $t = $null; $e = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
@@ -27,6 +36,22 @@ $modul = Get-Module BakimMotoru
     function Get-CimInstance { param($ClassName) @([pscustomobject]@{DisplayName='Test';Name='Test';PathName='cmd.exe';StartMode='Auto';State='Stopped'}) }
     $hizmet = @(Get-HizmetDenetimi)
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
+    # Bakim motorunu yalnizca taklit edilen adimlarla calistir; sistem degisikligi yok.
+    function Invoke-GeriYuklemeNoktasi { Tamam 'Test adimi' }
+    function Invoke-SaglikKontrolu { Uyari 'Test uyarisi' }
+    function Write-BakimRaporu { throw 'Test rapor hatasi' }
+    function Save-SonBakimDurumu { param($Sonuc) }
+    $script:TestMesajlari = New-Object 'System.Collections.Generic.List[object]'
+    $oncekiCikis = $script:Cikis
+    try {
+        $script:Cikis = { param($o) $script:TestMesajlari.Add($o) }
+        $sonuc = Invoke-BakimAdimlari -Adimlar @('GeriYukleme','Saglik')
+        if ($sonuc.Uyari -ne 2 -or $sonuc.RaporYolu) { throw 'Rapor hatasi sonuc ozetine yansimadi.' }
+        if (@($script:TestMesajlari.ToArray() | Where-Object Tur -eq 'ADIMSONUC').Count -ne 2) { throw 'Adim durumlari eksik.' }
+        $sonMesaj = $script:TestMesajlari[$script:TestMesajlari.Count-1]
+        if ($sonMesaj.Tur -ne 'ILERLEME' -or $sonMesaj.Yuzde -ne 100) { throw 'Bakim ilerlemesi tamamlanmadi.' }
+        if (-not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ILERLEME' -and $_.Yuzde -eq -1 })) { throw 'Rapor hazirligi belirsiz ilerleme ile gosterilmedi.' }
+    } finally { $script:Cikis = $oncekiCikis }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
 $adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
@@ -36,6 +61,7 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
     if ($ref.Groups[1].Value -notin $adlar) { throw "Baglantisi olmayan arayuz kontrolu: $($ref.Groups[1].Value)" }
 }
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
+    & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }
