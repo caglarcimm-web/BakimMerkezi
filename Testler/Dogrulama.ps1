@@ -241,7 +241,7 @@ try {
     [IO.Directory]::Delete($cleanupRoot)
 }
 Write-Host 'Isolated advanced cleanup passed.'
-$adlar = @($xaml.SelectNodes('//*') | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
+$adlar = @($xaml.SelectNodes("//*[not(ancestor::*[local-name()='ControlTemplate'])]") | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8
 foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {

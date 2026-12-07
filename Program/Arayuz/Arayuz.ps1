@@ -282,14 +282,14 @@ $Zamanlayici.Add_Tick({
 
 # ------------------------------------------------------------ Sayfalar ----------
 $script:Sayfalar = [ordered]@{
-    Genel    = @('SayfaGenel',    'Genel Bakış',  'Bilgisayarınızın genel durumu')
-    Bakim    = @('SayfaBakim',    'Bakım',        'Güncelleme, sağlık kontrolü ve temizlik')
-    Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamalar, güncellemeler ve kaldırma')
-    Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayar açılırken kendiliğinden başlayan programlar')
-    Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz Windows uygulamaları, program arama ve Windows araçları')
-    Donanim  = @('SayfaDonanim',  'Donanım',      'Bilgisayarınızın temel donanım bileşenleri')
-    Rapor    = @('SayfaRapor',    'Raporlar',     'Önceki bakımların raporları')
-    Ayar     = @('SayfaAyar',     'Ayarlar',      'Otomatik bakım ve seçenekler')
+    Genel    = @('SayfaGenel',    'Genel Bakış',  'Bilgisayarınızın genel durumu', 0xE80F)
+    Bakim    = @('SayfaBakim',    'Bakım',        'Güncelleme, sağlık kontrolü ve temizlik', 0xE90F)
+    Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamalar, güncellemeler ve kaldırma', 0xE71D)
+    Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayar açılırken kendiliğinden başlayan programlar', 0xE7E8)
+    Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz Windows uygulamaları, program arama ve Windows araçları', 0xE721)
+    Donanim  = @('SayfaDonanim',  'Donanım',      'Bilgisayarınızın temel donanım bileşenleri', 0xE950)
+    Rapor    = @('SayfaRapor',    'Raporlar',     'Önceki bakımların raporları', 0xE8A5)
+    Ayar     = @('SayfaAyar',     'Ayarlar',      'Otomatik bakım ve seçenekler', 0xE713)
 }
 $script:SonOzetZamani = [datetime]::MinValue
 
@@ -299,6 +299,7 @@ function Show-Sayfa([string]$Ad) {
     }
     $UI.SayfaBaslik.Text   = $script:Sayfalar[$Ad][1]
     $UI.SayfaAciklama.Text = $script:Sayfalar[$Ad][2]
+    $UI.SayfaIkon.Text     = [string][char]$script:Sayfalar[$Ad][3]
     switch ($Ad) {
         'Genel' { if (-not $script:Is -and ((Get-Date) - $script:SonOzetZamani).TotalSeconds -gt 60) { Start-SistemOzeti } }
         'Rapor' { Update-RaporListesi }
