@@ -151,7 +151,7 @@ function Complete-Is {
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
 }
 
-$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi',
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti',
                            'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'MnTamBakim', 'MnGeriYukleme', 'MnYenile', 'MnUygulamaTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
@@ -568,6 +568,18 @@ function Start-ProgramArama {
     [void](Start-Is -Baslik "'$aranan' aranıyor" -Parametre $aranan -Kod { $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
 
+function Start-GelismisKalintiTarama {
+    if ($script:Is) { return }
+    $script:SonArama = 'Gelişmiş kalıntı taraması'
+    $script:AramaTablosu = $null
+    $UI.AramaGrid.ItemsSource = $null
+    [void](Start-Is -Baslik 'Gelişmiş kalıntı taraması' -Kod { $Sync.Sonuc = @(Find-GelismisKalinti) } -Bitince {
+        if ($Sync.Hata) { return }
+        Set-AramaTablosu $Sync.Sonuc
+        if (@($Sync.Sonuc).Count -gt 0) { Show-Kutu " $(@($Sync.Sonuc).Count) inceleme adayı bulundu. Klasörlerin kullanılmadığı kesin değildir; otomatik silme yapılmaz." 'Information' }
+    })
+}
+
 function Set-AramaTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     foreach ($k in 'Tur', 'Ad', 'Bilgi', 'Konum') { [void]$t.Columns.Add($k, [string]) }
@@ -941,6 +953,7 @@ $UI.BtnKonumAc.Add_Click({
     }
 })
 $UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
+$UI.BtnGelismisKalinti.Add_Click({ Invoke-Guvenli { Start-GelismisKalintiTarama } })
 $UI.BtnKlasorSil.Add_Click({
     Invoke-Guvenli {
         $r = Get-SeciliArama

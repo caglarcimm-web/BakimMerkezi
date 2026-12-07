@@ -756,6 +756,10 @@
                                     </StackPanel>
                                 </Button>
                             </Grid>
+                            <WrapPanel Margin="0,0,0,12">
+                                <Button x:Name="BtnGelismisKalinti" Content="Gelişmiş kalıntı taraması" Style="{StaticResource IkincilDugme}"/>
+                                <TextBlock Text="90 gündür değişmeyen, bilinen program bağlantısı bulunamayan klasörleri listeler. Yalnızca inceleme amaçlıdır." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </WrapPanel>
                             <DataGrid x:Name="AramaGrid" Height="230" IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="80"/>

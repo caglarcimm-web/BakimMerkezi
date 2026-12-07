@@ -29,8 +29,12 @@ $modul = Get-Module BakimMotoru
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
-foreach ($ad in 'BtnSistemDenetimi','HizmetGrid','KalintiBaslangicGrid','SistemDenetimOzet') {
+foreach ($ad in 'BtnSistemDenetimi','HizmetGrid','KalintiBaslangicGrid','SistemDenetimOzet','BtnGelismisKalinti') {
     if (-not ($xaml.SelectNodes('//*') | Where-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') -eq $ad })) { throw "Arayuz eksik: $ad" }
 }
+$ozet = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program')
+if ($ozet.Eksik -or $ozet.Bayt -le 0) { throw 'Klasor ozeti hatali.' }
+$sinirli = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program') -AzamiOge 1
+if (-not $sinirli.Eksik) { throw 'Tarama siniri uygulanmadi.' }
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0

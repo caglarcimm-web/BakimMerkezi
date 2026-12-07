@@ -860,6 +860,62 @@ function Find-ProgramKalinti {
     return $sonuc.ToArray()
 }
 
+# Sinirli, salt okunur inceleme: alt klasor baglantilarini ve cevrimdisi dosyalari takip etmez.
+function Get-KalintiKlasorOzeti {
+    param([Parameter(Mandatory)][string]$Yol, [int]$AzamiOge = 5000)
+    $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
+    $kuyruk.Enqueue($Yol)
+    $boyut = [int64]0; $adet = 0; $son = [datetime]::MinValue; $eksik = $false
+    while ($kuyruk.Count -gt 0) {
+        $dizin = $kuyruk.Dequeue()
+        try {
+            $klasor = Get-Item -LiteralPath $dizin -Force -ErrorAction Stop
+            if ($klasor.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { $eksik = $true; continue }
+            if ($klasor.LastWriteTime -gt $son) { $son = $klasor.LastWriteTime }
+            foreach ($oge in Get-ChildItem -LiteralPath $dizin -Force -ErrorAction Stop) {
+                if (++$adet -gt $AzamiOge) { $eksik = $true; $kuyruk.Clear(); break }
+                if ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { $eksik = $true; continue }
+                if ($oge.LastWriteTime -gt $son) { $son = $oge.LastWriteTime }
+                if ($oge.PSIsContainer) { $kuyruk.Enqueue($oge.FullName) }
+                else { $boyut += $oge.Length }
+            }
+        } catch { $eksik = $true }
+    }
+    [pscustomobject]@{ Bayt = $boyut; SonDegisiklik = $son; Eksik = $eksik; Oge = $adet }
+}
+
+function Find-GelismisKalinti {
+    param([ValidateRange(30,3650)][int]$Gun = 90)
+    $esik = (Get-Date).AddDays(-$Gun)
+    $kurulum = @(Get-KurulumKlasorleri)
+    $baglantilar = @(Get-CimInstance Win32_Service -ErrorAction Stop | ForEach-Object { Get-ProgramYolu $_.PathName })
+    $baglantilar += @(Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object ExecutablePath)
+    $baglantilar += @(Get-BaslangicProgramlari | ForEach-Object Dosya)
+    $baglantilar += @(Get-AppxPackage -ErrorAction Stop | ForEach-Object { $_.InstallLocation; $_.Name; $_.PackageFamilyName })
+    $korunacak = @($kurulum + $baglantilar | Where-Object { $_ } | Sort-Object -Unique)
+    $kokler = @($env:APPDATA, $env:LOCALAPPDATA, $env:ProgramData) | Where-Object { $_ } | Sort-Object -Unique
+    $sonuclar = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($kok in $kokler) {
+        $ust = Get-Item -LiteralPath $kok -Force -ErrorAction Stop
+        if ($ust.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
+        foreach ($d in Get-ChildItem -LiteralPath $kok -Directory -Force -ErrorAction Stop) {
+            if ($d.LastWriteTime -gt $esik -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
+            if ($d.Name -match '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|OpenAI)') { continue }
+            if (Get-KlasorKorumaNedeni -Yol $d.FullName -KurulumKlasorleri $korunacak) { continue }
+            $tam = $d.FullName.TrimEnd('\')
+            if ($korunacak | Where-Object { $_ -match '^[A-Za-z]:\\' -and ($tam.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1) { continue }
+            $o = Get-KalintiKlasorOzeti -Yol $tam
+            # Eksik taramadan veya son degisikligi okunamayan klasorden sonuc cikarma.
+            if ($o.Eksik -or $o.SonDegisiklik -eq [datetime]::MinValue -or $o.SonDegisiklik -gt $esik) { continue }
+            $sonuclar.Add([pscustomobject]@{
+                Tur = 'İnceleme adayı'; Ad = $d.Name; Konum = $tam; Bayt = $o.Bayt
+                Bilgi = ('{0:N1} MB | son değişiklik: {1:dd.MM.yyyy} | bilinen kurulum/çalışan süreç bağlantısı bulunamadı; kesin kalıntı değildir' -f ($o.Bayt / 1MB), $o.SonDegisiklik)
+            })
+        }
+    }
+    return @($sonuclar.ToArray() | Sort-Object Bayt -Descending)
+}
+
 # Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,
 # korunmayan klasörlere izin verilir (arayüzden gelen yol burada yeniden denetlenir).
 # Sürücünün geri dönüşüm kutusu kapasitesi (bayt). Ayar yoksa Windows varsayılanı: sürücünün ~%5'i.
