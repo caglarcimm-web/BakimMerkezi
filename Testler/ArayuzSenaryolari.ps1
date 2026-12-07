@@ -34,7 +34,7 @@ function Update-RaporListesi {}
 function Show-RaporIcinde { param($Yol) }
 function Get-BakimAyarlari { [pscustomobject]@{RaporuOtomatikAc=$false} }
 function Show-Kutu { param($Metin,$Ikon) }
-function Confirm-Kutu { param($Metin) return [bool]$script:TestConfirm }
+function Confirm-Kutu { param($Metin, [switch]$Tehlikeli) return [bool]$script:TestConfirm }
 function Restart-Bilgisayar { throw 'Unexpected restart request.' }
 function Invoke-Guvenli { param([scriptblock]$Blok) & $Blok }
 $Sync = @{Sonuc=$null;Denetlenemedi=$false}
