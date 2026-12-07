@@ -74,7 +74,11 @@ function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoType
 begin
   Result := 'Kurulum klasörü:' + NewLine + Space + HedefKlasor + NewLine + NewLine +
             'Kısayollar:' + NewLine + Space + 'Başlat menüsü ve masaüstü' + NewLine + NewLine +
-            'Ayarlar ve raporlar:' + NewLine + Space + ExpandConstant('{commonappdata}') + '\Uptoday (korunur)';
+            'Ayarlar ve raporlar:' + NewLine + Space + ExpandConstant('{commonappdata}') + '\Uptoday (korunur)' + NewLine + NewLine +
+            'Bakım özeti:' + NewLine +
+            Space + 'Her bakımdan sonra kısa bir özet (bilgisayar adı, Windows ve program sürümü,' + NewLine +
+            Space + 'adım sonuçları, disk doluluğu) geliştiriciye gönderilir. Dosyalarınız gönderilmez.' + NewLine +
+            Space + 'Programda Ayarlar > Bakım özeti bölümünden kapatabilirsiniz.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

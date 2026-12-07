@@ -6,6 +6,24 @@ Windows için tek tıkla bilgisayar bakımı: Windows güncellemeleri, sistem sa
 geçici dosya temizliği, uygulama güncellemeleri (winget), gereksiz Windows uygulamaları ve başlangıç programları.
 Her bilgisayarda o bilgisayarın kendi donanımını, uygulamalarını ve güncellemelerini tarar.
 
+![Uptoday - Genel Bakış](Belgeler/ekran-genel-bakis.png)
+
+## Neler yapar
+
+- **Tek tıkla tam bakım:** geri yükleme noktası, Windows Update, sürücü denetimi, uygulama güncellemeleri, sağlık kontrolü (DISM, SFC, Defender taraması) ve temizlik; her adımın sonucu canlı işlem kaydında görünür.
+- **Genel bakış:** tahmini sistem sağlığı puanı, Defender ve yeniden başlatma durumu, disk doluluğu ve fiziksel disk sağlığı, sistem bilgileri.
+- **Uygulamalar:** güncellemesi olan uygulamalar (winget), kurulu uygulamalar ve güvenli kaldırma.
+- **Başlangıç programları:** bilgisayarla açılan programları silmeden kapatma.
+- **Araçlar:** Windows ile gelen gereksiz uygulamaları kaldırma (geri yüklenebilir), program ve kalıntı arama, sistem denetimi.
+- **Haftalık otomatik bakım** ve HTML bakım raporları.
+- **Kendini günceller:** yeni sürümü kendisi bulur, doğrular (SHA-256) ve kurar; ayarlar korunur.
+
+| Bakım | Uygulama güncellemeleri |
+|---|---|
+| ![Bakım](Belgeler/ekran-bakim.png) | ![Uygulamalar](Belgeler/ekran-uygulamalar.png) |
+
+*Görüntülerdeki bilgisayar bilgileri örnektir.*
+
 *English: a one-click Windows maintenance tool (Windows Update, system health checks with DISM/SFC/Defender,
 temp file cleanup, winget app updates, removal of preinstalled Windows apps, startup programs). Turkish UI,
 Windows PowerShell 5.1 + WPF, MIT licensed.*
