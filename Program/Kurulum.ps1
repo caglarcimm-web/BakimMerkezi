@@ -93,11 +93,16 @@ try {
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
     # Önce yanına kopyala, sonra değiştir: kopyalama yarıda kalırsa eski kurulum bozulmaz
     New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
+    $ogeler = @('Program','BakimMerkezi.exe','OKUBENI.txt')
+    # Önceki güncellemelerden kalan geçici klasörleri temizle; kurulum eksiksizse yedeklere gerek yoktur
+    if (-not ($ogeler | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Hedef $_)) })) {
+        Get-ChildItem -LiteralPath $Hedef -Directory -Force | Where-Object Name -match '^(Hazirlik|OncekiSurum)-[0-9a-f]{32}$' |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
     $kimlikKodu = [guid]::NewGuid().ToString('N')
     $yeniKlasor = Join-Path $Hedef ('Hazirlik-' + $kimlikKodu)
     $yedekKlasor = Join-Path $Hedef ('OncekiSurum-' + $kimlikKodu)
     New-Item -ItemType Directory -Path $yeniKlasor,$yedekKlasor -ErrorAction Stop | Out-Null
-    $ogeler = @('Program','BakimMerkezi.exe','OKUBENI.txt')
     foreach ($d in $ogeler) { Copy-Item -LiteralPath (Join-Path $kaynak $d) -Destination $yeniKlasor -Recurse -Force -ErrorAction Stop }
     $eskiTasindi = New-Object 'System.Collections.Generic.List[string]'
     $yeniTasindi = New-Object 'System.Collections.Generic.List[string]'
@@ -117,6 +122,7 @@ try {
         foreach ($d in $eskiTasindi) { Move-Item -LiteralPath (Join-Path $yedekKlasor $d) -Destination (Join-Path $Hedef $d) -ErrorAction Stop }
         throw $kurulumHatasi
     }
+    Remove-Item -LiteralPath $yeniKlasor, $yedekKlasor -Recurse -Force -ErrorAction SilentlyContinue
     Get-ChildItem -LiteralPath (Join-Path $Hedef 'Program') -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
     Unblock-File -LiteralPath (Join-Path $Hedef 'BakimMerkezi.exe') -ErrorAction SilentlyContinue
     $exe = Join-Path $Hedef 'BakimMerkezi.exe'

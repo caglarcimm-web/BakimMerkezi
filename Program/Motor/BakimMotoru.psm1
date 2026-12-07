@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.0'
+$script:Surum   = '5.0.1'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -1759,7 +1759,7 @@ function Set-BaslangicDurumu {
 
 # --- Güncelleme denetimi -----------------------------------------------------------------
 # GitHub deposu ("kullanıcı/depo"). Boşsa denetim yapılmaz. Sürümler GitHub Releases'ta
-# "v4.3" gibi etiketlerle yayımlanır; program yalnızca indirme sayfasını açar, kendisi indirmez.
+# "v4.3" gibi etiketlerle yayımlanır; program yeni sürümü kendisi indirip doğrular ve kurar.
 $script:GuncellemeKaynagi = 'caglarcimm-web/BakimMerkezi'
 function Get-GuncellemeKaynagi { $script:GuncellemeKaynagi }
 
