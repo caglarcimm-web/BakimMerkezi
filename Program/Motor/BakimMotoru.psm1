@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.4.2'
+$script:Surum   = '5.4.3'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\Uptoday)
 $script:Cikis   = $null
@@ -30,7 +30,8 @@ function Initialize-Bakim {
     param(
         [Parameter(Mandatory)] [string]$Kok,
         [scriptblock]$Cikis,
-        [string]$Veri = (Join-Path $env:ProgramData 'Uptoday')
+        [string]$Veri = (Join-Path $env:ProgramData 'Uptoday'),
+        [switch]$KorumaAtla   # arayüzün arka plan işleri: izinler ana süreç açılırken zaten kuruldu (~1 sn/iş)
     )
     # 5.4'ten önceki ("Bakım Merkezi") ayar klasörünü bir kez yeni adına taşı; taşınamazsa eskisiyle devam et.
     # Yeni klasör zaten varsa hiçbir şey birleştirilmez.
@@ -53,7 +54,7 @@ function Initialize-Bakim {
     $script:BaslangicProgramlari.Clear()
     $script:YenidenBaslatGerekli = $false
     New-Item -ItemType Directory -Path $script:Veri -Force -ErrorAction Stop | Out-Null
-    Protect-VeriKlasoru
+    if (-not $KorumaAtla) { Protect-VeriKlasoru }
     New-Item -ItemType Directory -Path (Get-RaporKlasoru) -Force -ErrorAction Stop | Out-Null
     # İlk çalıştırmada varsayılan listeleri veri klasörüne kopyala (kullanıcı orada düzenler)
     foreach ($ad in 'TemelGuncellemeler.txt', 'HaricTutulanlar.txt') {
@@ -157,8 +158,11 @@ function Test-Eslesme([string]$Id, $Desenler) {
 }
 
 # -like tr-TR kültüründe 'I' ile 'i'yi eşleştirmez ('INTEL' -like '*intel*' = False); kültürden bağımsız karşılaştır.
+$script:DesenOnbellegi = @{}   # her çağrıda yeni WildcardPattern kurmak uygulama taramalarında saniyeler harcıyordu
 function Test-Desen([string]$Metin, [string]$Desen) {
-    [System.Management.Automation.WildcardPattern]::new($Desen, [System.Management.Automation.WildcardOptions]'IgnoreCase,CultureInvariant').IsMatch($Metin)
+    $d = $script:DesenOnbellegi[$Desen]
+    if (-not $d) { $d = [System.Management.Automation.WildcardPattern]::new($Desen, [System.Management.Automation.WildcardOptions]'IgnoreCase,CultureInvariant'); $script:DesenOnbellegi[$Desen] = $d }
+    $d.IsMatch($Metin)
 }
 function Test-Icerir([string]$Metin, [string]$Aranan) {
     $Metin -and $Metin.IndexOf($Aranan, [StringComparison]::OrdinalIgnoreCase) -ge 0
@@ -366,7 +370,7 @@ function Get-DiskAlanDurumu($Harf,$ToplamGB,$BosGB) {
 
 function Get-SistemOzeti {
     $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-    $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    $cpu = Get-CimInstance Win32_Processor -Property Name, Manufacturer -ErrorAction Stop | Select-Object -First 1   # özellik listesi olmadan ~1 sn sürer
     $cs  = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
     if (-not $os -or -not $os.TotalVisibleMemorySize -or -not $os.LastBootUpTime) { throw 'Sistem bilgileri doğrulanamadı.' }
     $nt  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
@@ -495,7 +499,7 @@ function Get-DonanimAyrintilari {
     Get-DonanimKategori 'BIOS / UEFI' { Get-CimInstance Win32_BIOS -ErrorAction Stop } {
         param($d) New-DonanimSatiri "$($d.Manufacturer) $($d.SMBIOSBIOSVersion)" @($(if ($d.ReleaseDate -is [datetime]) { "Yayın: $($d.ReleaseDate.ToString('dd.MM.yyyy'))" }))
     }
-    Get-DonanimKategori 'İşlemci' { Get-CimInstance Win32_Processor -ErrorAction Stop } {
+    Get-DonanimKategori 'İşlemci' { Get-CimInstance Win32_Processor -Property Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, SocketDesignation -ErrorAction Stop } {
         param($d) New-DonanimSatiri "$($d.Name)" @($(if ($d.NumberOfCores) { "$($d.NumberOfCores) çekirdek" }),$(if ($d.NumberOfLogicalProcessors) { "$($d.NumberOfLogicalProcessors) mantıksal işlemci" }),$(if ($d.MaxClockSpeed) { ('{0:N2} GHz (bildirilen azami hız)' -f ($d.MaxClockSpeed/1000)) }),$d.SocketDesignation)
     }
     Get-DonanimKategori 'RAM modülleri' { Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop } {
@@ -633,7 +637,7 @@ function Invoke-SurucuKontrolu {
         else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
     } catch { Uyari "Aygıtlar denetlenemedi: $($_.Exception.Message)" }
 
-    $cpu = try { Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $cpu = try { Get-CimInstance Win32_Processor -Property Name -ErrorAction Stop | Select-Object -First 1 } catch { $null }
     $sistem = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
     $pil = try { @(Get-CimInstance Win32_Battery -ErrorAction Stop).Count -gt 0 } catch { $false }
     if ($cpu) { Bilgi "İşlemci: $("$($cpu.Name)".Trim())" }
@@ -1595,6 +1599,25 @@ function Remove-GereksizUygulama {
 # --- Haftalık zamanlanmış bakım ---------------------------------------------------------
 function Get-HaftalikBakim {
     param([string]$GorevAdi = $script:GorevAdi)
+    # Görev Zamanlayıcı COM nesnesi Get-ScheduledTask'tan ~20 kat hızlı (Ayarlar sayfası donmasın); hata olursa eski yola düş
+    try {
+        $servis = New-Object -ComObject Schedule.Service
+        $servis.Connect()
+        $gorev = try { $servis.GetFolder('\').GetTask($GorevAdi) } catch { $null }
+        if (-not $gorev) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
+        $tetik = $null
+        foreach ($x in $gorev.Definition.Triggers) { $tetik = $x; break }
+        $saat = $null
+        try { $saat = ([datetime]$tetik.StartBoundary).ToString('HH:mm') } catch {}
+        $gun = $null
+        try {
+            $maske = [int]$tetik.DaysOfWeek
+            for ($i = 0; $i -lt 7; $i++) { if ($maske -band (1 -shl $i)) { $gun = [System.DayOfWeek]$i; break } }
+        } catch {}
+        $sonraki = $gorev.NextRunTime
+        if ($sonraki -isnot [datetime] -or $sonraki.Year -lt 2000) { $sonraki = $null }
+        return [pscustomobject]@{ Kurulu = $true; Sonraki = $sonraki; Gun = $gun; Saat = $saat }
+    } catch {}
     $g = Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue
     if (-not $g) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
     $bilgi = $g | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue

@@ -75,7 +75,7 @@ $modul = Get-Module BakimMotoru
     $hizmet = @(Get-HizmetDenetimi)
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
     function Get-CimInstance {
-        [CmdletBinding()]param([Parameter(Position=0)]$ClassName,$Namespace,$Filter)
+        [CmdletBinding()]param([Parameter(Position=0)]$ClassName,$Namespace,$Filter,$Property)
         switch ($ClassName) {
             'Win32_BaseBoard' { [pscustomobject]@{Manufacturer='Test';Product='Board';Version='1'} }
             'Win32_BIOS' { [pscustomobject]@{Manufacturer='Test';SMBIOSBIOSVersion='1';ReleaseDate=Get-Date} }
