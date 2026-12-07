@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # Isolated WPF integration tests. No maintenance, restart or file deletion is executed.
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
@@ -131,6 +131,32 @@ try {
     Set-DonanimTablosu @([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})},[pscustomobject]@{Baslik='Unavailable';Durum='Unknown';Kayitlar=@()})
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 2) 'Hardware category UI failed.'
     Assert-Test ($UI.DonanimPanel.Children[0] -is [System.Windows.Controls.Border] -and $UI.DonanimPanel.Children[0].Child.Children[0].Text -eq 'CPU') 'Hardware cards not directly visible.'
+    $fixture = @(
+        [pscustomobject]@{Baslik='İşlemci';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Intel Core i9 Processor';Bilgi='24 çekirdek · 32 mantıksal işlemci · 5.80 GHz'})}
+        [pscustomobject]@{Baslik='Ekran kartları';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='NVIDIA GeForce RTX';Bilgi='Sürücü: 32.0 · 2560 x 1440 · 144 Hz'})}
+        [pscustomobject]@{Baslik='RAM modülleri';Durum='Tamam';Kayitlar=@(1..4 | ForEach-Object { [pscustomobject]@{Ad="DIMM$_ Kingston";Bilgi='16 GB · DDR5 · 5600'} })}
+        [pscustomobject]@{Baslik='Fiziksel depolama';Durum='Tamam';Kayitlar=@(1..3 | ForEach-Object { [pscustomobject]@{Ad="Samsung SSD $_";Bilgi='1 TB · SSD · NVMe'} })}
+        [pscustomobject]@{Baslik='Anakart';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='MSI motherboard';Bilgi='Revizyon: 1.0'})}
+        [pscustomobject]@{Baslik='BIOS / UEFI';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='American Megatrends';Bilgi='Yayın: 01.01.2026'})}
+        [pscustomobject]@{Baslik='Monitörler';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='MSI display';Bilgi='2025'})}
+        [pscustomobject]@{Baslik='Pil';Durum='Bulunamadı';Kayitlar=@()}
+        [pscustomobject]@{Baslik='Ağ bağdaştırıcıları';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Ethernet';Bilgi='1 Gbps'})}
+        [pscustomobject]@{Baslik='Ses aygıtları';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Realtek';Bilgi='Audio'})}
+    )
+    Show-Sayfa 'Donanim'
+    Set-DonanimTablosu $fixture
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 7 -and $UI.DonanimPanel.RowDefinitions.Count -eq 4) 'Hardware two-column or absent battery layout failed.'
+    Assert-Test ([System.Windows.Controls.Grid]::GetColumn($UI.DonanimPanel.Children[0]) -eq 0 -and [System.Windows.Controls.Grid]::GetColumn($UI.DonanimPanel.Children[1]) -eq 1) 'Hardware cards not distributed across columns.'
+    Assert-Test ($UI.DonanimEkPanel.Children.Count -eq 2 -and -not $UI.DonanimEkPanel.Children[0].IsExpanded -and -not $UI.DonanimEkPanel.Children[1].IsExpanded) 'Network/audio details are not collapsed.'
+    $Pencere.Content.Measure([System.Windows.Size]::new(1180,760))
+    $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,1180,760))
+    $Pencere.Content.UpdateLayout()
+    Assert-Test ($UI.SayfaDonanim.ScrollableHeight -le 1) 'Typical hardware inventory requires scrolling at default window size.'
+    $UI.DonanimEkPanel.Children[0].IsExpanded=$true
+    Assert-Test ($UI.DonanimEkPanel.Children[0].Content.MaxHeight -eq 120) 'Expanded details are not bounded.'
+    $fixture[7].Durum='Tamam'; $fixture[7].Kayitlar=@([pscustomobject]@{Ad='Battery';Bilgi='80%'})
+    Set-DonanimTablosu $fixture
+    Assert-Test ($UI.DonanimPanel.Children.Count -eq 8) 'Present battery hidden.'
     Show-Sayfa 'Donanim'
     $UI.BtnDonanimTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $UI.DonanimPanel.Children[0].Child.Children[0].Text -eq 'CPU') 'Hardware scan button failed.'

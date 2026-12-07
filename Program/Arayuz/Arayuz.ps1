@@ -328,28 +328,57 @@ function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$De
 
 function Set-DonanimTablosu($Liste) {
     $UI.DonanimPanel.Children.Clear()
-    foreach ($grup in @($Liste)) {
-        if (-not $grup) { continue }
-        $kart = New-Object System.Windows.Controls.Border
-        $kart.Margin = '0,0,0,6'; $kart.Padding = '8,6,8,6'
-        $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#F8FAFC'
+    $UI.DonanimPanel.RowDefinitions.Clear()
+    $UI.DonanimEkPanel.Children.Clear()
+    $sira = @('İşlemci','Ekran kartları','RAM modülleri','Fiziksel depolama','Anakart','BIOS / UEFI','Monitörler','Pil')
+    $ekler = @('Ağ bağdaştırıcıları','Ses aygıtları')
+    $gruplar = @($Liste | Where-Object { $_ -and $_.Baslik -ne 'Bağlı donanımlar ve denetleyiciler' -and -not ($_.Baslik -eq 'Pil' -and $_.Durum -eq 'Bulunamadı') })
+    $ana = @($gruplar | Where-Object { $_.Baslik -notin $ekler } | Sort-Object { $n = $sira.IndexOf($_.Baslik); if ($n -lt 0) { 99 } else { $n } })
+    $i = 0
+    foreach ($grup in @($ana + @($gruplar | Where-Object { $_.Baslik -in $ekler }))) {
+        $ek = $grup.Baslik -in $ekler
         $panel = New-Object System.Windows.Controls.StackPanel
-        $panel.Margin = '8,6,8,6'
-        $baslik = New-Metin $grup.Baslik '#0067C0' 14 'SemiBold'
-        $baslik.Margin = '0,0,0,8'
-        [void]$panel.Children.Add($baslik)
+        if (-not $ek) {
+            $baslik = New-Metin $grup.Baslik '#0067C0' 13 'SemiBold'
+            $baslik.Margin = '0,0,0,3'
+            [void]$panel.Children.Add($baslik)
+        }
         if ($grup.Durum -ne 'Tamam') {
             [void]$panel.Children.Add((New-Metin $grup.Durum '#6B7280'))
         } else {
             foreach ($d in @($grup.Kayitlar)) {
-                $satir = New-Object System.Windows.Controls.StackPanel; $satir.Margin = '0,0,0,8'
+                $satir = New-Object System.Windows.Controls.StackPanel; $satir.Margin = '0,0,0,2'
                 [void]$satir.Children.Add((New-Metin $d.Ad '#111827' 12 'SemiBold'))
-                if ($d.Bilgi) { [void]$satir.Children.Add((New-Metin $d.Bilgi '#475569' 12)) }
+                if ($d.Bilgi) { [void]$satir.Children.Add((New-Metin $d.Bilgi '#475569' 11)) }
                 [void]$panel.Children.Add($satir)
             }
         }
-        $kart.Child = $panel
-        [void]$UI.DonanimPanel.Children.Add($kart)
+        if ($ek) {
+            $kart = New-Object System.Windows.Controls.Expander
+            $kart.Header = $grup.Baslik
+            $kart.IsExpanded = $false
+            $kart.Margin = '3,0,3,4'; $kart.Padding = '8,5'
+            $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
+            $kaydir = New-Object System.Windows.Controls.ScrollViewer
+            $kaydir.MaxHeight = 120; $kaydir.VerticalScrollBarVisibility = 'Auto'
+            $panel.Margin = '8,4,8,4'; $kaydir.Content = $panel
+            $kart.Content = $kaydir
+            [void]$UI.DonanimEkPanel.Children.Add($kart)
+        } else {
+            $kart = New-Object System.Windows.Controls.Border
+            $kart.Margin = '3,0,3,6'; $kart.Padding = '10,6'
+            $kart.CornerRadius = '6'; $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
+            $kart.Child = $panel
+            $satirNo = [int][math]::Floor($i / 2)
+            if (($i % 2) -eq 0) {
+                $row = New-Object System.Windows.Controls.RowDefinition; $row.Height = 'Auto'
+                $UI.DonanimPanel.RowDefinitions.Add($row)
+            }
+            [System.Windows.Controls.Grid]::SetRow($kart,$satirNo)
+            [System.Windows.Controls.Grid]::SetColumn($kart,($i % 2))
+            [void]$UI.DonanimPanel.Children.Add($kart)
+            $i++
+        }
     }
     $eksik = @($Liste | Where-Object { $_.Durum -eq 'Doğrulanamadı' }).Count
     $UI.DonanimOzet.Text = if ($eksik) { 'Tarama tamamlandı; bazı bileşenler doğrulanamadı.' } else { 'Donanım bilgileri okundu.' }
