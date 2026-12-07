@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
 $motor = Join-Path $kok 'Program\Motor\BakimMotoru.psm1'
@@ -37,6 +37,8 @@ Write-Host 'Adaptive maintenance conditions passed.'
     if ((ConvertTo-KuruluProgram $raw 'User').Yontem -eq 'MSI') { throw 'Per-user application wrongly enabled for elevated MSI removal.' }
     $raw.NoRemove=1
     if ((ConvertTo-KuruluProgram $raw 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Protected application removal exposed.' }
+    $surucu=[pscustomobject]@{DisplayName='Intel(R) Wireless Bluetooth(R)';Publisher='Intel Corporation';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Bluetooth';SystemComponent=0;NoRemove=0}
+    if ((ConvertTo-KuruluProgram $surucu 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Hardware software exposed for removal.' }
     $script:TestInstalled=$program
     $script:TestUninstallCalls=0
     function Get-KuruluProgramlar { [pscustomobject]@{Liste=@($script:TestInstalled | Where-Object { $_ });Kismi=$false} }

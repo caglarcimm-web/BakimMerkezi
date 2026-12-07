@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.0.1'
+$script:Surum   = '5.1'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -722,7 +722,7 @@ function ConvertTo-KuruluProgram($Kayit,[string]$Kapsam) {
     $tarih = [datetime]::MinValue
     $tarihMetni = if ([datetime]::TryParseExact("$($Kayit.InstallDate)",'yyyyMMdd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$tarih)) { $tarih.ToString('dd.MM.yyyy') } else { 'Bilinmiyor' }
     $msi = $Kapsam -eq 'Bilgisayar' -and $Kayit.WindowsInstaller -eq 1 -and $Kayit.PSChildName -match '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
-    $korunan = $Kayit.NoRemove -eq 1 -or $Kayit.DisplayName -match '(?i)^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Bakım Merkezi|Bakim Merkezi)' -or $Kayit.DisplayName -match '(?i)\b(driver|chipset|firmware)\b'
+    $korunan = $Kayit.NoRemove -eq 1 -or $Kayit.DisplayName -match '(?i)^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Bakım Merkezi|Bakim Merkezi)' -or $Kayit.DisplayName -match '(?i)\b(driver|chipset|firmware|bluetooth|wireless|wi-?fi|wlan|ethernet|audio|graphics|touchpad|thunderbolt|management engine|serial io|rapid storage)\b' -or "$($Kayit.Publisher)" -match '(?i)^(Intel|Advanced Micro Devices|AMD|NVIDIA|Realtek|Qualcomm|MediaTek|Broadcom|Synaptics|ELAN|Dolby|Waves)\b'
     $yontem = if ($korunan) { 'Korunuyor' } elseif ($msi) { 'MSI' } else { 'Ayarlar' }
     [pscustomobject]@{Kimlik="$($Kayit.PSPath)";Ad="$($Kayit.DisplayName)";Surum="$($Kayit.DisplayVersion)";Yayinci="$($Kayit.Publisher)";Kapsam=$Kapsam;Tur=$(if ($msi) {'MSI'} else {'Masaüstü'});BoyutBayt=$boyut;Boyut=$(if($null -ne $boyut){('{0:N1} MB' -f ($boyut/1MB))}else{'Bilinmiyor'});Tarih=$tarihMetni;Yontem=$yontem;UrunKodu="$($Kayit.PSChildName)";Paket='';Pfn=''}
 }

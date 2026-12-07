@@ -1,4 +1,4 @@
-﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 5.0.1
+﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 5.1
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -44,9 +44,9 @@ AYARLAR VE RAPORLAR  (C:\ProgramData\BakimMerkezi)
 SAYFALAR
   Genel Bakış  Sağlık puanı, sistem bilgileri, diskler, güvenlik durumu, öneriler
   Bakım        Adımları seçip başlatın; canlı işlem kaydı ve ilerleme çubuğu
-  Uygulamalar  Güncellemesi olan uygulamalar; istediklerinizi seçip güncelleyin
+  Uygulamalar  Güncellemesi olan uygulamalar ve kurulu uygulamalar listesi (MSI ve izinli Store uygulamaları kaldırılabilir)
   Başlangıç    Bilgisayarla birlikte açılan programlar; gereksizleri kapatın (silinmez, geri açılabilir)
-  Araçlar      Gereksiz Windows uygulamaları, program / kalıntı arama, Windows araçları
+  Araçlar      Gereksiz Windows uygulamaları, gelişmiş temizlik (7 günden eski .tmp dosyaları), program / kalıntı arama
               Sistem denetimi ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)
               Doğrulanmış başlangıç onay kalıntıları, onay ve JSON yedeği ile kaldırılabilir.
   Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
