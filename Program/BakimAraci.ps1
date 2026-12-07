@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 <#
-    Bilgisayar Bakım Merkezi - Başlatıcı
+    Uptoday - Başlatıcı
     ------------------------------------
     Programı açmak için üst klasördeki BakimMerkezi.exe kullanılır (bu betiği çağırır).
       (parametresiz)  -> pencereli arayüz açılır
@@ -27,18 +27,18 @@ function Show-BaslangicHatasi([string]$Metin) {
     } catch {}
     try {
         Add-Type -AssemblyName PresentationFramework
-        [void][System.Windows.MessageBox]::Show($Metin, 'Bakım Merkezi', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error)
+        [void][System.Windows.MessageBox]::Show($Metin, 'Uptoday', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error)
     } catch { Write-Host $Metin -ForegroundColor Red }
 }
 
 # --- Yönetici değilsek kendimizi yönetici olarak yeniden başlat --------------------
 if (-not (Test-Yonetici)) {
     # Yükseltilmiş kopya hâlâ yönetici değilse döngüye girmeyelim
-    if ($Yukseltildi) { Show-BaslangicHatasi 'Bakım Merkezi yönetici hesabıyla çalışmalıdır. Yönetici olarak açmayı deneyin.'; exit 1 }
+    if ($Yukseltildi) { Show-BaslangicHatasi 'Uptoday yönetici hesabıyla çalışmalıdır. Yönetici olarak açmayı deneyin.'; exit 1 }
     $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$BetikYolu`" -Yukseltildi"
     if ($Otomatik) { $arg += ' -Otomatik' } else { $arg = '-WindowStyle Hidden ' + $arg }
     try { Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList $arg -ErrorAction Stop }
-    catch { Show-BaslangicHatasi 'Bakım Merkezi yönetici izni olmadan çalışamaz. Lütfen izin isteğine "Evet" deyin.' }
+    catch { Show-BaslangicHatasi 'Uptoday yönetici izni olmadan çalışamaz. Lütfen izin isteğine "Evet" deyin.' }
     exit
 }
 
@@ -57,7 +57,7 @@ if (-not $sahip) {
 '@
         # Pencere henüz açılıyor olabilir: birkaç saniye bekle
         for ($i = 0; $i -lt 20; $i++) {
-            $p = [BakimMerkezi.Pencere]::FindWindow($null, 'Bilgisayar Bakım Merkezi')
+            $p = [BakimMerkezi.Pencere]::FindWindow($null, 'Uptoday')
             if ($p -ne [IntPtr]::Zero) {
                 [void][BakimMerkezi.Pencere]::ShowWindow($p, $(if ([BakimMerkezi.Pencere]::IsIconic($p)) { 9 } else { 5 }))
                 [void][BakimMerkezi.Pencere]::SetForegroundWindow($p)
@@ -66,7 +66,7 @@ if (-not $sahip) {
             Start-Sleep -Milliseconds 300
         }
         # Pencere yoksa otomatik bakım arka planda sürüyordur
-        if ($p -eq [IntPtr]::Zero) { Show-BaslangicHatasi 'Otomatik bakım şu anda çalışıyor. Bitince Bakım Merkezi''ni açabilirsiniz.' }
+        if ($p -eq [IntPtr]::Zero) { Show-BaslangicHatasi 'Otomatik bakım şu anda çalışıyor. Bitince Uptoday''i açabilirsiniz.' }
     }
     exit 0
 }
@@ -89,7 +89,7 @@ try {
 # ================================================================ OTOMATİK MOD ====
 if ($Otomatik) {
     try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
-    $Host.UI.RawUI.WindowTitle = 'Bilgisayar Bakım Merkezi - otomatik bakım'
+    $Host.UI.RawUI.WindowTitle = 'Uptoday - otomatik bakım'
     $renkler = @{ OK = 'Green'; UYARI = 'Yellow'; HATA = 'Red'; NOT = 'Magenta'; BILGI = 'Gray'; HAM = 'DarkGray' }
 
     Initialize-Bakim -Kok $Kok -Cikis {

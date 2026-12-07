@@ -1,4 +1,4 @@
-﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 5.2
+﻿UPTODAY - Sürüm 5.3   (eski adı: Bilgisayar Bakım Merkezi)
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -7,11 +7,11 @@ Her bilgisayarda o bilgisayarın kendi donanımını, uygulamalarını ve günce
 
 
 KURULUM (önerilir)
-  1. BakimMerkezi-Kurulum-<sürüm>.exe dosyasını çalıştırın ve yönetici iznine "Evet" deyin.
+  1. Uptoday-Kurulum-<sürüm>.exe dosyasını çalıştırın ve yönetici iznine "Evet" deyin.
   2. Sihirbazdaki adımları izleyin; son sayfada programı hemen başlatabilirsiniz.
      (Zip ile kurmak için: zip'i bir klasöre çıkarıp Kur.cmd'ye çift tıklayın.)
   3. Program "C:\Program Files\Bakim Merkezi" klasörüne kurulur; Başlat menüsünde ve
-     masaüstünde "Bakım Merkezi" kısayolu oluşur. Çıkardığınız klasörü silebilirsiniz.
+     masaüstünde "Uptoday" kısayolu oluşur. Çıkardığınız klasörü silebilirsiniz.
 
   Kurmadan kullanmak için doğrudan BakimMerkezi.exe'ye çift tıklayın.
   (Haftalık otomatik bakımı kullanacaksanız programı kurmanız daha güvenlidir.)
@@ -21,7 +21,7 @@ GÜNCELLEME
   Elle güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Ayarlarınız ve raporlarınız korunur.
 
 KALDIRMA
-  Ayarlar > Uygulamalar > Yüklü uygulamalar > Bilgisayar Bakım Merkezi > Kaldır
+  Ayarlar > Uygulamalar > Yüklü uygulamalar > Uptoday > Kaldır
 
 
 KLASÖR YAPISI

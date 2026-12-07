@@ -1,11 +1,11 @@
 ﻿#Requires -Version 5.1
 <#
-    Bilgisayar Bakım Merkezi - Kurulum / Kaldırma
+    Uptoday - Kurulum / Kaldırma
     ---------------------------------------------
     Kur.cmd bu betiği çağırır. Program şuraya kurulur:  %ProgramFiles%\Bakim Merkezi
     Ayarlar ve raporlar şurada tutulur:                %ProgramData%\BakimMerkezi
     Başlat menüsü ve masaüstü kısayolu oluşturur, "Yüklü uygulamalar" listesine ekler.
-    Kaldırma: Ayarlar > Uygulamalar > Yüklü uygulamalar > Bilgisayar Bakım Merkezi > Kaldır
+    Kaldırma: Ayarlar > Uygulamalar > Yüklü uygulamalar > Uptoday > Kaldır
               (veya: Kurulum.ps1 -Kaldir)
 #>
 # -Sessiz: program içinden otomatik güncelleme (soru sormaz, bitince programı yeniden açar)
@@ -14,8 +14,8 @@
 param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0, [switch]$Sihirbaz, [string]$HataDosyasi)
 
 $ErrorActionPreference = 'Stop'
-$UrunAdi   = 'Bilgisayar Bakım Merkezi'
-$KisaAd    = 'Bakım Merkezi'
+$UrunAdi   = 'Uptoday'
+$KisaAd    = 'Uptoday'
 $Hedef     = Join-Path $env:ProgramFiles 'Bakim Merkezi'
 $Veri      = Join-Path $env:ProgramData 'BakimMerkezi'
 $Anahtar   = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi'
@@ -23,6 +23,11 @@ $GorevAdi  = 'Bilgisayar Bakim Araci'
 $Kisayollar = @(
     (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$KisaAd.lnk"),
     (Join-Path $env:PUBLIC "Desktop\$KisaAd.lnk")
+)
+# 5.3'ten önceki adla ("Bakım Merkezi") oluşturulmuş kısayollar; kurulum ve kaldırmada silinir
+$EskiKisayollar = @(
+    (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Bakım Merkezi.lnk"),
+    (Join-Path $env:PUBLIC "Desktop\Bakım Merkezi.lnk")
 )
 
 Add-Type -AssemblyName PresentationFramework
@@ -48,8 +53,8 @@ function Close-AcikProgram {
         Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and
                        $_.CommandLine.IndexOf("$Hedef\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
     if (-not $acik.Count) { return $true }
-    if ($Sessiz) { throw 'Bakım Merkezi henüz kapanmadı; güncelleme ertelendi.' }
-    if ($Sihirbaz) { throw 'Bakım Merkezi şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
+    if ($Sessiz) { throw 'Uptoday henüz kapanmadı; güncelleme ertelendi.' }
+    if ($Sihirbaz) { throw 'Uptoday şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
     if (-not $Sessiz -and (Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
     foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
@@ -62,7 +67,7 @@ try {
         if ((Show-Mesaj "$UrunAdi bu bilgisayardan kaldırılsın mı?" 'Question' 'YesNo') -ne 'Yes') { exit }
         if (-not (Close-AcikProgram)) { exit }
         Unregister-ScheduledTask -TaskName $GorevAdi -Confirm:$false -ErrorAction SilentlyContinue
-        foreach ($k in $Kisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
+        foreach ($k in $Kisayollar + $EskiKisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
         Remove-Item -Path $Anahtar -Recurse -Force -ErrorAction SilentlyContinue
         if ((Test-Path $Veri) -and (Show-Mesaj "Ayarlar ve bakım raporları da silinsin mi?`n`n$Veri" 'Question' 'YesNo') -eq 'Yes') {
             Remove-Item -LiteralPath $Veri -Recurse -Force -ErrorAction SilentlyContinue
@@ -130,6 +135,7 @@ try {
     $exe = Join-Path $Hedef 'BakimMerkezi.exe'
 
     # Kısayollar
+    foreach ($k in $EskiKisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
     $kabuk = New-Object -ComObject WScript.Shell
     foreach ($k in $Kisayollar) {
         $l = $kabuk.CreateShortcut($k)

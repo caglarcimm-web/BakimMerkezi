@@ -1,4 +1,4 @@
-﻿// Bakım Merkezi başlatıcısı: Program\BakimAraci.ps1'i konsol penceresi göstermeden çalıştırır.
+﻿// Uptoday başlatıcısı: Program\BakimAraci.ps1'i konsol penceresi göstermeden çalıştırır.
 // 1) Program zaten açıksa yeni kopya açmaz, açık pencereyi öne getirir (yönetici izni sormadan).
 // 2) Değilse kendini yönetici olarak yeniden başlatır (UAC penceresinde programın adı ve simgesi görünür)
 //    ve yönetici kopyası betiği çalıştırır.
@@ -12,16 +12,16 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Bakım Merkezi")]
-[assembly: AssemblyProduct("Bilgisayar Bakım Merkezi")]
-[assembly: AssemblyDescription("Bilgisayar Bakım Merkezi")]
-[assembly: AssemblyCompany("Bakım Merkezi")]
-[assembly: AssemblyVersion("5.2.0.0")]
-[assembly: AssemblyFileVersion("5.2.0.0")]
+[assembly: AssemblyTitle("Uptoday")]
+[assembly: AssemblyProduct("Uptoday")]
+[assembly: AssemblyDescription("Uptoday")]
+[assembly: AssemblyCompany("Uptoday")]
+[assembly: AssemblyVersion("5.3.0.0")]
+[assembly: AssemblyFileVersion("5.3.0.0")]
 
 static class Baslatici
 {
-    const string PencereBasligi = "Bilgisayar Bakım Merkezi";   // AnaPencere.xaml'daki Title ile aynı olmalı
+    const string PencereBasligi = "Uptoday";   // AnaPencere.xaml'daki Title ile aynı olmalı
     const string YoneticiIsareti = "--yonetici";
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string sinif, string baslik);
@@ -47,7 +47,7 @@ static class Baslatici
             MessageBox.Show("Program dosyaları bulunamadı:\n" + betik +
                 "\n\nZip içindeki tüm dosya ve klasörleri birlikte kopyaladığınızdan emin olun." +
                 "\nDosyalar oradaysa antivirüs programınız onları karantinaya almış olabilir.",
-                "Bakım Merkezi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Uptoday", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
 
@@ -56,14 +56,14 @@ static class Baslatici
         if (ilke == "AllSigned" || ilke == "Restricted")
         {
             MessageBox.Show("Bu bilgisayarda PowerShell betiklerinin çalışması grup ilkesiyle engellenmiş (" + ilke + ").\n" +
-                "Bakım Merkezi bu ilke varken çalışamaz. Bilgisayarı yöneten kişiye başvurun.",
-                "Bakım Merkezi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                "Uptoday bu ilke varken çalışamaz. Bilgisayarı yöneten kişiye başvurun.",
+                "Uptoday", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
 
         if (!YoneticiMi())
         {
-            if (yonetici) { Hata("Bakım Merkezi yönetici hesabıyla çalışmalıdır."); return 1; }   // döngüye girme
+            if (yonetici) { Hata("Uptoday yönetici hesabıyla çalışmalıdır."); return 1; }   // döngüye girme
             var yukselt = new ProcessStartInfo(Application.ExecutablePath, YoneticiIsareti + (otomatik ? " -Otomatik" : ""));
             yukselt.UseShellExecute = true;
             yukselt.Verb = "runas";
@@ -73,9 +73,9 @@ static class Baslatici
             {
                 var w = h as Win32Exception;
                 if (w != null && w.NativeErrorCode == 1223)   // kullanıcı UAC'de "Hayır" dedi
-                    Hata("Bakım Merkezi yönetici izni olmadan çalışamaz. Lütfen izin isteğine \"Evet\" deyin.");
+                    Hata("Uptoday yönetici izni olmadan çalışamaz. Lütfen izin isteğine \"Evet\" deyin.");
                 else
-                    Hata("Bakım Merkezi başlatılamadı:\n" + h.Message);
+                    Hata("Uptoday başlatılamadı:\n" + h.Message);
                 return 1;
             }
         }
@@ -94,7 +94,7 @@ static class Baslatici
             AllowSetForegroundWindow(islem.Id);   // yeni pencere arka planda açılmasın
             return 0;
         }
-        catch (Exception hata) { Hata("Bakım Merkezi başlatılamadı:\n" + hata.Message); return 1; }
+        catch (Exception hata) { Hata("Uptoday başlatılamadı:\n" + hata.Message); return 1; }
     }
 
     static bool AcikPencereyiGoster()
@@ -122,7 +122,7 @@ static class Baslatici
 
     static void Hata(string metin)
     {
-        MessageBox.Show(metin, "Bakım Merkezi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        MessageBox.Show(metin, "Uptoday", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
     static string GrupIlkesi()

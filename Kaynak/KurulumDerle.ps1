@@ -1,5 +1,5 @@
 ﻿#Requires -Version 5.1
-# Kurulum sihirbazını derler: cikti\BakimMerkezi-Kurulum-<sürüm>.exe
+# Kurulum sihirbazını derler: cikti\Uptoday-Kurulum-<sürüm>.exe
 # Gereken: Inno Setup 6 (https://jrsoftware.org/isinfo.php) ve önceden Kaynak\Derle.ps1 ile üretilmiş BakimMerkezi.exe
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
@@ -15,7 +15,7 @@ $surum = $Matches[1]
 
 & $iscc /Q "/DSurum=$surum" (Join-Path $PSScriptRoot 'Kurulum.iss')
 if ($LASTEXITCODE -ne 0) { throw "Kurulum derlenemedi (ISCC kodu $LASTEXITCODE)." }
-$cikti = Join-Path $kok "cikti\BakimMerkezi-Kurulum-$surum.exe"
+$cikti = Join-Path $kok "cikti\Uptoday-Kurulum-$surum.exe"
 if (-not (Test-Path -LiteralPath $cikti)) { throw "Kurulum dosyası oluşmadı: $cikti" }
 Write-Host "Kurulum: $cikti"
 $cikti

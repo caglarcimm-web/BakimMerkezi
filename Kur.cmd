@@ -1,5 +1,5 @@
 @echo off
-rem Bilgisayar Bakim Merkezi - Kurulum
+rem Uptoday - Kurulum
 rem Programi "C:\Program Files\Bakim Merkezi" klasorune kurar, Baslat menusune ve masaustune kisayol ekler.
 rem Kurmadan kullanmak isterseniz dogrudan BakimMerkezi.exe'ye cift tiklayin.
 if not exist "%~dp0Program\Kurulum.ps1" (
