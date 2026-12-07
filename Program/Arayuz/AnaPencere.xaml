@@ -890,6 +890,11 @@
                                 <TextBlock Text="gün sonra sil (0 = hiç silme)" VerticalAlignment="Center"/>
                             </StackPanel>
                             <Button x:Name="BtnAyarKaydet" Content="Ayarları Kaydet" Style="{StaticResource AnaDugme}" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                            <TextBlock Text="Hata raporlama" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
+                            <CheckBox x:Name="AyarHataRaporu" Content="Hata raporlarının Sentry'ye gönderilmesine izin ver"/>
+                            <TextBlock Text="Yalnızca uygulama ve Windows sürümü, işlem kategorisi, sayısal hata kodu ve zaman gönderilir. Kişisel dosya yolları, kullanıcı adı ve hata günlüğü gönderilmez. Sentry bağlantı sırasında IP adresini görebilir. İzni istediğiniz zaman kaldırıp ayarları kaydedebilirsiniz." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,8"/>
+                            <Button x:Name="BtnHataTest" Content="Test bildirimi gönder" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left"/>
+                            <TextBlock Text="İzni değiştirdikten sonra önce Ayarları Kaydet'e basın." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         </StackPanel>
                     </Border>
 

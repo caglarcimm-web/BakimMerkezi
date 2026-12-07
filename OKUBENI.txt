@@ -1,4 +1,4 @@
-﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 4.8
+﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 4.9
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -50,7 +50,9 @@ SAYFALAR
               Sistem denetimi ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)
               Doğrulanmış başlangıç onay kalıntıları, onay ve JSON yedeği ile kaldırılabilir.
   Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
+  Donanım      Temel bileşenler; son tarama sonucu yerel olarak saklanır.
   Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
+               İsteğe bağlı Sentry hata bildirimi; varsayılan kapalı.
 
 KLAVYE KISAYOLLARI
   F5           Sistem bilgilerini yenile

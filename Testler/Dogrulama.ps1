@@ -111,6 +111,23 @@ try {
         $oldData=$script:Veri
         try {
             $script:Veri=$dir
+            if ((Get-BakimAyarlari).HataRaporuIzni) { throw 'Telemetry enabled by default.' }
+            if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Telemetry sent without consent.' }
+            $envelope = (New-HataRaporu -Bolum Test -Kod 123) -split "`n"
+            $header = $envelope[0] | ConvertFrom-Json
+            $item = $envelope[1] | ConvertFrom-Json
+            $event = $envelope[2] | ConvertFrom-Json
+            if ($header.event_id -ne $event.event_id -or $item.length -ne [Text.Encoding]::UTF8.GetByteCount($envelope[2]) -or $event.tags.hata_kodu -ne '123' -or $event.user.ip_address) { throw 'Invalid telemetry envelope.' }
+            if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
+            $ayar = Get-BakimAyarlari; $ayar.HataRaporuIzni=$true; Save-BakimAyarlari $ayar
+            if (-not (Get-BakimAyarlari).HataRaporuIzni) { throw 'Consent not persisted.' }
+            # Synthetic event only, on the dedicated development PR, never on release or normal CI.
+            if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_HEAD_REF -eq 'donanim-kalici-envanter') {
+                if (-not (Send-HataRaporu -Bolum Test -Kod 49 -Bekle)) { throw 'Sentry synthetic event delivery failed.' }
+                Write-Host 'Sentry synthetic event accepted.'
+            }
+            $ayar.HataRaporuIzni=$false; Save-BakimAyarlari $ayar
+            if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Revoked consent ignored.' }
             if (Get-DonanimKaydi) { throw 'Unexpected initial inventory.' }
             $sample=@([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='First';Bilgi='8 cores'})})
             Save-DonanimKaydi $sample | Out-Null
@@ -124,6 +141,7 @@ try {
     } $inventoryTest
 } finally {
     [IO.File]::Delete((Join-Path $inventoryTest 'Donanim.json'))
+    [IO.File]::Delete((Join-Path $inventoryTest 'Ayarlar.json'))
     [IO.Directory]::Delete($inventoryTest)
 }
 Write-Host 'Hardware inventory persistence passed.'
