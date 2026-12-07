@@ -1,0 +1,113 @@
+name: Otomatik surum yayini
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Program/Motor/BakimMotoru.psm1'
+      - 'Kaynak/Baslatici.cs'
+      - 'Kaynak/BakimMerkezi.manifest'
+      - '.github/workflows/yayin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bakim-merkezi-yayin
+  cancel-in-progress: false
+
+jobs:
+  derle-ve-test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.paket.outputs.version }}
+      sha256: ${{ steps.paket.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Windows PowerShell 5.1 testi ve derleme
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell 5.1 gerekli' }
+          .\Testler\Dogrulama.ps1
+          .\Kaynak\Derle.ps1
+      - name: Surum ve paket dogrulama
+        id: paket
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module .\Program\Motor\BakimMotoru.psm1 -Force -DisableNameChecking
+          $version = [string](Get-BakimSurumu)
+          if ($version -notmatch '^\d+\.\d+(\.\d+)?$') { throw 'Gecersiz surum' }
+          $v = [version]$version
+          $expected = '{0}.{1}.{2}.0' -f $v.Major,$v.Minor,[Math]::Max(0,$v.Build)
+          if ((Get-Item .\BakimMerkezi.exe).VersionInfo.FileVersion -ne $expected) { throw 'EXE surumu uyusmuyor' }
+          [xml]$manifest = Get-Content .\Kaynak\BakimMerkezi.manifest -Raw
+          if ($manifest.assembly.assemblyIdentity.version -ne $expected) { throw 'Manifest surumu uyusmuyor' }
+          $zip = "BakimMerkezi-$version.zip"
+          Compress-Archive -LiteralPath BakimMerkezi.exe,Program,Kur.cmd,OKUBENI.txt -DestinationPath $zip
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+            foreach ($required in 'BakimMerkezi.exe','Program/BakimAraci.ps1','Program/Kurulum.ps1','Program/Motor/BakimMotoru.psm1','Program/Arayuz/AnaPencere.xaml','Program/Arayuz/Arayuz.ps1','Kur.cmd','OKUBENI.txt') {
+              if ($required -notin $names) { throw "Paket eksik: $required" }
+            }
+          } finally { $archive.Dispose() }
+          $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "sha256=$sha" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bakim-merkezi-paket
+          path: BakimMerkezi-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  yayinla:
+    needs: derle-ve-test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bakim-merkezi-paket
+      - name: GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.derle-ve-test.outputs.version }}
+          EXPECTED_SHA: ${{ needs.derle-ve-test.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+          ZIP="BakimMerkezi-${VERSION}.zip"
+          printf '%s  %s\n' "$EXPECTED_SHA" "$ZIP" | sha256sum --check
+          TAG="v${VERSION}"
+          RELEASES="$(gh release list --limit 100 --json tagName,isDraft,isPrerelease)"
+          if jq -e --arg tag "$TAG" '.[] | select(.tagName == $tag)' <<< "$RELEASES" >/dev/null; then
+            gh release view "$TAG" --json assets,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[].name' | grep -Fx "$ZIP"
+            echo "Surum zaten yayinlanmis; degistirilmiyor."
+            exit 0
+          fi
+          LATEST="$(jq -r '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName | select(test("^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$"))' <<< "$RELEASES" | sort -V | tail -n 1)"
+          if [[ -n "$LATEST" && "$(printf '%s\n%s\n' "$LATEST" "$TAG" | sort -V | tail -n 1)" != "$TAG" ]]; then
+            echo "Eski surum yayinlanmayacak."
+            exit 0
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Bu etiket zaten var; otomatik olarak degistirilmeyecek." >&2
+            exit 1
+          fi
+          printf 'Windows PowerShell 5.1 otomatik testleri basarili.\n\nSHA-256: `%s`\n\nKaynak commit: `%s`\n' "$EXPECTED_SHA" "$GITHUB_SHA" > release-notes.md
+          gh release create "$TAG" "$ZIP" --title "Bakim Merkezi $VERSION" --notes-file release-notes.md --generate-notes --target "$GITHUB_SHA" --latest
+          gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fx "$ZIP"
