@@ -34,13 +34,114 @@ function Get-Firca([string]$Renk) {
     return $script:Fircalar[$Renk]
 }
 
-function Show-Kutu([string]$Metin, [string]$Ikon = 'Information') {
-    [void][System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]$Ikon)
+function Set-YuvarlakPencere([System.Windows.Window]$Pencere) {
+    try {
+        if (-not ('BakimMerkezi.PencereDwm' -as [type])) {
+            Add-Type -Namespace BakimMerkezi -Name PencereDwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);' -ErrorAction Stop
+        }
+        $hwnd = ([System.Windows.Interop.WindowInteropHelper]::new($Pencere)).Handle
+        if ($hwnd -ne [IntPtr]::Zero) {
+            $tercih = 2 # DWMWCP_ROUND; Windows 11 applies the appropriate radius.
+            [void][BakimMerkezi.PencereDwm]::DwmSetWindowAttribute($hwnd, 33, [ref]$tercih, 4)
+        }
+    } catch {} # Native frame remains usable on older Windows.
 }
-# -Tehlikeli: geri alınamaz işlemler; varsayılan düğme "Hayır" olur, yanlışlıkla Enter onaylamaz
+
+$Pencere.Add_SourceInitialized({ param($sender,$eventArgs) Set-YuvarlakPencere $sender })
+
+function Invoke-GecisAnimasyonu([System.Windows.UIElement]$Eleman, [double]$Baslangic = 0.9, [int]$Sure = 125) {
+    if (-not $Eleman.IsVisible -or -not [System.Windows.SystemParameters]::ClientAreaAnimation -or [System.Windows.SystemParameters]::HighContrast) { return }
+    $anim = [System.Windows.Media.Animation.DoubleAnimation]::new($Baslangic, 1.0, [System.Windows.Duration]::new([timespan]::FromMilliseconds($Sure)))
+    $anim.FillBehavior = [System.Windows.Media.Animation.FillBehavior]::Stop
+    $Eleman.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $anim)
+}
+
+foreach ($nesne in ([System.Collections.IDictionary]$UI).Values) {
+    if ($nesne -is [System.Windows.Controls.Button] -or $nesne -is [System.Windows.Controls.RadioButton]) {
+        $nesne.Add_MouseEnter({ param($sender,$eventArgs) if ($sender.IsEnabled) { Invoke-GecisAnimasyonu $sender 0.91 110 } })
+    }
+}
+
+function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switch]$Onay) {
+    $d = [System.Windows.Window]::new()
+    $d.Title = 'Uptoday'
+    if ($Pencere.IsVisible) { $d.Owner = $Pencere }
+    $d.WindowStartupLocation = 'CenterOwner'
+    $d.ShowInTaskbar = $false
+    $d.ResizeMode = 'NoResize'
+    $d.SizeToContent = 'Height'
+    $alan = [System.Windows.SystemParameters]::WorkArea
+    $d.Width = [math]::Min(520, $alan.Width)
+    $d.MaxHeight = [math]::Min(650, $alan.Height)
+    $d.Background = Get-Firca '#F3F6FA'
+    $d.FontFamily = $Pencere.FontFamily
+    $d.FontSize = 13
+    $d.Foreground = Get-Firca '#1E293B'
+    $d.Add_SourceInitialized({ param($sender,$eventArgs) Set-YuvarlakPencere $sender })
+    $panel = [System.Windows.Controls.DockPanel]::new()
+    $panel.Margin = [System.Windows.Thickness]::new(18)
+    $buttons = [System.Windows.Controls.StackPanel]::new()
+    $buttons.Orientation = 'Horizontal'
+    $buttons.HorizontalAlignment = 'Right'
+    $buttons.Margin = [System.Windows.Thickness]::new(0,14,0,0)
+    [System.Windows.Controls.DockPanel]::SetDock($buttons,'Bottom')
+    [void]$panel.Children.Add($buttons)
+    $ok = [System.Windows.Controls.Button]::new()
+    $ok.Content = if ($Onay) { 'Evet' } else { 'Tamam' }
+    $ok.Style = $Pencere.FindResource('AnaDugme')
+    $ok.IsDefault = -not $Onay
+    $ok.Add_Click({ param($sender,$eventArgs) [System.Windows.Window]::GetWindow($sender).DialogResult = $true })
+    [void]$buttons.Children.Add($ok)
+    $no = $null
+    if ($Onay) {
+        $no = [System.Windows.Controls.Button]::new()
+        $no.Content = 'Hayır'
+        $no.Style = $Pencere.FindResource('IkincilDugme')
+        $no.Margin = [System.Windows.Thickness]::new(8,0,0,0)
+        $no.IsDefault = $true
+        $no.IsCancel = $true
+        [void]$buttons.Children.Add($no)
+        $d.Add_Loaded({ param($sender,$eventArgs) $cancel = $sender.Content.Children[0].Children[1]; [void]$cancel.Focus() })
+    }
+    $card = [System.Windows.Controls.Border]::new()
+    $card.Style = $Pencere.FindResource('Kart')
+    $body = [System.Windows.Controls.DockPanel]::new()
+    $title = [System.Windows.Controls.TextBlock]::new()
+    $title.Style = $Pencere.FindResource('KartBaslik')
+    $title.Text = switch ($Ikon) { 'Error' { 'İşlem hatası' } 'Warning' { 'Dikkat' } 'Question' { 'Onay gerekiyor' } default { 'Bilgilendirme' } }
+    [System.Windows.Controls.DockPanel]::SetDock($title,'Top')
+    [void]$body.Children.Add($title)
+    $scroll = [System.Windows.Controls.ScrollViewer]::new()
+    $scroll.VerticalScrollBarVisibility = 'Auto'
+    $scroll.MaxHeight = [math]::Max(80, $d.MaxHeight - 200)
+    $message = [System.Windows.Controls.TextBlock]::new()
+    $message.Text = $Metin
+    $message.TextWrapping = 'Wrap'
+    $message.LineHeight = 20
+    $scroll.Content = $message
+    [void]$body.Children.Add($scroll)
+    $card.Child = $body
+    [void]$panel.Children.Add($card)
+    $d.Content = $panel
+    [pscustomobject]@{ Window=$d; Yes=$ok; No=$no; Message=$message }
+}
+
+function Show-Kutu([string]$Metin, [string]$Ikon = 'Information') {
+    if ([System.Windows.SystemParameters]::HighContrast) {
+        [void][System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]$Ikon)
+        return
+    }
+    try { $d = New-UptodayDialog $Metin $Ikon; [void]$d.Window.ShowDialog() }
+    catch { [void][System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]$Ikon) }
+}
+
 function Confirm-Kutu([string]$Metin, [switch]$Tehlikeli) {
-    $c = if ($Tehlikeli) { [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Warning, [System.Windows.MessageBoxResult]::No) }
-         else { [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]::Question) }
+    $ikon = if ($Tehlikeli) { 'Warning' } else { 'Question' }
+    if (-not [System.Windows.SystemParameters]::HighContrast) {
+        try { $d = New-UptodayDialog $Metin $ikon -Onay; return ($d.Window.ShowDialog() -eq $true) }
+        catch {}
+    }
+    $c = [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]$ikon, [System.Windows.MessageBoxResult]::No)
     return ($c -eq [System.Windows.MessageBoxResult]::Yes)
 }
 
@@ -314,9 +415,12 @@ $script:Sayfalar = [ordered]@{
 $script:SonOzetZamani = [datetime]::MinValue
 
 function Show-Sayfa([string]$Ad) {
+    $yeniSayfa = $UI[$script:Sayfalar[$Ad][0]]
+    $degisti = $yeniSayfa.Visibility -ne 'Visible'
     foreach ($k in $script:Sayfalar.Keys) {
         $UI[$script:Sayfalar[$k][0]].Visibility = if ($k -eq $Ad) { 'Visible' } else { 'Collapsed' }
     }
+    if ($degisti) { Invoke-GecisAnimasyonu $yeniSayfa 0.88 150 }
     $UI.SayfaBaslik.Text   = $script:Sayfalar[$Ad][1]
     $UI.SayfaAciklama.Text = $script:Sayfalar[$Ad][2]
     $UI.SayfaIkon.Text     = [string][char]$script:Sayfalar[$Ad][3]
@@ -1369,8 +1473,7 @@ function Start-KlasorSilme([string]$Yol, [bool]$Kalici) {
             Set-AramaTablosu $Sync.Sonuc
             if ($Sync.SilmeSonucu -eq 'Buyuk') {
                 $yol = $Sync.SilmeParametresi
-                $c = [System.Windows.MessageBox]::Show($Pencere, "Bu klasör Geri Dönüşüm Kutusu'na sığmayacak kadar büyük:`n`n$yol`n`nSilinirse GERİ ALINAMAZ. Kalıcı olarak silinsin mi?", 'Uptoday', 'YesNo', 'Warning', 'No')
-                if ($c -eq [System.Windows.MessageBoxResult]::Yes) { Start-KlasorSilme $yol $true }
+                if (Confirm-Kutu -Tehlikeli "Bu klasör Geri Dönüşüm Kutusu'na sığmayacak kadar büyük:`n`n$yol`n`nSilinirse GERİ ALINAMAZ. Kalıcı olarak silinsin mi?") { Start-KlasorSilme $yol $true }
             }
         })
     $Sync.SilmeParametresi = $Yol
