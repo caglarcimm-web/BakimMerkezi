@@ -1,4 +1,4 @@
-﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 5.0
+﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 5.0.1
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
