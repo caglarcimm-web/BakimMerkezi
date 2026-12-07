@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '4.3'
+$script:Surum   = '4.4'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -1112,7 +1112,11 @@ function Get-YeniSurum {
     $kayit = Join-Path $script:Veri 'GuncellemeDenetimi.json'
     if (-not $Zorla -and (Test-Path $kayit)) {
         $eski = try { Get-Content $kayit -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
-        if ($eski -and ([datetime]$eski.Tarih) -gt (Get-Date).AddDays(-1)) { return $eski.Sonuc }   # günde bir kez
+        if ($eski -and ([datetime]$eski.Tarih) -gt (Get-Date).AddDays(-1)) {   # günde bir kez
+            # Kayıt eski sürümdeyken yazılmış olabilir: program o arada güncellendiyse "yeni sürüm var" deme
+            if ($eski.Sonuc -and ("$($eski.Sonuc.Surum)" -as [version]) -gt ($script:Surum -as [version])) { return $eski.Sonuc }
+            return $null
+        }
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$script:GuncellemeKaynagi/releases/latest" -UserAgent 'BakimMerkezi' -TimeoutSec 8 -ErrorAction Stop

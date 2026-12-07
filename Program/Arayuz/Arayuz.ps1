@@ -732,7 +732,7 @@ function Start-GuncellemeDenetimi {
             if ($Sync.YeniSurum) {
                 $script:GuncellemeGizli = $false; Show-GuncellemeBandi $Sync.YeniSurum
                 Start-GuncellemeKurulumu $Sync.YeniSurum
-            } else { Show-Kutu "Bakım Merkezi güncel (sürüm $(Get-BakimSurumu))." }
+            } else { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu "Bakım Merkezi güncel (sürüm $(Get-BakimSurumu))." }
         })
 }
 
@@ -748,7 +748,7 @@ function Start-GuncellemeKurulumu($Yeni) {
             } catch { $Sync.GuncellemeBetigi = $null; $Sync.GuncellemeHatasi = $_.Exception.Message }
         } -Bitince {
             if ($Sync.GuncellemeHatasi) { Show-Kutu "Güncelleme yapılamadı:`n`n$($Sync.GuncellemeHatasi)`n`nDaha sonra tekrar deneyin." 'Warning'; return }
-            if (-not $Sync.GuncellemeBetigi) { Show-Kutu 'Bakım Merkezi zaten güncel.'; return }
+            if (-not $Sync.GuncellemeBetigi) { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu 'Bakım Merkezi zaten güncel.'; return }
             Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden `
                 -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($Sync.GuncellemeBetigi)`" -Sessiz -BekleId $PID"
             $Pencere.Close()

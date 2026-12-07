@@ -1,4 +1,4 @@
-﻿﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 4.3
+﻿﻿BİLGİSAYAR BAKIM MERKEZİ - Sürüm 4.4
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
