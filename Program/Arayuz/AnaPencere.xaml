@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Uptoday" Height="760" Width="1180" MinHeight="600" MinWidth="960"
         WindowStartupLocation="CenterScreen" Background="#F3F6FA"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" Foreground="#1E293B"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#1E293B"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display">
 
@@ -79,7 +79,7 @@
         </Style>
 
         <Style x:Key="KartBaslik" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontSize" Value="15.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="#0F1E3D"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
@@ -93,7 +93,7 @@
         <!-- Sol gezinti (koyu lacivert şerit) -->
         <Style x:Key="MenuDugme" TargetType="RadioButton">
             <Setter Property="Foreground" Value="#CBD5E1"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="15"/>
             <Setter Property="Margin" Value="8,2"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="GroupName" Value="Menu"/>
@@ -275,8 +275,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="SekmeKutu" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="16" Padding="16,6" Margin="0,0,8,0">
-                            <ContentPresenter x:Name="SekmeYazi" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="#475569" TextElement.FontSize="12.5"/>
+                        <Border x:Name="SekmeKutu" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="16" Padding="10,5" Margin="0,0,4,0">
+                            <ContentPresenter x:Name="SekmeYazi" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="#475569" TextElement.FontSize="14.5"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -379,7 +379,7 @@
             <Setter Property="Background" Value="White"/>
             <Setter Property="RowBackground" Value="White"/>
             <Setter Property="AlternatingRowBackground" Value="#F8FAFC"/>
-            <Setter Property="RowHeight" Value="28"/>
+            <Setter Property="RowHeight" Value="30"/>
             <Setter Property="EnableRowVirtualization" Value="True"/>
             <Setter Property="EnableColumnVirtualization" Value="True"/>
             <Setter Property="IsReadOnly" Value="False"/>
@@ -444,8 +444,8 @@
                         <TextBlock FontFamily="{StaticResource Ikon}" Text="&#xE90F;" Foreground="White" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Foreground="White" FontSize="17" FontWeight="Bold"><Run Text="UpTo"/><Run Text="d" Foreground="#EF4444"/><Run Text="ay"/></TextBlock>
-                        <TextBlock Text="Bilgisayar bakımı" Foreground="#94A3B8" FontSize="11"/>
+                        <TextBlock Foreground="White" FontSize="19" FontWeight="Bold"><Run Text="UpTo"/><Run Text="d" Foreground="#EF4444"/><Run Text="ay"/></TextBlock>
+                        <TextBlock Text="Bilgisayar bakımı" Foreground="#94A3B8" FontSize="13"/>
                     </StackPanel>
                 </StackPanel>
                     <RadioButton x:Name="MenuGenel" Style="{StaticResource MenuDugme}" IsChecked="True">
@@ -527,7 +527,7 @@
                         <Border x:Name="IsKutusu" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,0,12,0" Padding="12,7" CornerRadius="10" Background="#26FFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1">
                             <StackPanel Orientation="Horizontal">
                                 <StackPanel VerticalAlignment="Center" Width="200">
-                                    <TextBlock x:Name="DurumMetni" Text="" Foreground="White" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                    <TextBlock x:Name="DurumMetni" Text="" Foreground="White" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                                     <ProgressBar x:Name="DurumIlerleme" Height="4" Margin="0,6,0,0" IsIndeterminate="True" Foreground="#5EEAD4" Background="#33FFFFFF"/>
                                 </StackPanel>
                                 <Button x:Name="BtnDurdur" Content="Durdur" Style="{StaticResource TehlikeDugme}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="10,0,0,0" MinHeight="24" Padding="10,0" VerticalAlignment="Center"/>
@@ -538,8 +538,8 @@
                                 <TextBlock x:Name="SayfaIkon" FontFamily="{StaticResource Ikon}" Text="&#xE80F;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="20" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#A5F3FC" FontSize="12.5" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="SayfaBaslik" Text="Genel Bakış" FontSize="22" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="SayfaAciklama" Text="Bilgisayarınızın genel durumu" Foreground="#A5F3FC" FontSize="14.5" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DockPanel>
                     </DockPanel>
@@ -575,16 +575,16 @@
                                         <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
                                     </Ellipse>
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                        <TextBlock x:Name="PuanMetin" Text="--" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="/ 100" Foreground="#9CA3AF" FontSize="11" HorizontalAlignment="Center"/>
+                                        <TextBlock x:Name="PuanMetin" Text="--" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="/ 100" Foreground="#9CA3AF" FontSize="13" HorizontalAlignment="Center"/>
                                     </StackPanel>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="Tahmini sistem sağlığı" Foreground="#0F1E3D" FontSize="13" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="PuanBaslik" Text="Bilgiler okunuyor..." TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,4"/>
+                                    <TextBlock Text="Tahmini sistem sağlığı" Foreground="#0F1E3D" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="PuanBaslik" Text="Bilgiler okunuyor..." TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold" Margin="0,4,0,4"/>
                                     <TextBlock x:Name="PuanAciklama" Text="" Style="{StaticResource Soluk}"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                        <TextBlock x:Name="OzetZamani" Text="" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="OzetZamani" Text="" Foreground="#94A3B8" FontSize="13" VerticalAlignment="Center"/>
                                         <Button x:Name="BtnOzetYenile" Content="Yenile" Style="{StaticResource IkincilDugme}" ToolTip="Sistem bilgilerini yeniden oku (F5)" Margin="8,0,0,0" MinHeight="22" Padding="8,0"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -598,8 +598,8 @@
                                 </LinearGradientBrush>
                             </Border.Background>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Son bakım" Foreground="#0F1E3D" FontSize="13" FontWeight="SemiBold"/>
-                                <TextBlock x:Name="SonBakimMetni" Text="-" FontSize="13" FontWeight="SemiBold" Margin="0,4,0,2" TextWrapping="Wrap"/>
+                                <TextBlock Text="Son bakım" Foreground="#0F1E3D" FontSize="15" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="SonBakimMetni" Text="-" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,2" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="SonBakimDetay" Text="" Style="{StaticResource Soluk}" Margin="0,0,0,14"/>
                                 <WrapPanel>
                                 <Button x:Name="BtnTamBakim" Style="{StaticResource AnaDugme}" Margin="0,0,8,4">
@@ -689,7 +689,7 @@
                                     <TextBlock Text="Seçilenleri Başlat"/>
                                 </StackPanel>
                             </Button>
-                            <TextBlock Style="{StaticResource Soluk}" FontSize="12" Margin="0,10,0,0"
+                            <TextBlock Style="{StaticResource Soluk}" FontSize="14" Margin="0,10,0,0"
                                        Text="Tam bakım 20-60 dakika sürebilir. Bu sırada bilgisayarı kullanmaya devam edebilirsiniz."/>
                         </StackPanel>
                         <ScrollViewer x:Name="BakimAdimSecim" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12">
@@ -697,37 +697,37 @@
                                 <CheckBox x:Name="AdimGeriYukleme" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
                                         <TextBlock Text="Geri yükleme noktası" FontWeight="SemiBold"/>
-                                        <TextBlock Text="Bir sorun olursa bilgisayarı bugüne geri döndürebilmeniz için." Style="{StaticResource Soluk}" FontSize="12"/>
+                                        <TextBlock Text="Bir sorun olursa bilgisayarı bugüne geri döndürebilmeniz için." Style="{StaticResource Soluk}" FontSize="14"/>
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox x:Name="AdimWindowsUpdate" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
                                         <TextBlock Text="Windows Update" FontWeight="SemiBold"/>
-                                        <TextBlock Text="Windows, güvenlik, sürücü ve Office güncellemelerini kurar." Style="{StaticResource Soluk}" FontSize="12"/>
+                                        <TextBlock Text="Windows, güvenlik, sürücü ve Office güncellemelerini kurar." Style="{StaticResource Soluk}" FontSize="14"/>
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox x:Name="AdimSurucu" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
                                         <TextBlock Text="Sürücü kontrolü" FontWeight="SemiBold"/>
-                                        <TextBlock Text="Hatalı aygıtları ve eski ekran kartı sürücülerini bildirir (bir şey kurmaz)." Style="{StaticResource Soluk}" FontSize="12"/>
+                                        <TextBlock Text="Hatalı aygıtları ve eski ekran kartı sürücülerini bildirir (bir şey kurmaz)." Style="{StaticResource Soluk}" FontSize="14"/>
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox x:Name="AdimUygulama" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
                                         <TextBlock Text="Uygulama güncellemeleri" FontWeight="SemiBold"/>
-                                        <TextBlock Text="Windows bileşenleri güncellenir; diğer uygulamalar sadece listelenir." Style="{StaticResource Soluk}" FontSize="12"/>
+                                        <TextBlock Text="Windows bileşenleri güncellenir; diğer uygulamalar sadece listelenir." Style="{StaticResource Soluk}" FontSize="14"/>
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox x:Name="AdimSaglik" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
                                         <TextBlock Text="Sağlık kontrolü" FontWeight="SemiBold"/>
-                                        <TextBlock Text="Disk sağlığı, Windows dosyalarını onarma (DISM, SFC), virüs taraması. En uzun adım." Style="{StaticResource Soluk}" FontSize="12"/>
+                                        <TextBlock Text="Disk sağlığı, Windows dosyalarını onarma (DISM, SFC), virüs taraması. En uzun adım." Style="{StaticResource Soluk}" FontSize="14"/>
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox x:Name="AdimTemizlik" IsChecked="True">
                                     <StackPanel Margin="6,0,0,0">
                                         <TextBlock Text="Temizlik" FontWeight="SemiBold"/>
-                                        <TextBlock Text="Geçici dosyalar ve Windows bileşen deposu temizliği." Style="{StaticResource Soluk}" FontSize="12"/>
+                                        <TextBlock Text="Geçici dosyalar ve Windows bileşen deposu temizliği." Style="{StaticResource Soluk}" FontSize="14"/>
                                     </StackPanel>
                                 </CheckBox>
                                 <CheckBox x:Name="AdimGeriDonusum" IsChecked="False" Margin="22,0,0,8" IsEnabled="{Binding IsChecked, ElementName=AdimTemizlik}">
@@ -748,7 +748,7 @@
                         <StackPanel>
                             <Grid>
                                 <TextBlock Text="İşlem kaydı" Style="{StaticResource KartBaslik}"/>
-                                <CheckBox x:Name="AyrintiGoster" Content="Ayrıntıları göster" HorizontalAlignment="Right" Margin="0" FontSize="12" Foreground="#6B7280"/>
+                                <CheckBox x:Name="AyrintiGoster" Content="Ayrıntıları göster" HorizontalAlignment="Right" Margin="0" FontSize="14" Foreground="#6B7280"/>
                             </Grid>
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -768,7 +768,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="SonucBaslik" Text="Bakım tamamlandı" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="SonucBaslik" Text="Bakım tamamlandı" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
                                     <TextBlock x:Name="SonucMetin" Text="" Style="{StaticResource Soluk}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -799,7 +799,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="UygulamaOzet" Text="Uygulamaları taramak için &quot;Tara&quot; düğmesine basın." FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="UygulamaOzet" Text="Uygulamaları taramak için &quot;Tara&quot; düğmesine basın." FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
                             <TextBlock Style="{StaticResource Soluk}" Margin="0,4,0,0"
                                        Text="&quot;Temel&quot; olanlar (Visual C++, .NET, Edge...) tam bakımda otomatik güncellenir. &quot;Diğer&quot; uygulamalar sadece siz seçerseniz güncellenir."/>
                         </StackPanel>
@@ -894,7 +894,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="BaslangicOzet" Text="Bilgisayar açılırken kendiliğinden başlayan programlar." FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="BaslangicOzet" Text="Bilgisayar açılırken kendiliğinden başlayan programlar." FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
                             <TextBlock Style="{StaticResource Soluk}" Margin="0,4,0,0" TextWrapping="Wrap"
                                        Text="Gereksiz olanları kapatmak bilgisayarın daha hızlı açılmasını sağlar. Program silinmez; yalnızca açılışta başlamaz ve istediğiniz zaman geri açabilirsiniz. Değişiklik bir sonraki açılışta geçerli olur."/>
                         </StackPanel>
@@ -978,8 +978,7 @@
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <StackPanel>
-                            <TextBlock Text="Sistem denetimi" Style="{StaticResource KartBaslik}"/>
-                            <TextBlock Style="{StaticResource Soluk}" TextWrapping="Wrap" Text="Windows hizmetlerini ve geçersiz başlangıç kayıtlarını inceleyin. Bu tarama hiçbir hizmeti durdurmaz veya kayıt silmez."/>
+                            <TextBlock Style="{StaticResource Soluk}" TextWrapping="Wrap" Text="Hizmetler ve başlangıç kayıtları incelenir; tarama değişiklik yapmaz."/>
                             <WrapPanel Margin="0,4,0,2">
                                 <Button x:Name="BtnSistemDenetimi" Content="Denetle" Style="{StaticResource AnaDugme}"/>
                                 <TextBlock x:Name="SistemDenetimOzet" Text="Henüz denetlenmedi." VerticalAlignment="Center" Margin="8,0,0,0"/>
@@ -1043,9 +1042,9 @@
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <StackPanel>
                             <TextBlock Text="Program ve kalıntı ara" Style="{StaticResource KartBaslik}"/>
-                            <TextBlock Style="{StaticResource Soluk}" Margin="0,-6,0,12"
+                            <TextBlock Style="{StaticResource Soluk}" Margin="0,-6,0,5"
                                        Text="Bir programın kurulu olup olmadığını ve kaldırıldıktan sonra geride kalan klasörlerini bulur."/>
-                            <Grid Margin="0,0,0,12">
+                            <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -1058,13 +1057,13 @@
                                     </StackPanel>
                                 </Button>
                             </Grid>
-                            <WrapPanel Margin="0,0,0,12">
+                            <WrapPanel Margin="0,0,0,4">
                                 <Button x:Name="BtnGelismisKalinti" Content="Gelişmiş kalıntı taraması" Style="{StaticResource IkincilDugme}"/>
-                                <TextBlock Text="90 gündür değişmeyen, bilinen program bağlantısı bulunamayan klasörleri listeler. Yalnızca inceleme amaçlıdır." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <TextBlock Text="90 gündür değişmeyen, programla eşleşmeyen klasörleri listeler." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </WrapPanel>
-                            <WrapPanel Margin="0,0,0,10">
+                            <WrapPanel Margin="0,0,0,4">
                                 <Button x:Name="BtnDiskIncele" Content="Disk temizlik adaylarını incele" Style="{StaticResource IkincilDugme}"/>
-                                <TextBlock Text="Geçici dosyalar, NVIDIA kurulum önbelleği, RarSFX ve eski Apple günlükleri. Boyut bilgisi; otomatik silme yok." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <TextBlock Text="Geçici dosyalar ve kurulum kalıntıları; otomatik silme yok." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </WrapPanel>
                             </StackPanel>
                             <DataGrid Grid.Row="1" x:Name="AramaGrid" IsReadOnly="True">
@@ -1190,7 +1189,7 @@
                                 <Button x:Name="BtnHaftalikKur" Content="Otomatik bakımı aç" Style="{StaticResource AnaDugme}" Margin="20,0,8,0"/>
                                 <Button x:Name="BtnHaftalikKaldir" Content="Otomatik bakımı kapat" Style="{StaticResource IkincilDugme}" Margin="0"/>
                             </WrapPanel>
-                            <TextBlock Style="{StaticResource Soluk}" FontSize="12" Margin="0,12,0,0"
+                            <TextBlock Style="{StaticResource Soluk}" FontSize="14" Margin="0,12,0,0"
                                        Text="Seçilen saatte bilgisayar kapalıysa bakım ilk açılışta yapılır. Bitince Windows bildirimi gösterilir ve rapor açılır."/>
                         </StackPanel>
                     </Border>
@@ -1231,7 +1230,7 @@
                     <Border Style="{StaticResource Kart}" Margin="0,10,0,0">
                         <StackPanel>
                             <TextBlock Text="Uptoday hakkında" Style="{StaticResource KartBaslik}"/>
-                            <TextBlock x:Name="HakkindaSurum" Text="Sürüm -" FontSize="13" FontWeight="SemiBold" Margin="0,-4,0,2"/>
+                            <TextBlock x:Name="HakkindaSurum" Text="Sürüm -" FontSize="15" FontWeight="SemiBold" Margin="0,-4,0,2"/>
                             <TextBlock Style="{StaticResource Soluk}" Margin="0,0,0,12"
                                        Text="Program yeni sürümleri günde bir kez kendisi denetler ve Genel Bakış'ta bildirir. İsterseniz hemen denetleyebilirsiniz."/>
                             <WrapPanel>

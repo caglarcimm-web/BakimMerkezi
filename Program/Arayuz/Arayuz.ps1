@@ -75,7 +75,7 @@ function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switc
     $d.MaxHeight = [math]::Min(650, $alan.Height)
     $d.Background = Get-Firca '#F3F6FA'
     $d.FontFamily = $Pencere.FontFamily
-    $d.FontSize = 13
+    $d.FontSize = 15
     $d.Foreground = Get-Firca '#1E293B'
     $d.Add_SourceInitialized({ param($sender,$eventArgs) Set-YuvarlakPencere $sender })
     $panel = [System.Windows.Controls.DockPanel]::new()
@@ -117,7 +117,7 @@ function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switc
     $message = [System.Windows.Controls.TextBlock]::new()
     $message.Text = $Metin
     $message.TextWrapping = 'Wrap'
-    $message.LineHeight = 20
+    $message.LineHeight = 23
     $scroll.Content = $message
     [void]$body.Children.Add($scroll)
     $card.Child = $body
@@ -169,7 +169,7 @@ function New-Metin([string]$Metin, [string]$Renk = '#1A1A1A', [double]$Boyut = 1
     $t = New-Object System.Windows.Controls.TextBlock
     $t.Text = $Metin
     $t.Foreground = Get-Firca $Renk
-    $t.FontSize = $Boyut
+    $t.FontSize = $Boyut + 2
     $t.FontWeight = $Kalinlik
     $t.TextWrapping = 'Wrap'
     return $t
@@ -334,8 +334,8 @@ function Add-LogSatiri($o) {
     $renk = '#111827'
     if ($o.Tur -eq 'HAM') { $renk = '#6B7280' } elseif ($o.Tur -eq 'BILGI') { $renk = '#374151' }
     $metin = New-Metin $o.Metin $renk 12
-    if ($o.Tur -eq 'HAM') { $metin.FontFamily = 'Consolas'; $metin.FontSize = 12 }
-    if ($o.Tur -eq 'ADIM') { $metin.FontWeight = 'SemiBold'; $metin.FontSize = 13; $metin.Foreground = Get-Firca '#0F1E3D' }
+    if ($o.Tur -eq 'HAM') { $metin.FontFamily = 'Consolas'; $metin.FontSize = 14 }
+    if ($o.Tur -eq 'ADIM') { $metin.FontWeight = 'SemiBold'; $metin.FontSize = 15; $metin.Foreground = Get-Firca '#0F1E3D' }
     if ($o.Tur -eq 'HATA') { $metin.Foreground = Get-Firca '#B91C1C' }
     [System.Windows.Controls.Grid]::SetColumn($metin, 2)
 
