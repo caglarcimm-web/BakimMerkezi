@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '4.6'
+$script:Surum   = '4.7'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -39,8 +39,9 @@ function Initialize-Bakim {
     $script:BekleyenUygulamalar.Clear()
     $script:BaslangicProgramlari.Clear()
     $script:YenidenBaslatGerekli = $false
-    New-Item -ItemType Directory -Path (Get-RaporKlasoru) -Force | Out-Null
+    New-Item -ItemType Directory -Path $script:Veri -Force -ErrorAction Stop | Out-Null
     Protect-VeriKlasoru
+    New-Item -ItemType Directory -Path (Get-RaporKlasoru) -Force -ErrorAction Stop | Out-Null
     # İlk çalıştırmada varsayılan listeleri veri klasörüne kopyala (kullanıcı orada düzenler)
     foreach ($ad in 'TemelGuncellemeler.txt', 'HaricTutulanlar.txt') {
         $hedef = Join-Path $script:Veri $ad
@@ -58,12 +59,36 @@ function Test-Yonetici {
 function Protect-VeriKlasoru {
     if (-not (Test-Yonetici)) { return }
     $v = $script:Veri
+    # Bağlantı içeren veri dizininde yönetici izinlerini değiştirme.
+    $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
+    $kuyruk.Enqueue($v)
+    while ($kuyruk.Count -gt 0) {
+        $yol = $kuyruk.Dequeue()
+        $oge = Get-Item -LiteralPath $yol -Force -ErrorAction Stop
+        if ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Bakım Merkezi veri klasörü bağlantı içeriyor; işlem durduruldu.' }
+        foreach ($alt in Get-ChildItem -LiteralPath $yol -Force -ErrorAction Stop) {
+            if ($alt.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Bakım Merkezi veri klasörü bağlantı içeriyor; işlem durduruldu.' }
+            if ($alt.PSIsContainer) { $kuyruk.Enqueue($alt.FullName) }
+        }
+    }
     # Başka klasörden taşınan dosyalar eski izinlerini taşır ve yöneticiye kapalı olabilir:
     # takeown sahiplik ayrıcalığını kullanarak her durumda sahipliği Yöneticiler grubuna alır.
-    & takeown.exe /F $v /R /A 2>&1 | Out-Null
+    & "$env:SystemRoot\System32\takeown.exe" /F $v /R /A 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Veri klasörü sahipliği doğrulanamadı.' }
     # Yalnızca kök klasöre izin ver; içindekiler izinleri buradan devralsın (eski açık izinler sıfırlanır)
-    & icacls.exe $v /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /C /Q 2>&1 | Out-Null
-    & icacls.exe "$v\*" /reset /T /C /Q 2>&1 | Out-Null
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner([System.Security.Principal.SecurityIdentifier]'S-1-5-32-544')
+    foreach ($sid in 'S-1-5-18','S-1-5-32-544','S-1-5-32-545') {
+        $hak = if ($sid -eq 'S-1-5-32-545') { 'ReadAndExecute' } else { 'FullControl' }
+        $kural = New-Object System.Security.AccessControl.FileSystemAccessRule ([System.Security.Principal.SecurityIdentifier]$sid),$hak,'ContainerInherit,ObjectInherit','None','Allow'
+        $acl.AddAccessRule($kural)
+    }
+    Set-Acl -LiteralPath $v -AclObject $acl -ErrorAction Stop
+    if (Get-ChildItem -LiteralPath $v -Force -ErrorAction Stop | Select-Object -First 1) {
+        & "$env:SystemRoot\System32\icacls.exe" "$v\*" /reset /T /C /Q 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Veri dosyalarının izinleri doğrulanamadı.' }
+    }
 }
 
 function Get-BakimSurumu { $script:Surum }
@@ -322,6 +347,7 @@ function Invoke-WindowsUpdate {
 
         Bilgi 'Güncellemeler aranıyor (birkaç dakika sürebilir)...'
         $sonuc = $oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0")
+        if ($sonuc.ResultCode -ne 2) { Uyari "Windows Update taraması tam doğrulanamadı (kod $($sonuc.ResultCode))."; return }
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl
         foreach ($g in $sonuc.Updates) {
             if ($g.BrowseOnly) { Bilgi "Atlandı (isteğe bağlı/önizleme): $($g.Title)"; continue }
@@ -338,7 +364,7 @@ function Invoke-WindowsUpdate {
         [void]$indirici.Download()
 
         $kurulacak = New-Object -ComObject Microsoft.Update.UpdateColl
-        foreach ($g in $liste) { if ($g.IsDownloaded) { [void]$kurulacak.Add($g) } }
+        foreach ($g in $liste) { if ($g.IsDownloaded) { [void]$kurulacak.Add($g) } else { Uyari "İndirilemedi: $($g.Title)" } }
         if ($kurulacak.Count -eq 0) { Hata 'Güncellemeler indirilemedi. İnternet bağlantısını kontrol edin.'; return }
 
         Bilgi "$($kurulacak.Count) güncelleme kuruluyor..."
@@ -349,9 +375,10 @@ function Invoke-WindowsUpdate {
         $basarili = 0
         for ($i = 0; $i -lt $kurulacak.Count; $i++) {
             $kod = $kurSonuc.GetUpdateResult($i).ResultCode   # 2 = başarılı, 3 = uyarılarla başarılı
-            if ($kod -eq 2 -or $kod -eq 3) { $basarili++ } else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title)" }
+            if ($kod -eq 2) { $basarili++ } elseif ($kod -eq 3) { $basarili++; Uyari "Uyarılarla kuruldu: $($kurulacak.Item($i).Title)" } else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title)" }
         }
-        Tamam "$basarili / $($kurulacak.Count) Windows güncellemesi kuruldu."
+        if ($basarili -eq $liste.Count) { Tamam "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
+        else { Uyari "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
         if ($kurSonuc.RebootRequired) { $script:YenidenBaslatGerekli = $true; Uyari 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.' }
     } catch {
         Hata "Windows Update hatası: $($_.Exception.Message)"
@@ -361,9 +388,11 @@ function Invoke-WindowsUpdate {
 function Invoke-SurucuKontrolu {
     Yaz 'ADIM' 'Sürücü kontrolü'
 
-    $sorunlu = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Error' })
-    if ($sorunlu.Count) { foreach ($a in $sorunlu) { Uyari "Sorunlu aygıt: $($a.FriendlyName) [$($a.Class)]" } }
-    else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
+    try {
+        $sorunlu = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Status -eq 'Error' })
+        if ($sorunlu.Count) { foreach ($a in $sorunlu) { Uyari "Sorunlu aygıt: $($a.FriendlyName) [$($a.Class)]" } }
+        else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
+    } catch { Uyari "Aygıtlar denetlenemedi: $($_.Exception.Message)" }
 
     $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
     Bilgi "İşlemci: $("$($cpu.Name)".Trim())"
@@ -386,7 +415,7 @@ function Invoke-SurucuKontrolu {
         elseif ($ad -match 'Intel')      { $kaynak = 'Intel Driver & Support Assistant' }
 
         if ($gun -gt 180) { Bildir "Ekran kartı sürücüsü $gun günlük ($ad). Güncel sürücü için: $kaynak" }
-        else { Tamam "Ekran kartı sürücüsü güncel sayılır ($ad, $gun günlük)." }
+        else { Bildir "Ekran kartı sürüm tarihi: $tarihMetin ($ad). En yeni sürüm üretici üzerinden doğrulanabilir." }
     }
 
     # Sormadan program kurmuyoruz; yalnızca yönlendiriyoruz.
@@ -544,7 +573,7 @@ function Invoke-SaglikKontrolu {
 
     Bilgi 'SFC: sistem dosyaları denetleniyor...'
     $kod = Invoke-Harici "$env:SystemRoot\System32\sfc.exe" @('/scannow')
-    if ($kod -eq 0) { Bilgi 'SFC tamamlandı. Onarım yapılıp yapılmadığını doğrulamak için CBS.log dosyasını inceleyin.' }
+    if ($kod -eq 0) { Bildir 'SFC tamamlandı. Onarım yapılıp yapılmadığını doğrulamak için CBS.log dosyasını inceleyin.' }
     else { Uyari "SFC bozuk dosya bulmuş olabilir (kod $kod). Ayrıntı: C:\Windows\Logs\CBS\CBS.log" }
 
     try {
@@ -642,7 +671,7 @@ function Invoke-Temizlik {
         } catch { $atlanan++ }
     }
     if ($GeriDonusumBosalt) {
-        try { Clear-RecycleBin -Force -ErrorAction Stop; Bilgi 'Geri dönüşüm kutusu boşaltıldı.' } catch {}
+        try { Clear-RecycleBin -Force -ErrorAction Stop; Bilgi 'Geri dönüşüm kutusu boşaltıldı.' } catch { Uyari "Geri dönüşüm kutusu boşaltılamadı: $($_.Exception.Message)" }
     }
 
     Bilgi 'Windows bileşen deposu temizleniyor (eski güncelleme kalıntıları)...'
@@ -809,7 +838,7 @@ function Get-KlasorKorumaNedeni {
     if ($script:Veri -and $tam -ieq $script:Veri.TrimEnd('\')) { return 'Bakım Merkezi''nin kendi ayar klasörü' }
     $sade = ConvertTo-SadeAd $ad
     foreach ($k in $KurulumKlasorleri) {
-        if ($k -ieq $tam -or $k.StartsWith("$tam\", [StringComparison]::OrdinalIgnoreCase)) { return 'Kurulu bir program bu klasörü kullanıyor' }
+        if ($k -ieq $tam -or $k.StartsWith("$tam\", [StringComparison]::OrdinalIgnoreCase) -or ($k -match '^[A-Za-z]:\\' -and $tam.StartsWith($k.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))) { return 'Kurulu bir program bu klasörü kullanıyor' }
         if ($k.Contains('\')) { continue }
         # "nodejs" klasörü ile "Node.js" programı gibi noktalama/boşluk farklarını yok say, iki yönde karşılaştır
         $kSade = ConvertTo-SadeAd $k
@@ -818,9 +847,10 @@ function Get-KlasorKorumaNedeni {
     }
     # Program Files altında çalıştırılabilir dosya varsa büyük olasılıkla kurulu bir programdır
     foreach ($pf in $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") {
-        if ($pf -and $tam.StartsWith("$($pf.TrimEnd('\'))\", [StringComparison]::OrdinalIgnoreCase) -and
-            (Get-ChildItem -LiteralPath $tam -Filter *.exe -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-            return 'Çalışan program dosyaları (.exe) içeriyor; programı Ayarlar > Uygulamalar''dan kaldırın'
+        if ($pf -and $tam.StartsWith("$($pf.TrimEnd('\'))\", [StringComparison]::OrdinalIgnoreCase)) {
+            $ozet = Get-KalintiKlasorOzeti -Yol $tam -AzamiOge 200000
+            if ($ozet.Eksik) { return 'Program klasörü tam doğrulanamadı' }
+            if ($ozet.ExeVar) { return 'Çalışan program dosyaları (.exe) içeriyor; programı Ayarlar > Uygulamalar''dan kaldırın' }
         }
     }
     return $null
@@ -852,8 +882,9 @@ function Find-ProgramKalinti {
             if ($neden) {
                 $sonuc.Add([pscustomobject]@{ Tur = 'Korunuyor'; Ad = $_.Name; Bilgi = $neden; Konum = $_.FullName })
             } else {
-                $boyut = (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-                $sonuc.Add([pscustomobject]@{ Tur = 'Klasör'; Ad = $_.Name; Bilgi = ('{0:N1} MB' -f ($boyut / 1MB)); Konum = $_.FullName })
+                $ozet = Get-KalintiKlasorOzeti -Yol $_.FullName -AzamiOge 200000
+                if ($ozet.Eksik) { $sonuc.Add([pscustomobject]@{ Tur = 'Korunuyor'; Ad = $_.Name; Bilgi = 'İçerik tam doğrulanamadı; otomatik silinemez'; Konum = $_.FullName }) }
+                else { $sonuc.Add([pscustomobject]@{ Tur = 'Klasör'; Ad = $_.Name; Bilgi = ('{0:N1} MB' -f ($ozet.Bayt / 1MB)); Konum = $_.FullName }) }
             }
         }
     }
@@ -865,7 +896,7 @@ function Get-KalintiKlasorOzeti {
     param([Parameter(Mandatory)][string]$Yol, [int]$AzamiOge = 5000)
     $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
     $kuyruk.Enqueue($Yol)
-    $boyut = [int64]0; $adet = 0; $son = [datetime]::MinValue; $eksik = $false
+    $boyut = [int64]0; $adet = 0; $son = [datetime]::MinValue; $eksik = $false; $exeVar = $false
     while ($kuyruk.Count -gt 0) {
         $dizin = $kuyruk.Dequeue()
         try {
@@ -877,11 +908,11 @@ function Get-KalintiKlasorOzeti {
                 if ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { $eksik = $true; continue }
                 if ($oge.LastWriteTime -gt $son) { $son = $oge.LastWriteTime }
                 if ($oge.PSIsContainer) { $kuyruk.Enqueue($oge.FullName) }
-                else { $boyut += $oge.Length }
+                else { $boyut += $oge.Length; if ($oge.Extension -ieq '.exe') { $exeVar = $true } }
             }
         } catch { $eksik = $true }
     }
-    [pscustomobject]@{ Bayt = $boyut; SonDegisiklik = $son; Eksik = $eksik; Oge = $adet }
+    [pscustomobject]@{ Bayt = $boyut; SonDegisiklik = $son; Eksik = $eksik; Oge = $adet; ExeVar = $exeVar }
 }
 
 function Find-GelismisKalinti {
@@ -939,9 +970,20 @@ function Remove-KalintiKlasoru {
     if (-not ($izinli | Where-Object { $_.TrimEnd('\') -ieq $ust })) { Hata "Bu klasör güvenlik nedeniyle silinemez: $tam"; return 'Hata' }
     $neden = Get-KlasorKorumaNedeni -Yol $tam
     if ($neden) { Hata "Bu klasör silinemez ($neden): $tam"; return 'Hata' }
+    try {
+        $kok = Get-Item -LiteralPath $ust -Force -ErrorAction Stop
+        if ($kok.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Üst klasör bağlantı içeriyor.' }
+        $baglantilar = @(Get-CimInstance Win32_Service -ErrorAction Stop | ForEach-Object { Get-ProgramYolu $_.PathName })
+        $baglantilar += @(Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object ExecutablePath)
+        $baglantilar += @(Get-BaslangicProgramlari | ForEach-Object Dosya)
+        $baglantilar += @(Get-AppxPackage -ErrorAction Stop | ForEach-Object InstallLocation)
+        if ($baglantilar | Where-Object { $_ -and ($_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase) -or $_ -ieq $tam) } | Select-Object -First 1) { throw 'Klasör çalışan yazılım, hizmet veya başlangıç kaydı tarafından kullanılıyor.' }
+        $ozet = Get-KalintiKlasorOzeti -Yol $tam -AzamiOge 200000
+        if ($ozet.Eksik -or $ozet.SonDegisiklik -eq [datetime]::MinValue) { throw 'Klasör içeriği tam doğrulanamadı.' }
+    } catch { Hata "Silme güvenlik kontrolü başarısız: $($_.Exception.Message)"; return 'Hata' }
     # Geri dönüşüm kutusuna sığmayan klasörü Windows sormadan kalıcı siler; bunu önceden yakala
     if (-not $Kalici) {
-        $boyut = [int64](Get-ChildItem -LiteralPath $tam -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+        $boyut = $ozet.Bayt
         if ($boyut -ge (Get-GeriDonusumKapasitesi $tam) * 0.9) { return 'Buyuk' }
     }
     try {
@@ -1065,7 +1107,11 @@ function Set-HaftalikBakim {
     $zaman = [datetime]::ParseExact($Saat.Trim().PadLeft(5, '0'), 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
     # Program kuruluysa görev her zaman korumalı kurulum klasöründeki kopyayı çalıştırsın
     $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi' -ErrorAction SilentlyContinue).InstallLocation
-    if ($kurulu -and (Test-Path (Join-Path $kurulu 'Program\BakimAraci.ps1'))) { $BetikYolu = Join-Path $kurulu 'Program\BakimAraci.ps1' }
+    $beklenen = Join-Path $env:ProgramFiles 'Bakim Merkezi'
+    if (-not $kurulu -or $kurulu.TrimEnd('\') -ine $beklenen -or -not (Test-Path -LiteralPath (Join-Path $beklenen 'Program\BakimAraci.ps1') -PathType Leaf)) {
+        throw 'Haftalık bakım için Bakım Merkezi önce Program Files klasörüne kurulmalıdır.'
+    }
+    $BetikYolu = Join-Path $beklenen 'Program\BakimAraci.ps1'
     $eylem = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$BetikYolu`" -Otomatik"
     $tetik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Gun -At $zaman
     $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4)
@@ -1277,9 +1323,8 @@ function Get-GuncellemePaketi {
     }
     if ($Yeni.ZipOzet -notmatch '^[0-9a-fA-F]{64}$') { throw 'Güncelleme dosyasının doğrulama özeti (SHA-256) yok; güvenlik için otomatik kurulmadı.' }
 
-    $klasor = Join-Path $env:TEMP 'BakimMerkeziGuncelleme'
-    Remove-Item -LiteralPath $klasor -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Path $klasor -Force | Out-Null
+    $klasor = Join-Path $script:Veri ('Guncelleme-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $klasor -ErrorAction Stop | Out-Null
     $zip = Join-Path $klasor 'paket.zip'
     Bilgi "İndiriliyor: Bakım Merkezi $($Yeni.Surum)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -1293,7 +1338,7 @@ function Get-GuncellemePaketi {
 
     $acik = Join-Path $klasor 'dosyalar'
     Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force
-    foreach ($gerekli in 'BakimMerkezi.exe', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1') {
+    foreach ($gerekli in 'BakimMerkezi.exe', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
         if (-not (Test-Path (Join-Path $acik $gerekli))) { throw "Güncelleme paketi eksik: $gerekli" }
     }
     Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue

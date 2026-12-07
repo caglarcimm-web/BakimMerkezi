@@ -47,6 +47,7 @@ function Close-AcikProgram {
         Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and
                        $_.CommandLine.IndexOf("$Hedef\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
     if (-not $acik.Count) { return $true }
+    if ($Sessiz) { throw 'Bakım Merkezi henüz kapanmadı; güncelleme ertelendi.' }
     if (-not $Sessiz -and (Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
     foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
@@ -74,7 +75,7 @@ try {
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # BakimMerkezi.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'BakimMerkezi.exe', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml') {
+    foreach ($gerekli in 'BakimMerkezi.exe', 'OKUBENI.txt', 'Program\BakimAraci.ps1', 'Program\Kurulum.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
     }
     if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
@@ -92,16 +93,32 @@ try {
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
     # Önce yanına kopyala, sonra değiştir: kopyalama yarıda kalırsa eski kurulum bozulmaz
     New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
-    $yeniKlasor = Join-Path $Hedef 'Program.yeni'
-    Remove-Item -LiteralPath $yeniKlasor -Recurse -Force -ErrorAction SilentlyContinue
-    Copy-Item -LiteralPath (Join-Path $kaynak 'Program') -Destination $yeniKlasor -Recurse -Force
-    Remove-Item -LiteralPath (Join-Path $Hedef 'Program') -Recurse -Force -ErrorAction SilentlyContinue
-    Rename-Item -LiteralPath $yeniKlasor -NewName 'Program'
-    foreach ($d in 'BakimMerkezi.exe', 'OKUBENI.txt') {
-        $yol = Join-Path $kaynak $d
-        if (Test-Path $yol) { Copy-Item -LiteralPath $yol -Destination $Hedef -Force }
+    $kimlikKodu = [guid]::NewGuid().ToString('N')
+    $yeniKlasor = Join-Path $Hedef ('Hazirlik-' + $kimlikKodu)
+    $yedekKlasor = Join-Path $Hedef ('OncekiSurum-' + $kimlikKodu)
+    New-Item -ItemType Directory -Path $yeniKlasor,$yedekKlasor -ErrorAction Stop | Out-Null
+    $ogeler = @('Program','BakimMerkezi.exe','OKUBENI.txt')
+    foreach ($d in $ogeler) { Copy-Item -LiteralPath (Join-Path $kaynak $d) -Destination $yeniKlasor -Recurse -Force -ErrorAction Stop }
+    $eskiTasindi = New-Object 'System.Collections.Generic.List[string]'
+    $yeniTasindi = New-Object 'System.Collections.Generic.List[string]'
+    try {
+        foreach ($d in $ogeler) {
+            $hedefOge = Join-Path $Hedef $d
+            if (Test-Path -LiteralPath $hedefOge) {
+                Move-Item -LiteralPath $hedefOge -Destination (Join-Path $yedekKlasor $d) -ErrorAction Stop
+                $eskiTasindi.Add($d)
+            }
+            Move-Item -LiteralPath (Join-Path $yeniKlasor $d) -Destination $hedefOge -ErrorAction Stop
+            $yeniTasindi.Add($d)
+        }
+    } catch {
+        $kurulumHatasi = $_
+        foreach ($d in $yeniTasindi) { Move-Item -LiteralPath (Join-Path $Hedef $d) -Destination (Join-Path $yeniKlasor $d) -ErrorAction Stop }
+        foreach ($d in $eskiTasindi) { Move-Item -LiteralPath (Join-Path $yedekKlasor $d) -Destination (Join-Path $Hedef $d) -ErrorAction Stop }
+        throw $kurulumHatasi
     }
-    Get-ChildItem -LiteralPath $Hedef -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath (Join-Path $Hedef 'Program') -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+    Unblock-File -LiteralPath (Join-Path $Hedef 'BakimMerkezi.exe') -ErrorAction SilentlyContinue
     $exe = Join-Path $Hedef 'BakimMerkezi.exe'
 
     # Kısayollar
