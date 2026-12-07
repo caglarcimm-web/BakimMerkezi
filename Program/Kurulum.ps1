@@ -8,7 +8,9 @@
     Kaldırma: Ayarlar > Uygulamalar > Yüklü uygulamalar > Bilgisayar Bakım Merkezi > Kaldır
               (veya: Kurulum.ps1 -Kaldir)
 #>
-param([switch]$Kaldir, [switch]$Yukseltildi)
+# -Sessiz: program içinden otomatik güncelleme (soru sormaz, bitince programı yeniden açar)
+# -BekleId: güncellemeyi başlatan programın kapanması beklenir
+param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0)
 
 $ErrorActionPreference = 'Stop'
 $UrunAdi   = 'Bilgisayar Bakım Merkezi'
@@ -40,11 +42,12 @@ if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
 
 # Kurulu program açıksa dosyaları değiştirmeden önce kapatılmasını iste
 function Close-AcikProgram {
+    if ($BekleId) { try { Wait-Process -Id $BekleId -Timeout 60 -ErrorAction Stop } catch {} }
     $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and
                        $_.CommandLine.IndexOf("$Hedef\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
     if (-not $acik.Count) { return $true }
-    if ((Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
+    if (-not $Sessiz -and (Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
     foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 1
     return $true
@@ -83,13 +86,17 @@ try {
     $soru = if ($eski -and $eskiV -and $yeniV -and $eskiV -eq $yeniV) { "$UrunAdi $eski zaten kurulu. Yeniden kurulsun mu? (Ayarlarınız korunur.)" }
             elseif ($eski -and $eskiV -and $yeniV -and $eskiV -gt $yeniV) { "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" }
             elseif ($eski) { "$UrunAdi $eski kurulu. Sürüm $surum ile güncellensin mi? (Ayarlarınız korunur.)" } else { "$UrunAdi $surum şu klasöre kurulacak:`n$Hedef`n`nBaşlat menüsüne ve masaüstüne kısayol eklenecek. Devam edilsin mi?" }
-    if ((Show-Mesaj $soru 'Question' 'YesNo') -ne 'Yes') { exit }
+    if (-not $Sessiz -and (Show-Mesaj $soru 'Question' 'YesNo') -ne 'Yes') { exit }
     if (-not (Close-AcikProgram)) { exit }
 
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
+    # Önce yanına kopyala, sonra değiştir: kopyalama yarıda kalırsa eski kurulum bozulmaz
     New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
+    $yeniKlasor = Join-Path $Hedef 'Program.yeni'
+    Remove-Item -LiteralPath $yeniKlasor -Recurse -Force -ErrorAction SilentlyContinue
+    Copy-Item -LiteralPath (Join-Path $kaynak 'Program') -Destination $yeniKlasor -Recurse -Force
     Remove-Item -LiteralPath (Join-Path $Hedef 'Program') -Recurse -Force -ErrorAction SilentlyContinue
-    Copy-Item -LiteralPath (Join-Path $kaynak 'Program') -Destination $Hedef -Recurse -Force
+    Rename-Item -LiteralPath $yeniKlasor -NewName 'Program'
     foreach ($d in 'BakimMerkezi.exe', 'OKUBENI.txt') {
         $yol = Join-Path $kaynak $d
         if (Test-Path $yol) { Copy-Item -LiteralPath $yol -Destination $Hedef -Force }
@@ -126,6 +133,7 @@ try {
         if ($null -ne $h.Gun -and $h.Saat) { Set-HaftalikBakim -Gun $h.Gun -Saat $h.Saat -BetikYolu (Join-Path $Hedef 'Program\BakimAraci.ps1') }
     }
 
+    if ($Sessiz) { Start-Process -FilePath $exe; exit 0 }
     if ((Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
         Start-Process -FilePath $exe
     }

@@ -720,8 +720,8 @@ function Set-SeciliBaslangic([bool]$Acik) {
 $script:GuncellemeAdresi = $null
 function Show-GuncellemeBandi($Yeni) {
     if (-not $Yeni -or $script:GuncellemeGizli) { $UI.GuncellemeBant.Visibility = 'Collapsed'; return }
-    $script:GuncellemeAdresi = $Yeni.Adres
-    $UI.GuncellemeMetni.Text = "Bakım Merkezi'nin yeni sürümü var: $($Yeni.Surum) (kullandığınız: $(Get-BakimSurumu)). İndirip Kur.cmd ile kurabilirsiniz; ayarlarınız korunur."
+    $script:GuncellemeAdresi = $Yeni.Adres; $script:YeniSurumBilgisi = $Yeni
+    $UI.GuncellemeMetni.Text = "Bakım Merkezi'nin yeni sürümü var: $($Yeni.Surum) (kullandığınız: $(Get-BakimSurumu)). Güncelleme birkaç saniye sürer; ayarlarınız korunur."
     $UI.GuncellemeBant.Visibility = 'Visible'
 }
 function Start-GuncellemeDenetimi {
@@ -731,8 +731,27 @@ function Start-GuncellemeDenetimi {
             if ($Sync.DenetimHatasi) { Show-Kutu "Güncelleme denetlenemedi (internet bağlantısını kontrol edin).`n`n$($Sync.DenetimHatasi)" 'Warning'; return }
             if ($Sync.YeniSurum) {
                 $script:GuncellemeGizli = $false; Show-GuncellemeBandi $Sync.YeniSurum
-                if (Confirm-Kutu "Yeni sürüm var: $($Sync.YeniSurum.Surum) (kullandığınız: $(Get-BakimSurumu)).`n`nİndirme sayfası açılsın mı?") { Open-Adres $Sync.YeniSurum.Adres }
+                Start-GuncellemeKurulumu $Sync.YeniSurum
             } else { Show-Kutu "Bakım Merkezi güncel (sürüm $(Get-BakimSurumu))." }
+        })
+}
+
+# Yeni sürümü indirir, doğrular, programı kapatıp kurulumu sessizce yapar; kurulum bitince program yeniden açılır
+function Start-GuncellemeKurulumu($Yeni) {
+    if (-not (Confirm-Kutu ("Bakım Merkezi $($Yeni.Surum) sürümüne güncellensin mi? (Kullandığınız: $(Get-BakimSurumu))`n`n" +
+            'Yeni sürüm indirilip doğrulanacak, program kapanıp birkaç saniye içinde yeniden açılacak. Ayarlarınız ve raporlarınız korunur.'))) { return }
+    [void](Start-Is -Baslik 'Güncelleme indiriliyor' -Kod {
+            try {
+                $y = Get-YeniSurum -Zorla   # önbellekteki eski bilgi yerine güncel indirme adresini al
+                $Sync.GuncellemeBetigi = if ($y) { Get-GuncellemePaketi $y } else { $null }
+                $Sync.GuncellemeHatasi = $null
+            } catch { $Sync.GuncellemeBetigi = $null; $Sync.GuncellemeHatasi = $_.Exception.Message }
+        } -Bitince {
+            if ($Sync.GuncellemeHatasi) { Show-Kutu "Güncelleme yapılamadı:`n`n$($Sync.GuncellemeHatasi)`n`nDaha sonra tekrar deneyin." 'Warning'; return }
+            if (-not $Sync.GuncellemeBetigi) { Show-Kutu 'Bakım Merkezi zaten güncel.'; return }
+            Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden `
+                -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($Sync.GuncellemeBetigi)`" -Sessiz -BekleId $PID"
+            $Pencere.Close()
         })
 }
 
@@ -954,7 +973,7 @@ $UI.BtnBaslangicKonum.Add_Click({
         else { Show-Kutu 'Bu programın dosyası bulunamadı.' 'Warning' }
     }
 })
-$UI.BtnGuncellemeIndir.Add_Click({ Invoke-Guvenli { if ($script:GuncellemeAdresi) { Open-Adres $script:GuncellemeAdresi } } })
+$UI.BtnGuncellemeIndir.Add_Click({ Invoke-Guvenli { if ($script:YeniSurumBilgisi) { Start-GuncellemeKurulumu $script:YeniSurumBilgisi } } })
 $UI.BtnGuncellemeKapat.Add_Click({ Invoke-Guvenli { $script:GuncellemeGizli = $true; $UI.GuncellemeBant.Visibility = 'Collapsed' } })
 $UI.BtnGereksizTara.Add_Click({   Invoke-Guvenli { Start-GereksizTarama } })
 $UI.BtnGereksizKaldir.Add_Click({ Invoke-Guvenli { Start-GereksizKaldirma } })

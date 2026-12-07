@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '4.2'
+$script:Surum   = '4.3'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\BakimMerkezi)
 $script:Cikis   = $null
@@ -1119,9 +1119,45 @@ function Get-YeniSurum {
     $yeni = "$($r.tag_name)".TrimStart('v', 'V') -as [version]
     $sonuc = $null
     if ($yeni -and $yeni -gt ($script:Surum -as [version])) {
-        $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)" }
+        $zip = @($r.assets | Where-Object { $_.name -like 'BakimMerkezi-*.zip' })[0]
+        $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
+                                    ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }
     }
     try { @{ Tarih = (Get-Date).ToString('s'); Sonuc = $sonuc } | ConvertTo-Json -Depth 3 | Set-Content $kayit -Encoding UTF8 } catch {}
     return $sonuc
+}
+# Yeni sürümü indirir, doğrular ve geçici klasöre açar; kurulum betiğinin yolunu döndürür.
+# Kurulumu ayrı bir işlem yapar (Kurulum.ps1 -Sessiz): bu program kapanınca dosyaları değiştirir ve yeniden açar.
+function Get-GuncellemePaketi {
+    param([Parameter(Mandatory)]$Yeni)
+    $adres = [uri]"$($Yeni.ZipAdres)"
+    # Yalnızca GitHub'dan, bu programın kendi deposundan indir
+    if ($adres.Scheme -ne 'https' -or $adres.Host -ne 'github.com' -or
+        -not $adres.AbsolutePath.StartsWith("/$script:GuncellemeKaynagi/releases/download/", [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Güncelleme dosyası beklenmeyen bir adreste: $adres"
+    }
+    if ($Yeni.ZipOzet -notmatch '^[0-9a-fA-F]{64}$') { throw 'Güncelleme dosyasının doğrulama özeti (SHA-256) yok; güvenlik için otomatik kurulmadı.' }
+
+    $klasor = Join-Path $env:TEMP 'BakimMerkeziGuncelleme'
+    Remove-Item -LiteralPath $klasor -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $klasor -Force | Out-Null
+    $zip = Join-Path $klasor 'paket.zip'
+    Bilgi "İndiriliyor: Bakım Merkezi $($Yeni.Surum)"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $eskiIlerleme = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirmeyi çok yavaşlatır
+    try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'BakimMerkezi' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }
+    finally { $ProgressPreference = $eskiIlerleme }
+
+    $ozet = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    if ($ozet -ne $Yeni.ZipOzet.ToUpperInvariant()) { Remove-Item -LiteralPath $zip -Force; throw 'İndirilen dosya doğrulanamadı (SHA-256 eşleşmedi). Güncelleme kurulmadı.' }
+    Tamam 'İndirilen dosya doğrulandı.'
+
+    $acik = Join-Path $klasor 'dosyalar'
+    Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force
+    foreach ($gerekli in 'BakimMerkezi.exe', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1') {
+        if (-not (Test-Path (Join-Path $acik $gerekli))) { throw "Güncelleme paketi eksik: $gerekli" }
+    }
+    Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+    return (Join-Path $acik 'Program\Kurulum.ps1')
 }
 Export-ModuleMember -Function * -Variable @()
