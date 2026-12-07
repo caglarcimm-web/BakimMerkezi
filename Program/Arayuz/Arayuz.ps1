@@ -125,26 +125,43 @@ function Start-Is {
 function Stop-Is {
     if (-not $script:Is) { return }
     $script:Is.Durduruldu = $true
-    $UI.DurumMetni.Text = 'Durduruluyor... (Windows Update çalışıyorsa o adımın bitmesi beklenir)'
+    $UI.DurumMetni.Text = 'Durduruluyor... (çalışan Windows aracı kendi adımını bitirince durur)'
     $UI.BtnDurdur.IsEnabled = $false
     [void]$script:Is.PS.BeginStop($null, $null)
 }
 
+# Durdurulan / hata veren işin sayfasında "taranıyor..." yazısı takılı kalmasın: iş başlığı -> özet metni
+$script:IsOzetleri = @{
+    'Uygulamalar taranıyor' = 'UygulamaOzet'; 'Uygulamalar güncelleniyor' = 'UygulamaOzet'
+    'Kurulu uygulamalar taranıyor' = 'KuruluOzet'; 'Uygulama kaldırılıyor' = 'KuruluOzet'
+    'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
+    'Gereksiz uygulamalar taranıyor' = 'GereksizOzet'; 'Uygulamalar kaldırılıyor' = 'GereksizOzet'
+    'Başlangıç programları okunuyor' = 'BaslangicOzet'; 'Sistem denetimi' = 'SistemDenetimOzet'
+}
+# Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
+$script:DurumDegistirenIsler = @('Bakım', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Klasör siliniyor', 'Başlangıç kalıntısı kaldırılıyor')
+
 function Complete-Is {
     $is = $script:Is
     $script:Is = $null
-    try { [void]$is.PS.EndInvoke($is.Handle) } catch { if (-not $is.Durduruldu) { $Sync.Hata = ($_ | Out-String) } }
-    try { $is.PS.Dispose(); $is.Runspace.Close(); $is.Runspace.Dispose() } catch {}
-    Receive-Kuyruk
-    Set-Mesgul $false
+    try {
+        try { [void]$is.PS.EndInvoke($is.Handle) } catch { if (-not $is.Durduruldu) { $Sync.Hata = ($_ | Out-String) } }
+        try { $is.PS.Dispose(); $is.Runspace.Close(); $is.Runspace.Dispose() } catch {}
+        Receive-Kuyruk
+    } finally { Set-Mesgul $false }   # ne olursa olsun düğmeler kilitli kalmasın
+    if ($is.Baslik -in $script:DurumDegistirenIsler) { $script:SonOzetZamani = [datetime]::MinValue }
 
+    if ($is.Durduruldu -or $Sync.Hata) {
+        $ozet = $script:IsOzetleri[$is.Baslik]
+        if ($ozet) { $UI[$ozet].Text = if ($is.Durduruldu) { 'İşlem durduruldu. Yeniden denemek için tarayın.' } else { 'İşlem tamamlanamadı. Yeniden deneyin.' } }
+    }
     if ($is.Durduruldu) {
         Add-LogSatiri ([pscustomobject]@{ Tur = 'UYARI'; Metin = 'İşlem kullanıcı tarafından durduruldu.'; Zaman = Get-Date })
         if ($is.Baslik -eq 'Bakım') { $UI.BakimAdimMetni.Text = 'Kullanıcı tarafından durduruldu'; $UI.BakimIlerleme.IsIndeterminate = $false }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama durduruldu.'; Restore-DonanimTablosu }
-        $script:SonOzetZamani = [datetime]::MinValue   # yarım kalan özet bir dahaki açılışta yenilensin
-        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Okuma durduruldu'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden okuyabilirsiniz.' }
-        if ($is.Baslik -like '*uygulama*kaldır*') { Start-GereksizTarama }
+        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $script:SonOzetZamani = [datetime]::MinValue; $UI.PuanBaslik.Text = 'Okuma durduruldu'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden okuyabilirsiniz.' }
+        if ($is.Baslik -eq 'Uygulamalar kaldırılıyor') { Start-GereksizTarama }
+        elseif ($is.Baslik -eq 'Uygulama kaldırılıyor') { Start-KuruluTarama }
         return
     }
     if ($Sync.Hata) {
@@ -156,12 +173,11 @@ function Complete-Is {
         if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama tamamlanamadı. Önceki kayıt korundu.' }
         if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
-        if ($is.Baslik -like 'Uygulamalar*') { $UI.UygulamaOzet.Text = 'Uygulama işlemi tamamlanamadı.' }
-        if ($is.Baslik -like 'Başlangıç*') { $UI.BaslangicOzet.Text = 'Başlangıç taraması tamamlanamadı.' }
-        if ($is.Baslik -like 'Gereksiz uygulamalar*') { $UI.GereksizOzet.Text = 'Tarama tamamlanamadı.' }
         return
     }
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
+    # Genel Bakış açıkken bilgisi eskidiyse hemen yenile
+    if (-not $script:Is -and $UI.SayfaGenel.IsVisible -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti }
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
@@ -245,11 +261,11 @@ function Show-MesajNesnesi($o) {
                 $UI.DurumIlerleme.Value = [math]::Max(0,$o.Yuzde)
                 $UI.BakimYuzdeMetni.Text = "%$([math]::Round([math]::Max(0,$o.Yuzde)))"
             }
-            $UI.DurumMetni.Text = "Bakım · $($o.Metin)"
+            if (-not $script:Is.Durduruldu) { $UI.DurumMetni.Text = "Bakım · $($o.Metin)" }
         }
         default {
             Add-LogSatiri $o
-            if ($o.Tur -ne 'HAM' -and $script:Is) {
+            if ($o.Tur -ne 'HAM' -and $script:Is -and -not $script:Is.Durduruldu) {
                 $on = if ($script:Is.Baslik -eq 'Bakım') { "Bakım · $($UI.BakimAdimMetni.Text)" } else { $script:Is.Baslik }
                 $UI.DurumMetni.Text = "$on  —  $($o.Metin)"
             }
@@ -459,7 +475,7 @@ function Update-GenelBakis($o) {
         $once = if ($gun -eq 0) { 'bugün' } elseif ($gun -eq 1) { 'dün' } else { "$gun gün önce" }
         $UI.SonBakimMetni.Text = "$($t.ToString('dd.MM.yyyy HH:mm')) ($once)"
         $UI.SonBakimDetay.Text = Get-SonBakimOzetMetni $o.SonBakim
-        $script:SonRapor = $o.SonBakim.Rapor
+        $script:SonRapor = if ("$($o.SonBakim.Rapor)".StartsWith((Get-RaporKlasoru) + '\', [StringComparison]::OrdinalIgnoreCase)) { $o.SonBakim.Rapor } else { $null }   # yalnızca Raporlar klasöründeki dosya açılır
         $UI.BtnSonRaporGenel.Visibility = if ($script:SonRapor -and (Test-Path -LiteralPath $script:SonRapor -PathType Leaf)) { 'Visible' } else { 'Collapsed' }
     } else {
         $UI.SonBakimMetni.Text = 'Henüz bakım yapılmadı'
@@ -817,7 +833,7 @@ $script:SonTaramaTuru = 'Arama'   # klasör silindikten sonra aynı tarama yenil
 function Start-ProgramArama {
     if ($script:Is) { return }
     $aranan = $UI.AramaKutusu.Text.Trim()
-    if ($aranan.Length -lt 3) { Show-Kutu 'En az 3 harf yazın (örn: Chrome, Steam, Path of).' 'Warning'; return }
+    if ($aranan.Length -lt 3 -or $aranan -match '[\*\?\[\]]' -or ($aranan -replace '[^\p{L}\p{Nd}]', '').Length -lt 3) { Show-Kutu 'Program adından en az 3 harf yazın; * ve ? gibi işaretler kullanılamaz (örn: Chrome, Steam, Path of).' 'Warning'; return }
     $script:SonArama = $aranan; $script:SonTaramaTuru = 'Arama'
     $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
     [void](Start-Is -Baslik "'$aranan' aranıyor" -Parametre $aranan -Kod { $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
