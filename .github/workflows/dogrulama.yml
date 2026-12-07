@@ -1,0 +1,23 @@
+name: Windows dogrulama
+on:
+  push:
+    branches: [main, v4.5-guvenilirlik]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  dogrula:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Windows PowerShell 5.1 testleri
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell 5 gerekli' }
+          .\Testler\Dogrulama.ps1
+          if ((Get-Item .\BakimMerkezi.exe).VersionInfo.FileVersion -ne '4.5.0.0') { throw 'EXE surumu uyusmuyor' }
