@@ -399,7 +399,7 @@ function Save-DonanimKaydi($Liste) {
     $gecici = Join-Path $script:Veri ('Donanim-' + [guid]::NewGuid().ToString('N') + '.tmp')
     try {
         $kayit | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $gecici -Encoding UTF8 -ErrorAction Stop
-        if ([IO.File]::Exists($yol)) { [IO.File]::Replace($gecici,$yol,$null) } else { [IO.File]::Move($gecici,$yol) }
+        if ([IO.File]::Exists($yol)) { [IO.File]::Replace($gecici,$yol,[NullString]::Value) } else { [IO.File]::Move($gecici,$yol) }
     } finally {
         if ([IO.File]::Exists($gecici)) { [IO.File]::Delete($gecici) }
     }

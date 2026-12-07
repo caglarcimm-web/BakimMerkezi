@@ -299,7 +299,7 @@ function Show-Sayfa([string]$Ad) {
     switch ($Ad) {
         'Genel' { if (-not $script:Is -and ((Get-Date) - $script:SonOzetZamani).TotalSeconds -gt 60) { Start-SistemOzeti } }
         'Rapor' { Update-RaporListesi }
-        'Donanim' { if (-not $script:Is) { Restore-DonanimTablosu } }
+        'Donanim' { if (-not $script:Is -or $script:Is.Baslik -ne 'Donanım ayrıntıları') { Restore-DonanimTablosu } }
         'Baslangic' { if (-not $script:BaslangicTablosu -and -not $script:Is) { Start-BaslangicTarama } }
         'Ayar'  { Update-AyarSayfasi }
     }
