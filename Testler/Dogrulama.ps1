@@ -465,6 +465,70 @@ Write-Host 'Hardware inventory persistence passed.'
     if ($results.Count -ne 4 -or ($results | Where-Object Ad -eq 'RarSFX-new') -or -not ($results | Where-Object Ad -eq 'RarSFX-old')) { throw 'Disk inspection classification failed.' }
 }
 Write-Host 'Read-only disk inspection passed.'
+$kalintiKoku = Join-Path ([IO.Path]::GetTempPath()) ('UptodayResidue-' + [guid]::NewGuid().ToString('N'))
+$eskiYerel = $env:LOCALAPPDATA
+$eskiDolasim = $env:APPDATA
+try {
+    $env:LOCALAPPDATA = Join-Path $kalintiKoku 'Local'
+    $env:APPDATA = Join-Path $kalintiKoku 'Roaming'
+    $adayYolu = Join-Path $env:LOCALAPPDATA 'ArchiveKit'
+    [void][IO.Directory]::CreateDirectory($adayYolu)
+    $dosya = Join-Path $adayYolu 'history.log'
+    [IO.File]::WriteAllText($dosya, 'fixture')
+    $eski = (Get-Date).AddDays(-120)
+    [IO.File]::SetLastWriteTime($dosya, $eski)
+    [IO.Directory]::SetLastWriteTime($adayYolu, $eski)
+    Initialize-KalintiGeriDonusumu
+    & (Get-Module UptodayMotoru) {
+        param($AdayYolu, $Dosya, $Eski, $Kok)
+        $tasinan = Join-Path $Kok 'RecycledFixture'
+        $ayar = @{ Kapasite=1MB; Kullaniliyor=$false }
+        function Get-KurulumKlasorleri { param([switch]$Dogrula) if ($ayar.Kullaniliyor) { $AdayYolu } }
+        function Get-AppxPackage { [CmdletBinding()]param() }
+        function Get-CimInstance { [CmdletBinding()]param($ClassName) }
+        function Get-BaslangicProgramlari {}
+        function Get-GeriDonusumKapasitesi { $ayar.Kapasite }
+        function Move-KalintiGeriDonusume([string]$Yol) {
+            if ($Yol -ne $AdayYolu) { throw 'Unexpected recycle target.' }
+            [IO.Directory]::Move($Yol, $tasinan)
+        }
+
+        $aday = Find-ProgramKalinti -Aranan 'ArchiveKit' | Where-Object Konum -eq $AdayYolu
+        if (-not $aday.KutuyaUygun -or $aday.Bayt -ne 7 -or $aday.Program -notmatch 'ArchiveKit.*ad benzerliği' -or
+            $aday.Bilgi -notmatch '90 gündür') { throw 'Residue scan lost size, reason, association or eligibility.' }
+        $belirsiz = Find-ProgramKalinti -Aranan 'Archive' | Where-Object Konum -eq $AdayYolu
+        if ($belirsiz.KutuyaUygun) { throw 'A partial name match enabled recycling.' }
+        $eskiDurum = Get-KalintiKlasorOzeti -Yol $AdayYolu
+        if (-not (Get-KalintiKutuEngeli $AdayYolu '' $eskiDurum)) { throw 'Unassociated folder was offered for recycling.' }
+        $exe = Join-Path $AdayYolu 'tool.exe'
+        [IO.File]::WriteAllText($exe,'fixture')
+        [IO.File]::SetLastWriteTime($exe,$Eski)
+        [IO.Directory]::SetLastWriteTime($AdayYolu,$Eski)
+        if ((Find-ProgramKalinti -Aranan 'ArchiveKit' | Where-Object Konum -eq $AdayYolu).KutuyaUygun) { throw 'Folder with executable content was offered for recycling.' }
+        [IO.File]::Delete($exe)
+        [IO.Directory]::SetLastWriteTime($AdayYolu,$Eski)
+
+        [IO.File]::AppendAllText($Dosya, 'changed')
+        [IO.File]::SetLastWriteTime($Dosya,$Eski)
+        if ((Remove-KalintiKlasoru -Aday $aday) -ne 'Hata' -or (Get-SonSilmeMesaji) -notmatch 'değişti') { throw 'Changed contents were accepted.' }
+        [IO.File]::WriteAllText($Dosya,'fixture')
+        [IO.File]::SetLastWriteTime($Dosya,$Eski)
+        $ayar.Kullaniliyor=$true
+        if ((Remove-KalintiKlasoru -Aday $aday) -ne 'Hata' -or (Get-SonSilmeMesaji) -notmatch 'kullanıyor') { throw 'A newly registered install folder was accepted.' }
+        $ayar.Kullaniliyor=$false
+        $ayar.Kapasite=0
+        if ((Remove-KalintiKlasoru -Aday $aday) -ne 'Hata' -or -not [IO.Directory]::Exists($AdayYolu)) { throw 'Unavailable Recycle Bin did not leave the source intact.' }
+        $ayar.Kapasite=1MB
+        if ((Remove-KalintiKlasoru -Aday $aday) -ne 'Tamam' -or -not [IO.Directory]::Exists($tasinan)) { throw 'Rechecked candidate was not passed to the recycle operation.' }
+    } $adayYolu $dosya $eski $kalintiKoku
+} finally {
+    $env:LOCALAPPDATA = $eskiYerel
+    $env:APPDATA = $eskiDolasim
+    if ($kalintiKoku.StartsWith([IO.Path]::GetTempPath(),[StringComparison]::OrdinalIgnoreCase) -and [IO.Directory]::Exists($kalintiKoku)) {
+        [IO.Directory]::Delete($kalintiKoku,$true)
+    }
+}
+Write-Host 'Residue search and recycle-only validation passed.'
 $cleanupRoot=Join-Path ([IO.Path]::GetTempPath()) ('BakimCleanup-' + [guid]::NewGuid().ToString('N'))
 try {
     $ic = Join-Path $cleanupRoot 'Kok'; $alt = Join-Path $ic 'Alt'; $bos = Join-Path $ic 'EskiBos'; $disari = Join-Path $cleanupRoot 'Disari'; $gunluk = Join-Path $cleanupRoot 'Gunluk'
