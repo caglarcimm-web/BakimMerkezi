@@ -1086,6 +1086,24 @@
                                 <Button x:Name="BtnKuruluAyarlar" Content="Windows uygulama ayarları" Style="{StaticResource IkincilDugme}"/>
                                 <Button x:Name="BtnKuruluKalinti" Content="Seçili uygulamanın kalıntılarını incele" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
                             </WrapPanel>
+                            <Border x:Name="KuruluSonucPanel" Style="{StaticResource Kart}" Visibility="Collapsed" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <TextBlock x:Name="KuruluSonucBaslik" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="KuruluSonucNedeni" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <Expander x:Name="KuruluSonucKalinti" Margin="0,6,0,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="KuruluKalintiOzet" Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,4,0,4"/>
+                                            <DataGrid x:Name="KuruluKalintiGrid" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="145" ClipboardCopyMode="IncludeHeader">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="Ad" Binding="{Binding Ad}" Width="*"/>
+                                                    <DataGridTextColumn Header="Konum" Binding="{Binding Konum}" Width="2*"/>
+                                                    <DataGridTextColumn Header="Neden listelendi?" Binding="{Binding Neden}" Width="2*"/>
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                        </StackPanel>
+                                    </Expander>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Grid>
                 </TabItem>

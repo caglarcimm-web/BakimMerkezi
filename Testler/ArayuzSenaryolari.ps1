@@ -62,7 +62,18 @@ function Get-KuruluProgramlar {
     if (-not $script:TestUninstall) { $lst+= [pscustomobject]@{Ad='Test Application';Yayinci='Acme';Yontem='MSI';Kimlik='Test';Surum='1'} }
     [pscustomobject]@{Liste=$lst;Kismi=$false}
 }
-function Remove-KuruluProgram($Secim) { if ($Secim.Kimlik -ne 'Test') { throw 'Unexpected removal target.' }; $script:TestUninstall++; 'Tamam' }
+function Remove-KuruluProgram($Secim) {
+    if ($Secim.Kimlik -ne 'Test') { throw 'Unexpected removal target.' }
+    if ($script:TestUninstallIncomplete) {
+        return [pscustomobject]@{ Durum='YenidenBaslat'; Neden='Yeniden başlatma gerekiyor.'; YenidenBaslat=$true }
+    }
+    $script:TestUninstall++
+    [pscustomobject]@{ Durum='Tamam'; Neden='Windows Installer kaydı bulunamadı.'; YenidenBaslat=$false; Uygulama=$Secim }
+}
+function Find-KaldirmaKalintilari($Uygulama) {
+    $script:TestKaldirmaKalinti++
+    [pscustomobject]@{ Kismi=$true; Liste=@([pscustomobject]@{Ad='Fixture'; Konum='Test:\Leftover'; Neden='Uygulama adı eşleşti.'}) }
+}
 function Find-ProgramKalinti($Aranan) { [pscustomobject]@{Tur='İnceleme adayı';Ad=$Aranan;Bilgi='Test';Konum='Test:\Leftover'} }
 $script:TestCleanCount=0
 function Find-TemizlikKategorileri { [pscustomobject]@{Kategoriler=@([pscustomobject]@{Kod='KullaniciTemp';Ad='Test temp';Otomatik=$true;Aciklama='Test';Bayt=1MB;Boyut='1,0 MB';Sayi=1;Durum=$null},[pscustomobject]@{Kod='EskiWindows';Ad='Eski Windows';Aciklama='Test';Bayt=2GB;Boyut='2,0 GB';Sayi=9;Durum=$null});Kismi=$false} }
@@ -387,10 +398,18 @@ try {
     Assert-Test ($UI.BtnKuruluKaldir.IsEnabled) 'Supported app removal disabled.'
     $script:TestConfirm=$false
     $UI.BtnKuruluKaldir.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
-    Assert-Test ($script:TestUninstall -eq 0) 'Uninstall ran without confirmation.'
+    Assert-Test ($script:TestUninstall -eq 0 -and $script:TestOnayMetni -match 'Uygulama: Test Application' -and $script:TestOnayMetni -match 'Yayıncı: Acme' -and $script:TestOnayMetni -match 'Kaldırma yöntemi: Windows Installer') 'Uninstall confirmation missed metadata or started without approval.'
     $script:TestConfirm=$true
+    $script:TestKaldirmaKalinti=0
+    $script:TestUninstallIncomplete=$true
     $UI.BtnKuruluKaldir.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
-    Assert-Test ($script:TestUninstall -eq 1 -and $UI.AramaGrid.Items.Count -eq 1 -and $UI.AracSekmeKalinti.IsSelected) 'Uninstall did not navigate to residue results.'
+    Assert-Test ($UI.KuruluSonucBaslik.Text -match 'Yeniden başlatma' -and $UI.KuruluSonucKalinti.Visibility -eq 'Collapsed' -and $script:TestKaldirmaKalinti -eq 0) 'Unverified removal showed residue candidates.'
+    $script:TestUninstallIncomplete=$false
+    $UI.KuruluGrid.SelectedIndex=0
+    $UI.BtnKuruluKaldir.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestUninstall -eq 1 -and $UI.KuruluGrid.Items.Count -eq 0 -and $UI.KuruluSonucBaslik.Text -match 'doğrulandı' -and
+        $UI.KuruluKalintiGrid.Items.Count -eq 1 -and $UI.KuruluKalintiGrid.IsReadOnly -and $UI.KuruluKalintiOzet.Text -match 'taranamadı' -and
+        $script:TestKaldirmaKalinti -eq 1 -and -not $UI.AracSekmeKalinti.IsSelected) 'Verified removal did not show the separate read-only residue review.'
     $script:TestConfirm=$false
     Set-BaslangicTablosu @([pscustomobject]@{Ad='Test';Kayit='Test';Acik=$true;Yayinci='Test';Oneri='Test';Aciklama='Test';Onay='';Dosya=''})
     Assert-Test ($UI.BaslangicGrid.Items.Count -eq 1) 'Startup list failed.'

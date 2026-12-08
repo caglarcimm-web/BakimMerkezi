@@ -64,7 +64,6 @@ function Find-ProgramKalinti {
     $aranan = $Aranan.Trim()
     # Joker karakterler (* ? [ ]) -Filter'da her klasörü eşleştirip silinebilir gösterirdi; en az 3 harf/rakam şart
     if ($aranan.Length -lt 3 -or $aranan -match '[\*\?\[\]]' -or ($aranan -replace '[^\p{L}\p{Nd}]', '').Length -lt 3) { return @() }
-    $desen = "*$aranan*"
     $sonuc = New-Object System.Collections.Generic.List[object]
 
     $anahtarlar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -77,22 +76,68 @@ function Find-ProgramKalinti {
     Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { Test-Icerir $_.Name $aranan } | ForEach-Object {
         $sonuc.Add([pscustomobject]@{ Tur = 'Store'; Ad = $_.Name; Bilgi = "$($_.Version)"; Konum = "$($_.InstallLocation)" })
     }
+    foreach ($klasor in (Find-ProgramKalintiKlasorleri $aranan).Liste) { $sonuc.Add($klasor) }
+    return $sonuc.ToArray()
+}
+
+function Find-ProgramKalintiKlasorleri([string]$Aranan) {
+    $aranan = $Aranan.Trim()
+    $liste = [System.Collections.Generic.List[object]]::new()
+    if ($aranan -match '[\*\?\[\]]' -or (ConvertTo-SadeAd $aranan).Length -lt 3) {
+        return [pscustomobject]@{ Liste=@(); Kismi=$true }
+    }
     $kurulum = Get-KurulumKlasorleri
     $yerler = @($env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)})
-    foreach ($y in $yerler) {
-        if (-not $y -or -not (Test-Path $y)) { continue }
-        Get-ChildItem $y -Directory -Filter $desen -Force -ErrorAction SilentlyContinue | ForEach-Object {
-            $neden = Get-KlasorKorumaNedeni -Yol $_.FullName -KurulumKlasorleri $kurulum
-            if ($neden) {
-                $sonuc.Add([pscustomobject]@{ Tur = 'Korunuyor'; Ad = $_.Name; Bilgi = $neden; Konum = $_.FullName })
-            } else {
-                $ozet = Get-KalintiKlasorOzeti -Yol $_.FullName -AzamiOge 200000
-                if ($ozet.Eksik) { $sonuc.Add([pscustomobject]@{ Tur = 'Korunuyor'; Ad = $_.Name; Bilgi = 'İçerik tam doğrulanamadı; otomatik silinemez'; Konum = $_.FullName }) }
-                else { $sonuc.Add([pscustomobject]@{ Tur = 'Klasör'; Ad = $_.Name; Bilgi = ('{0:N1} MB' -f ($ozet.Bayt / 1MB)); Konum = $_.FullName }) }
+    $kismi = $false
+    foreach ($y in $yerler | Where-Object { $_ -match '^[A-Za-z]:\\' } | Sort-Object -Unique) {
+        try {
+            if (-not (Test-Path -LiteralPath $y -PathType Container -ErrorAction Stop)) { continue }
+            $hatalar = @()
+            $klasorler = @(Get-ChildItem -LiteralPath $y -Directory -Filter "*$aranan*" -Force -ErrorAction SilentlyContinue -ErrorVariable hatalar)
+            if ($hatalar.Count) { $kismi = $true }
+            foreach ($klasor in $klasorler) {
+                $neden = Get-KlasorKorumaNedeni -Yol $klasor.FullName -KurulumKlasorleri $kurulum
+                if (-not $neden) {
+                    $ozet = Get-KalintiKlasorOzeti -Yol $klasor.FullName -AzamiOge 200000
+                    if ($ozet.Eksik) { $neden = 'İçerik tam doğrulanamadı; otomatik silinemez'; $kismi = $true }
+                }
+                $liste.Add([pscustomobject]@{
+                    Tur=if($neden){'Korunuyor'}else{'Klasör'}; Ad=$klasor.Name
+                    Bilgi=if($neden){$neden}else{'{0:N1} MB' -f ($ozet.Bayt / 1MB)}
+                    Konum=$klasor.FullName
+                })
             }
+        } catch { $kismi = $true }
+    }
+    [pscustomobject]@{ Liste=$liste.ToArray(); Kismi=$kismi }
+}
+
+function Find-KaldirmaKalintilari($Uygulama) {
+    $aranan = ("$($Uygulama.Ad)" -replace '[\*\?\[\]]', ' ' -replace '\s+', ' ').Trim()
+    $tarama = Find-ProgramKalintiKlasorleri $aranan
+    $liste = [System.Collections.Generic.List[object]]::new()
+    $kismi = $tarama.Kismi
+    $gorulen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $bilinenYol = if ($Uygulama.Yontem -eq 'Store' -and $Uygulama.Pfn -match '^[\w.\-]+_[A-Za-z0-9]+$') {
+        Join-Path $env:LOCALAPPDATA "Packages\$($Uygulama.Pfn)"
+    } else { "$($Uygulama.KurulumYolu)".Trim(' ', '"').TrimEnd('\') }
+    if ($bilinenYol -match '^[A-Za-z]:\\[^\\]') {
+        try {
+            $oge = Get-Item -LiteralPath $bilinenYol -Force -ErrorAction Stop
+            $neden = if ($Uygulama.Yontem -eq 'Store') { 'Kullanıcı profilindeki Store paket verisi' } else { 'Kaldırma öncesi kayıtlı kurulum yolu' }
+            if ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint) { $neden += ' · bağlantı, içerik taranmadı' }
+            $liste.Add([pscustomobject]@{ Ad=$oge.Name; Konum=$oge.FullName; Neden=$neden })
+            [void]$gorulen.Add($oge.FullName.TrimEnd('\'))
+        } catch {
+            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $kismi = $true }
         }
     }
-    return $sonuc.ToArray()
+    foreach ($klasor in $tarama.Liste) {
+        if ($gorulen.Add($klasor.Konum.TrimEnd('\'))) {
+            $liste.Add([pscustomobject]@{ Ad=$klasor.Ad; Konum=$klasor.Konum; Neden="Uygulama adıyla eşleşen klasör · $($klasor.Bilgi)" })
+        }
+    }
+    [pscustomobject]@{ Liste=$liste.ToArray(); Kismi=$kismi }
 }
 
 # Sinirli, salt okunur inceleme: alt klasor baglantilarini ve cevrimdisi dosyalari takip etmez.
