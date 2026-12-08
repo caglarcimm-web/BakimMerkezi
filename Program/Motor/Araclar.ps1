@@ -146,41 +146,6 @@ function Find-ProgramKalintiKlasorleri([string]$Aranan) {
     [pscustomobject]@{ Liste=$liste.ToArray(); Kismi=$kismi }
 }
 
-# "Hotspot Shield 12.18.0", ".NET Runtime - 8.0.34 (x64)" gibi adlardan klasör adında geçmeyen ekleri atar
-function ConvertTo-AramaAdi([string]$Ad) {
-    $ham = ($Ad -replace '[\*\?\[\]]', ' ' -replace '\s+', ' ').Trim()
-    $sade = ($ham -replace '\s*\([^)]*\)', '' -replace '\s+-?\s*v?\d+(\.\d+)+.*$', '').Trim()
-    if ((ConvertTo-SadeAd $sade).Length -ge 3) { $sade } else { $ham }
-}
-
-function Find-KaldirmaKalintilari($Uygulama) {
-    $aranan = ConvertTo-AramaAdi "$($Uygulama.Ad)"
-    $tarama = Find-ProgramKalintiKlasorleri $aranan
-    $liste = [System.Collections.Generic.List[object]]::new()
-    $kismi = $tarama.Kismi
-    $gorulen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $bilinenYol = if ($Uygulama.Yontem -eq 'Store' -and $Uygulama.Pfn -match '^[\w.\-]+_[A-Za-z0-9]+$') {
-        Join-Path $env:LOCALAPPDATA "Packages\$($Uygulama.Pfn)"
-    } else { "$($Uygulama.KurulumYolu)".Trim(' ', '"').TrimEnd('\') }
-    if ($bilinenYol -match '^[A-Za-z]:\\[^\\]') {
-        try {
-            $oge = Get-Item -LiteralPath $bilinenYol -Force -ErrorAction Stop
-            $neden = if ($Uygulama.Yontem -eq 'Store') { 'Kullanıcı profilindeki Store paket verisi' } else { 'Kaldırma öncesi kayıtlı kurulum yolu' }
-            if ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint) { $neden += ' · bağlantı, içerik taranmadı' }
-            $liste.Add([pscustomobject]@{ Ad=$oge.Name; Konum=$oge.FullName; Neden=$neden })
-            [void]$gorulen.Add($oge.FullName.TrimEnd('\'))
-        } catch {
-            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $kismi = $true }
-        }
-    }
-    foreach ($klasor in $tarama.Liste) {
-        if ($gorulen.Add($klasor.Konum.TrimEnd('\'))) {
-            $liste.Add([pscustomobject]@{ Ad=$klasor.Ad; Konum=$klasor.Konum; Neden="Uygulama adıyla eşleşen klasör · $($klasor.Bilgi)" })
-        }
-    }
-    [pscustomobject]@{ Liste=$liste.ToArray(); Kismi=$kismi }
-}
-
 # Sinirli, salt okunur inceleme: alt klasor baglantilarini ve cevrimdisi dosyalari takip etmez.
 function Get-KalintiKlasorOzeti {
     param([Parameter(Mandatory)][string]$Yol, [int]$AzamiOge = 5000)

@@ -288,14 +288,13 @@ function Stop-Is {
 $script:IsOzetleri = @{
     'Uygulamalar taranıyor' = 'UygulamaOzet'; 'Uygulamalar güncelleniyor' = 'UygulamaOzet'
     'Sürücüler taranıyor' = 'SurucuOzet'; 'Sürücüler kuruluyor' = 'SurucuOzet'
-    'Kurulu uygulamalar taranıyor' = 'KuruluOzet'; 'Uygulama kaldırılıyor' = 'KuruluOzet'
     'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
     'Gereksiz uygulamalar taranıyor' = 'GereksizOzet'; 'Uygulamalar kaldırılıyor' = 'GereksizOzet'
     'Başlangıç programları okunuyor' = 'BaslangicOzet'
     'Bilgisayar taranıyor' = 'PuanAciklama'; 'Disk alanı çözümleniyor' = 'DiskCozumOzet'
 }
 # Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
-$script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor', 'Başlangıç kalıntısı kaldırılıyor')
+$script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Uygulamalar güncelleniyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor', 'Başlangıç kalıntısı kaldırılıyor')
 
 function Complete-Is {
     $is = $script:Is
@@ -317,7 +316,6 @@ function Complete-Is {
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama durduruldu.'; Restore-DonanimTablosu }
         if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $script:SonOzetZamani = [datetime]::MinValue; $UI.PuanBaslik.Text = 'Okuma durduruldu'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden okuyabilirsiniz.' }
         if ($is.Baslik -eq 'Uygulamalar kaldırılıyor') { Start-GereksizTarama }
-        elseif ($is.Baslik -eq 'Uygulama kaldırılıyor') { Show-Kutu 'Bekleme durduruldu. Harici yükleyici hâlâ çalışıyor olabilir; tamamlanınca listeyi yeniden tarayın.' 'Warning'; Start-KuruluTarama }
         elseif ($is.Baslik -eq 'Gelişmiş temizlik uygulanıyor') { Start-TemizlikTarama }
         elseif ($is.Baslik -eq 'Sürücüler kuruluyor') {
             $UI.SurucuOzet.Text = 'Bekleme durduruldu. Windows Update işlemi sürüyor olabilir. İşlem tamamlanınca yeniden tarayın.'
@@ -340,7 +338,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat', 'BtnDiskCozumle')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnTemizlikTara', 'BtnYenidenBaslat', 'BtnDiskCozumle')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -348,7 +346,6 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     Update-KalintiTasimaSecimi
     Update-TemizlikSecim
     Update-DiskSecim
-    Update-KuruluSecim
     Update-GereksizSecim
     # Genel Bakış öneri düğmeleri (Başlat, Temizle, Yeniden başlat...) iş sürerken basılamasın
     foreach ($g in $UI.OneriPanel.Children) { if ($g -is [System.Windows.Controls.DockPanel]) { foreach ($c in $g.Children) { if ($c -is [System.Windows.Controls.Button]) { $c.IsEnabled = -not $Mesgul } } } }
@@ -550,12 +547,6 @@ $UI.AyrintiGoster.Add_Click({
 
 $UI.BtnUygulamaTara.Add_Click({     Invoke-Guvenli { Start-UygulamaTarama } })
 $UI.BtnUygulamaGuncelle.Add_Click({ Invoke-Guvenli { Start-SeciliGuncelleme } })
-$UI.BtnKuruluTara.Add_Click({ Invoke-Guvenli { Start-KuruluTarama } })
-$UI.BtnKuruluKaldir.Add_Click({ Invoke-Guvenli { Start-KuruluKaldir } })
-$UI.BtnKuruluKalinti.Add_Click({ Invoke-Guvenli { Start-KuruluKalinti } })
-$UI.BtnKuruluAyarlar.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
-$UI.KuruluFiltre.Add_TextChanged({ Invoke-Guvenli { Update-KuruluFiltre } })
-$UI.KuruluGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KuruluSecim } })
 
 $UI.BtnAra.Add_Click({ Invoke-Guvenli { Start-ProgramArama } })
 $UI.AramaKutusu.Add_KeyDown({
@@ -670,7 +661,6 @@ function Update-GecerliSayfa {
     if ($UI.MenuGenel.IsChecked) { Start-SistemOzeti }
     elseif ($UI.MenuUygulama.IsChecked) {
         if ($UI.UygulamaSekmeSurucu.IsSelected) { Start-SurucuTarama }
-        elseif ($UI.SayfaUygulama.SelectedIndex -eq 2) { Start-KuruluTarama }
         elseif ($UI.UygulamaSekmeWindows.IsSelected) { Start-GereksizTarama }
         else { Start-UygulamaTarama }
     }
@@ -692,7 +682,7 @@ $Pencere.Add_PreviewKeyDown({
 # Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
 # uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
 $script:FarkliHesap = $null
-$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti','BtnDiskTasi')
+$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnDiskTasi')
 function Test-HesapUyumu {
     $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -Property UserName -ErrorAction Stop).UserName)" } catch { '' }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name

@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.7.0
+﻿UPTODAY - Sürüm 5.7.1
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -48,8 +48,8 @@ SAYFALAR
                "Donanım ayrıntıları" temel bileşenleri gösterir; son tarama yerel olarak saklanır.
   Bakım        Adımları seçip başlatın; canlı işlem kaydı ve ilerleme çubuğu
                "Geçmiş raporlar" önceki bakım raporlarını program içinde gösterir.
-  Uygulamalar  Güncellemeler, sürücüler, kurulu uygulamalar (MSI ve izinli Store uygulamaları kaldırılabilir)
-               ve gereksiz Windows uygulamaları
+  Uygulamalar  Güncellemeler, sürücüler ve gereksiz Windows uygulamaları
+               (diğer programları kaldırmak için Windows Ayarları > Uygulamalar)
   Temizlik     Hızlı temizlik (geçici dosyalar, önbellekler, hata raporları, Windows.old)
                Disk alanı: en büyük klasörler, büyük dosyalar, eski indirmeler, muhtemel kopyalar
                Kalıntılar: program / kalıntı arama ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)

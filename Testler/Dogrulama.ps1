@@ -80,68 +80,6 @@ if (($oneriler | Where-Object Eylem -eq 'Uygulamalar').Neden -notmatch 'Bağlant
     throw 'Failed application scan was presented as a verified result.'
 }
 Write-Host 'Prioritized recommendations, dependencies and incomplete scan passed.'
-& (Get-Module UptodayMotoru) {
-    $raw=[pscustomobject]@{DisplayName='Test Application';DisplayVersion='1.2';Publisher='Test';EstimatedSize=2048;InstallDate='20260101';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Application';SystemComponent=0;NoRemove=0}
-    $program=ConvertTo-KuruluProgram $raw 'Bilgisayar'
-    if ($program.Yontem -ne 'MSI' -or $program.BoyutBayt -ne 2MB -or $program.Tarih -ne '01.01.2026') { throw 'Installed application mapping failed.' }
-    if ((ConvertTo-KuruluProgram $raw 'User').Yontem -eq 'MSI') { throw 'Per-user application wrongly enabled for elevated MSI removal.' }
-    $raw.NoRemove=1
-    if ((ConvertTo-KuruluProgram $raw 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Protected application removal exposed.' }
-    $surucu=[pscustomobject]@{DisplayName='Intel(R) Wireless Bluetooth(R)';Publisher='Intel Corporation';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Bluetooth';SystemComponent=0;NoRemove=0}
-    if ((ConvertTo-KuruluProgram $surucu 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Hardware software exposed for removal.' }
-    $script:TestInstalled=$program
-    $script:TestUninstallCalls=0
-    $script:TestUninstallMode='Success'
-    function Get-Item {
-        [CmdletBinding()]param($LiteralPath)
-        if ($LiteralPath -ne $program.Kimlik) { throw 'Unexpected registry lookup.' }
-        switch ($script:TestUninstallMode) {
-            'Denied' { Write-Error 'Registry unreadable' -Category PermissionDenied }
-            'Present' { [pscustomobject]@{SystemComponent=1} }
-            'Reboot' { [pscustomobject]@{SystemComponent=1} }
-            default { Write-Error 'Registry entry missing' -Category ObjectNotFound }
-        }
-    }
-    function Get-KuruluProgramlar { [pscustomobject]@{Liste=@($script:TestInstalled | Where-Object { $_ });Kismi=$false} }
-    function Start-Process {
-        [CmdletBinding()]param($FilePath,$ArgumentList,[switch]$Wait,[switch]$PassThru)
-        if ($FilePath -ne (Join-Path $env:SystemRoot 'System32\msiexec.exe') -or ($ArgumentList -join ' ') -ne '/x {12345678-1234-1234-1234-123456789012} /norestart') { throw 'Unexpected installer command.' }
-        $script:TestUninstallCalls++; $script:TestInstalled=$null
-        [pscustomobject]@{ExitCode=if($script:TestUninstallMode -eq 'Reboot'){3010}elseif($script:TestUninstallMode -eq 'Cancel'){1602}else{0}}
-    }
-    if ((Remove-KuruluProgram ([pscustomobject]@{Kimlik='Different';Ad=$program.Ad;Surum=$program.Surum})).Durum -ne 'Dogrulanamadi' -or $script:TestUninstallCalls) { throw 'Unverified app removal accepted.' }
-    $changed = $program.PSObject.Copy()
-    $changed.Yayinci = 'Different publisher'
-    if ((Remove-KuruluProgram $changed).Durum -ne 'Dogrulanamadi' -or $script:TestUninstallCalls) { throw 'Changed publisher accepted after confirmation.' }
-    if ((Remove-KuruluProgram $program).Durum -ne 'Tamam' -or $script:TestUninstallCalls -ne 1) { throw 'Validated MSI removal flow failed.' }
-    $cases = @{Present='KayitDuruyor'; Denied='Dogrulanamadi'; Reboot='YenidenBaslat'; Cancel='Iptal'}
-    foreach ($mode in $cases.Keys) {
-        $script:TestInstalled = $program
-        $script:TestUninstallMode = $mode
-        $r = Remove-KuruluProgram $program
-        if ($r.Durum -ne $cases[$mode] -or $r.YenidenBaslat -ne ($mode -eq 'Reboot')) { throw "Unexpected removal verification for $mode." }
-    }
-    function Get-AppxPackage { [pscustomobject]@{ PackageFullName='Fixture_2'; PackageFamilyName='Fixture_abc' } }
-    if (-not (Test-KuruluProgramKaydi @{ Yontem='Store'; Pfn='Fixture_abc'; Paket='Fixture_1' })) { throw 'Updated Store package family was not detected.' }
-}
-Write-Host 'Installed application inventory and mocked uninstall passed.'
-& (Get-Module UptodayMotoru) {
-    function Find-ProgramKalintiKlasorleri($Aranan) {
-        [pscustomobject]@{ Kismi=$true; Liste=@(
-            [pscustomobject]@{ Ad='Fixture'; Konum='C:\Fixture'; Bilgi='10 MB' }
-            [pscustomobject]@{ Ad='Fixture Cache'; Konum='C:\Fixture Cache'; Bilgi='1 MB' }
-        ) }
-    }
-    function Get-Item {
-        [CmdletBinding()]param($LiteralPath,[switch]$Force)
-        if ($LiteralPath -ne 'c:\fixture') { throw 'Unexpected residue lookup.' }
-        [pscustomobject]@{ Name='fixture'; FullName='c:\fixture'; Attributes=[IO.FileAttributes]::Directory }
-    }
-    $r = Find-KaldirmaKalintilari ([pscustomobject]@{ Ad='Fixture'; Yontem='MSI'; KurulumYolu='c:\fixture' })
-    if (-not $r.Kismi -or $r.Liste.Count -ne 2 -or $r.Liste[0].Neden -notmatch 'kayıtlı kurulum yolu' -or
-        $r.Liste[1].Neden -notmatch 'adıyla eşleşen') { throw 'Removal review lost its evidence, deduplication or partial state.' }
-}
-Write-Host 'Read-only uninstall residue review passed.'
 Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | ForEach-Object {
     $t = $null; $e = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
@@ -185,10 +123,6 @@ $modul = Get-Module UptodayMotoru
     if (@(Get-WingetTablosu).Count -ne 0) { throw 'Tablosuz basarili winget cikisi guncelleme yok sayilmadi.' }
     function winget.exe { $global:LASTEXITCODE = $script:WingetGuncelYok }
     if (@(Get-WingetTablosu).Count -ne 0) { throw 'Bos guncelleme sonucu hatali.' }
-    foreach ($ornek in @(@('Hotspot Shield 12.18.0', 'Hotspot Shield'), @('Microsoft .NET Runtime - 8.0.34 (x64)', 'Microsoft .NET Runtime'),
-                         @('7-Zip 23.01 (x64)', '7-Zip'), @('Notepad++', 'Notepad++'), @('Ad [x64]', 'Ad x64'), @('R 4.3.1', 'R 4.3.1'))) {
-        if ((ConvertTo-AramaAdi $ornek[0]) -ne $ornek[1]) { throw "Kalinti arama adi yanlis: $($ornek[0]) -> $(ConvertTo-AramaAdi $ornek[0])" }
-    }
     if ((Get-YolDenetimi 'cmd.exe /c echo test') -ne 'Belirsiz') { throw 'Bagil komut yanlis siniflandirildi.' }
     if ((Get-YolDenetimi '\\server\share\test.exe') -ne 'Belirsiz') { throw 'Ag yolu yanlis siniflandirildi.' }
     foreach ($ornek in @(
@@ -1011,9 +945,6 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
 }
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
     & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
-    $kuruluGercek=Get-KuruluProgramlar
-    if (-not $kuruluGercek.Liste.Count -or ($kuruluGercek.Liste | Where-Object { -not $_.Ad -or -not $_.Kimlik })) { throw 'Windows installed app inventory incomplete.' }
-    Write-Host 'Real Windows installed app inventory passed.'
     $donanimGercek = @(Get-DonanimAyrintilari)
     if ($donanimGercek.Count -ne 10) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
     if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
