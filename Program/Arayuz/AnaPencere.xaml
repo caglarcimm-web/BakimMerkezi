@@ -784,6 +784,7 @@
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Text="Bakım adımları" Style="{StaticResource KartBaslik}"/>
                         <StackPanel DockPanel.Dock="Bottom">
+                            <Button x:Name="BtnBakimTara" Content="Tara" Style="{StaticResource IkincilDugme}" Margin="0,0,0,6" ToolTip="Uygulama güncellemelerini ve geçici dosyaları listele"/>
                             <Button x:Name="BtnBakimBaslat" Style="{StaticResource AnaDugme}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontFamily="{StaticResource Ikon}" Text="&#xE768;" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -864,10 +865,35 @@
                                 </DockPanel>
                             </StackPanel>
                         </StackPanel>
+                        <Border x:Name="BakimOnizlemeBant" Grid.Row="1" Visibility="Collapsed" Margin="0,10,0,0" Padding="12" CornerRadius="8" Background="#F0FDFA" BorderBrush="#99F6E4" BorderThickness="1">
+                            <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Bakım önizlemesi" FontWeight="SemiBold" FontSize="17"/>
+                                    <TextBlock x:Name="BakimOnizlemeMetni" Style="{StaticResource Soluk}" Margin="0,4,0,10" AutomationProperties.LiveSetting="Polite"/>
+                                    <Expander x:Name="OnizlemeAtlananBolum" Header="Atlananlar" Visibility="Collapsed" Margin="0,0,0,8">
+                                        <TextBox x:Name="OnizlemeAtlananMetni" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="110" Margin="0,5,0,0"/>
+                                    </Expander>
+                                    <CheckBox x:Name="OnizlemeUygulamaSec" Visibility="Collapsed">
+                                        <TextBlock x:Name="OnizlemeUygulamaMetni" TextWrapping="Wrap"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="OnizlemeTemizlikSec" Visibility="Collapsed">
+                                        <TextBlock x:Name="OnizlemeTemizlikMetni" TextWrapping="Wrap"/>
+                                    </CheckBox>
+                                    <WrapPanel>
+                                        <Button x:Name="BtnOnizlemeUygula" Content="Seçilenleri uygula" Style="{StaticResource AnaDugme}" Margin="0,0,6,6" Visibility="Collapsed" IsEnabled="False"/>
+                                        <Button x:Name="BtnOnizlemeUygulamaDetay" Content="Uygulama ayrıntıları" Style="{StaticResource IkincilDugme}" Visibility="Collapsed"/>
+                                        <Button x:Name="BtnOnizlemeTemizlikDetay" Content="Dosya ayrıntıları" Style="{StaticResource IkincilDugme}" Visibility="Collapsed"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
                         <Border x:Name="SonucBant" Grid.Row="1" Visibility="Collapsed" Margin="0,10,0,0" Padding="12" CornerRadius="8" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1">
                             <StackPanel>
                                 <TextBlock x:Name="SonucBaslik" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 <TextBlock x:Name="SonucMetin" Style="{StaticResource Soluk}" Margin="0,4,0,0"/>
+                                <Expander x:Name="SonucAtlananBolum" Header="Atlananlar" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <TextBox x:Name="SonucAtlananMetni" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="100" Margin="0,5,0,0"/>
+                                </Expander>
                                 <WrapPanel Margin="0,8,0,0">
                                     <Button x:Name="BtnSonucUygulamalar" Content="Uygulamalara git" Style="{StaticResource AnaDugme}" Margin="0,0,6,6" Visibility="Collapsed"/>
                                     <Button x:Name="BtnYenidenBaslat" Content="Şimdi yeniden başlat" Style="{StaticResource IkincilDugme}" Visibility="Collapsed"/>

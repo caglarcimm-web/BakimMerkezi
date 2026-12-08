@@ -166,9 +166,13 @@ try {
             if ($header.event_id -ne $event.event_id -or $item.length -ne [Text.Encoding]::UTF8.GetByteCount($envelope[2]) -or $event.tags.hata_kodu -ne '123' -or $event.user.ip_address) { throw 'Invalid telemetry envelope.' }
             if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
             if ($event.message -ne 'Uptoday: Test (123)' -or $event.release -ne "Uptoday@$script:Surum") { throw 'Unexpected Uptoday error event identity.' }
-            $summaryEnvelope = (New-BakimOzeti ([pscustomobject]@{Hata=0;Uyari=0;Ozet=@();Adimlar=@();Sure='0 dk';YenidenBaslat=$false})) -split "`n"
+            $summaryEnvelope = (New-BakimOzeti ([pscustomobject]@{
+                Hata=0;Uyari=0;Ozet=@();Adimlar=@();Sure='0 dk';YenidenBaslat=$false
+                Atlananlar=@([pscustomobject]@{Oge='private-skipped-item.tmp';Neden='Test'})
+            })) -split "`n"
             $summaryHeader = $summaryEnvelope[0] | ConvertFrom-Json
             $summaryEvent = $summaryEnvelope[2] | ConvertFrom-Json
+            if ($summaryEnvelope[2] -match 'private-skipped-item|Atlananlar') { throw 'Local skipped-item details leaked into telemetry.' }
             if ($summaryHeader.dsn -cne $header.dsn -or $summaryEvent.message -notlike 'Uptoday bakım:*' -or $summaryEvent.release -cne $event.release) {
                 throw 'Maintenance and error events do not share the Uptoday reporting identity.'
             }
@@ -254,6 +258,7 @@ try {
         try {
             $r=Remove-TemizlikDosyalari -Secilen $scan.Dosyalar
             if ($r.Silinen -ne 1 -or $r.Atlanan -ne 2 -or $r.Bayt -ne 4) { throw "Cleanup safety failed: deleted=$($r.Silinen) skipped=$($r.Atlanan) bytes=$($r.Bayt)" }
+            if ($r.Atlananlar.Count -ne 2 -or -not ($r.Atlananlar | Where-Object { $_.Oge -eq $files[1] -and $_.Neden -like '*taramadan sonra*' })) { throw 'Changed file details were not recorded.' }
         } finally { $lock.Dispose() }
         if ([IO.File]::Exists($files[0]) -or -not ([IO.File]::Exists($files[1]) -and [IO.File]::Exists($files[2]) -and [IO.File]::Exists($files[3]) -and [IO.File]::Exists($files[4]) -and [IO.File]::Exists($files[5]))) { throw 'Cleanup file preservation failed.' }
     } $cleanupInside $cleanupFiles

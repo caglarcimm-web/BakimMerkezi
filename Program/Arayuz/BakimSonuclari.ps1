@@ -1,5 +1,11 @@
 ﻿# Bakım bitiş kartı ve sonuç düğmeleri.
 
+function Set-AtlananAyrintilari([System.Windows.Controls.Expander]$Bolum, [System.Windows.Controls.TextBox]$Metin, $Atlananlar) {
+    $Metin.Text = (@($Atlananlar | Where-Object { $_ } | ForEach-Object { "$($_.Oge) — $($_.Neden)" }) -join "`n")
+    $Bolum.IsExpanded = $false
+    $Bolum.Visibility = if ($Metin.Text) { 'Visible' } else { 'Collapsed' }
+}
+
 function Show-BakimSonucKarti($Sonuc, [ValidateSet('Tamam','Durduruldu','Hata')][string]$Durum = 'Tamam') {
     $bekleyen = @($Sonuc.Bekleyen | Where-Object { $_ }).Count
     $yenidenBaslat = $Durum -eq 'Tamam' -and $Sonuc.YenidenBaslat
@@ -33,6 +39,7 @@ function Show-BakimSonucKarti($Sonuc, [ValidateSet('Tamam','Durduruldu','Hata')]
 
     $UI.SonucBaslik.Text = $baslik
     $UI.SonucMetin.Text = $satirlar -join "`n"
+    Set-AtlananAyrintilari $UI.SonucAtlananBolum $UI.SonucAtlananMetni $Sonuc.Atlananlar
     $UI.SonucBant.Background = Get-Firca $zemin
     $UI.SonucBant.BorderBrush = Get-Firca $kenarlik
     $UI.BtnSonucUygulamalar.Visibility = if ($Durum -eq 'Tamam' -and $bekleyen) { 'Visible' } else { 'Collapsed' }

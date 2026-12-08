@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
+$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -67,6 +67,11 @@ function Find-ProgramKalinti($Aranan) { [pscustomobject]@{Tur='İnceleme adayı'
 $script:TestCleanCount=0
 function Find-TemizlikDosyalari { [pscustomobject]@{Dosyalar=@([pscustomobject]@{Ad='test.tmp';Konum='Test:\test.tmp';Bayt=1MB;Boyut='1 MB'});Kismi=$false} }
 function Remove-TemizlikDosyalari($Secilen) { $script:TestCleanCount++; [pscustomobject]@{Silinen=1;Atlanan=0;Bayt=1MB} }
+$script:TestPreviewUpdates = 0
+$script:TestPreviewVersion = '2'
+function Test-Winget { $true }
+function Get-UygulamaGuncellemeleri { [pscustomobject]@{Id='test.preview';Ad='Preview fixture';Kurulu='1';Yeni=$script:TestPreviewVersion;Kaynak='winget';Tur='Other'} }
+function Update-Uygulama($Id,$Ad) { if ($Id -ne 'test.preview') { throw 'Unexpected update requested.' }; $script:TestPreviewUpdates++; $true }
 function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.lnk' -or $Onay -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return 'TestBackup.json' }
 function Start-SistemDenetimi { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
@@ -78,6 +83,29 @@ foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uy
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
+    Assert-Test ($UI.BtnBakimTara.Content -eq 'Tara') 'Unexpected scan button label.'
+    Start-BakimOnizleme
+    Assert-Test ($UI.BakimOnizlemeBant.Visibility -eq 'Visible' -and $UI.OnizlemeUygulamaSec.Visibility -eq 'Visible' -and $UI.OnizlemeTemizlikSec.Visibility -eq 'Visible' -and -not $UI.BtnOnizlemeUygula.IsEnabled) 'Preview results or safe defaults missing.'
+    Assert-Test ($script:TestPreviewUpdates -eq 0 -and $script:TestCleanCount -eq 0) 'Scanning changed the test system.'
+    $UI.OnizlemeUygulamaSec.IsChecked=$true
+    Update-BakimOnizlemeSecim
+    Assert-Test $UI.BtnOnizlemeUygula.IsEnabled 'Selected preview action disabled.'
+    Start-BakimOnizlemeUygula
+    Assert-Test ($script:TestPreviewUpdates -eq 0) 'Preview applied without confirmation.'
+    $script:TestConfirm=$true
+    Start-BakimOnizlemeUygula
+    Assert-Test ($script:TestPreviewUpdates -eq 1 -and $script:TestCleanCount -eq 0) 'Applications-only selection applied cleanup or did not update.'
+    Start-BakimOnizleme
+    $UI.OnizlemeUygulamaSec.IsChecked=$true
+    $UI.OnizlemeTemizlikSec.IsChecked=$true
+    $script:TestPreviewVersion='3'
+    Start-BakimOnizlemeUygula
+    Assert-Test ($script:TestPreviewUpdates -eq 1 -and $script:TestCleanCount -eq 1 -and -not $UI.BtnOnizlemeUygula.IsEnabled) 'Changed application was not skipped or selected cleanup failed.'
+    Assert-Test ($UI.OnizlemeAtlananBolum.Visibility -eq 'Visible' -and $UI.OnizlemeAtlananMetni.Text -match 'Preview fixture') 'Skipped application detail missing.'
+    $script:TestCleanCount=0
+    $script:TestConfirm=$false
+    Reset-BakimOnizleme
+    Assert-Test ($UI.OnizlemeAtlananBolum.Visibility -eq 'Collapsed' -and -not $UI.OnizlemeAtlananMetni.Text) 'Old preview details remained visible.'
     $workArea = [System.Windows.Rect]::new(0,0,1280,720)
     $placement = Get-GuvenliPencereKonumu @{Left=900;Top=600;Width=1100;Height=700;Maximized=$true} $workArea 960 600
     Assert-Test ($placement.Left -eq 180 -and $placement.Top -eq 20 -and $placement.Maximized) 'Saved window was not clamped to usable area.'
