@@ -148,8 +148,8 @@ function Update-GenelBakis($o) {
         $once = if ($gun -eq 0) { 'bugün' } elseif ($gun -eq 1) { 'dün' } else { "$gun gün önce" }
         $UI.SonBakimMetni.Text = "$($t.ToString('dd.MM.yyyy HH:mm')) ($once)"
         $UI.SonBakimDetay.Text = Get-SonBakimOzetMetni $o.SonBakim
-        $script:SonRapor = if ($o.SonBakim.Rapor -and (Get-VeriKlasoru) -and "$($o.SonBakim.Rapor)".StartsWith((Get-RaporKlasoru) + '\', [StringComparison]::OrdinalIgnoreCase)) { $o.SonBakim.Rapor } else { $null }   # yalnızca Raporlar klasöründeki dosya açılır
-        $UI.BtnSonRaporGenel.Visibility = if ($script:SonRapor -and (Test-Path -LiteralPath $script:SonRapor -PathType Leaf)) { 'Visible' } else { 'Collapsed' }
+        $script:SonRapor = [string]$o.SonBakim.Rapor
+        $UI.BtnSonRaporGenel.Visibility = if ($script:SonRapor) { 'Visible' } else { 'Collapsed' }
     } else {
         $UI.SonBakimMetni.Text = 'Henüz bakım yapılmadı'
         $UI.SonBakimDetay.Text = 'İlk bakım 20-60 dakika sürebilir.'

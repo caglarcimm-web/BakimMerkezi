@@ -23,12 +23,24 @@ function Test-Yonetici {
     (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-function Show-BaslangicHatasi([string]$Metin) {
+$script:BaslangicRaporKlasoru = $null
+function Write-BaslangicGunlugu([string]$Metin) {
+    if (-not $Metin -or -not $script:BaslangicRaporKlasoru) { return }
     try {
-        $raporlar = Join-Path $env:ProgramData 'Uptoday\Raporlar'
-        New-Item -ItemType Directory -Path $raporlar -Force | Out-Null
-        Add-Content -Path (Join-Path $raporlar 'Hata.log') -Value "$(Get-Date -Format 's')  $Metin" -Encoding UTF8
+        $raporlar = Get-Item -LiteralPath $script:BaslangicRaporKlasoru -Force -ErrorAction Stop
+        $veri = Get-Item -LiteralPath $raporlar.Parent.FullName -Force -ErrorAction Stop
+        if (-not $raporlar.PSIsContainer -or
+            (($raporlar.Attributes -bor $veri.Attributes) -band [IO.FileAttributes]::ReparsePoint)) { return }
+
+        $yol = Join-Path $raporlar.FullName 'Hata.log'
+        $gunluk = Get-Item -LiteralPath $yol -Force -ErrorAction SilentlyContinue
+        if ($gunluk -and ($gunluk.PSIsContainer -or ($gunluk.Attributes -band [IO.FileAttributes]::ReparsePoint))) { return }
+        Add-Content -LiteralPath $yol -Value ('{0:s}  {1}' -f (Get-Date), $Metin) -Encoding UTF8 -ErrorAction Stop
     } catch {}
+}
+
+function Show-BaslangicHatasi([string]$Metin) {
+    Write-BaslangicGunlugu $Metin
     try {
         Add-Type -AssemblyName PresentationFramework
         [void][System.Windows.MessageBox]::Show($Metin, 'Uptoday', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error)
@@ -61,13 +73,14 @@ function Open-TekKopyaKilidi([string]$Ad) {
     return $m
 }
 $sahip = $false
+$kilitUyarisi = $null
 try {
     $script:TekKopya = Open-TekKopyaKilidi 'Global\Uptoday'
     try { $sahip = $script:TekKopya.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
 } catch {
     $script:TekKopya = $null
     $sahip = $true
-    try { Add-Content -Path (Join-Path $env:ProgramData 'Uptoday\Raporlar\Hata.log') -Value "$(Get-Date -Format 's')  Tek kopya kilidi kullanılamadı, kilitsiz devam edildi: $($_.Exception.Message)" -Encoding UTF8 } catch {}
+    $kilitUyarisi = "Tek kopya kilidi kullanılamadı, kilitsiz devam edildi: $($_.Exception.Message)"
 }
 # Haftalık bakım zamanı geldiğinde pencere açıksa atlanmaz: kullanıcıya haber verilir ve pencere kapanana kadar beklenir
 if (-not $sahip -and $Otomatik) {
@@ -118,6 +131,8 @@ foreach ($gerekli in 'Motor\UptodayMotoru.psm1', 'Arayuz\AnaPencere.xaml', 'Aray
 try {
     Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop
     Initialize-Bakim -Kok $Kok
+    $script:BaslangicRaporKlasoru = Get-RaporKlasoru
+    Write-BaslangicGunlugu $kilitUyarisi
 } catch {
     Show-BaslangicHatasi "Bakım motoru yüklenemedi:`n$($_.Exception.Message)"
     exit 1

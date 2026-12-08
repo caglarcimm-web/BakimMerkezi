@@ -11,22 +11,12 @@ function Initialize-Bakim {
     # 5.4'ten önceki ("Bakım Merkezi") ayar klasörünü bir kez yeni adına taşı; taşınamazsa eskisiyle devam et.
     # Yeni klasör zaten varsa hiçbir şey birleştirilmez.
     $eskiVeri = Join-Path $env:ProgramData 'BakimMerkezi'
+    $tasindi = $false
     if (-not $PSBoundParameters.ContainsKey('Veri') -and -not (Test-Path -LiteralPath $Veri) -and (Test-Path -LiteralPath $eskiVeri)) {
-        $tasindi = $false
         try {
             Move-Item -LiteralPath $eskiVeri -Destination $Veri -ErrorAction Stop
             $tasindi = $true
         } catch { $Veri = $eskiVeri }
-        if ($tasindi) {
-            # A report-path correction failure must not revert to the old, now missing directory.
-            try {
-            $durum = Join-Path $Veri 'Durum.json'   # son raporun yolu JSON'da kaçışlı (\\) olarak durur
-            if (Test-Path -LiteralPath $durum) {
-                $t = [IO.File]::ReadAllText($durum)
-                [IO.File]::WriteAllText($durum, $t.Replace('ProgramData\\BakimMerkezi\\', 'ProgramData\\Uptoday\\'), (New-Object Text.UTF8Encoding $true))
-            }
-            } catch {}
-        }
     }
     $script:Kok   = $Kok
     $script:Veri  = $Veri
@@ -39,6 +29,16 @@ function Initialize-Bakim {
     if (-not $KorumaAtla) { Protect-VeriKlasoru }
     New-Item -ItemType Directory -Path $script:Veri -Force -ErrorAction Stop | Out-Null
     New-Item -ItemType Directory -Path (Get-RaporKlasoru) -Force -ErrorAction Stop | Out-Null
+    # Eski durum dosyasını da ancak taşınan veri klasörü güvenlik denetiminden geçtikten sonra güncelle.
+    if ($tasindi -and -not $KorumaAtla) {
+        try {
+            $durum = Join-Path $script:Veri 'Durum.json'
+            if (Test-Path -LiteralPath $durum -PathType Leaf) {
+                $metin = [IO.File]::ReadAllText($durum)
+                [IO.File]::WriteAllText($durum, $metin.Replace('ProgramData\\BakimMerkezi\\', 'ProgramData\\Uptoday\\'), (New-Object Text.UTF8Encoding $true))
+            }
+        } catch {}
+    }
     # İlk çalıştırmada varsayılan listeleri veri klasörüne kopyala (kullanıcı orada düzenler)
     foreach ($ad in 'TemelGuncellemeler.txt', 'HaricTutulanlar.txt') {
         $hedef = Join-Path $script:Veri $ad

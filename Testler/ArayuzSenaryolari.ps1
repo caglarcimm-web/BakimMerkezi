@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari'
+$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -35,7 +35,7 @@ function Start-SistemOzeti {}
 function Start-BaslangicTarama {}
 function Update-AyarSayfasi {}
 function Update-RaporListesi {}
-function Show-RaporIcinde { param($Yol) }
+function Show-RaporIcinde { param($Yol) $script:TestAcilanRapor = $Yol }
 function Get-BakimAyarlari { [pscustomobject]@{RaporuOtomatikAc=$false} }
 function Show-Kutu { param($Metin,$Ikon) }
 function Confirm-Kutu { param($Metin, [switch]$Tehlikeli) return [bool]$script:TestConfirm }
@@ -350,6 +350,27 @@ try {
     $UI.DonanimPanel.Children.Clear()
     Show-Sayfa 'Genel'; Show-Sayfa 'Donanim'
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $script:TestScanCount -eq 1) 'Stored inventory not restored without scan.'
+    $raporTest = Join-Path ([IO.Path]::GetTempPath()) ('UpTest-' + [guid]::NewGuid().ToString('N'))
+    $oncekiVeri = Get-VeriKlasoru
+    try {
+        Initialize-Bakim -Kok $program -Veri $raporTest -KorumaAtla
+        $rapor = Join-Path (Get-RaporKlasoru) 'Rapor_test.html'
+        [IO.File]::WriteAllText($rapor, '<html></html>')
+        $script:SonRapor = $rapor
+        Open-SonRapor
+        Assert-Test ($script:TestAcilanRapor -eq $rapor) 'Valid last report was not opened.'
+        $script:SonRapor = Join-Path (Get-RaporKlasoru) '..\Rapor_dis.html'
+        [IO.File]::WriteAllText((Join-Path $raporTest 'Rapor_dis.html'), '<html></html>')
+        $script:TestAcilanRapor = $null
+        $script:TestConfirm = $true
+        $UI.MenuGenel.IsChecked = $true
+        Open-SonRapor
+        Assert-Test (-not $script:TestAcilanRapor -and $UI.MenuRapor.IsChecked -eq $true) 'Invalid last report did not lead to the report list.'
+    } finally {
+        & (Get-Module UptodayMotoru) { param($onceki) $script:Veri = $onceki } $oncekiVeri
+        [IO.Directory]::Delete($raporTest, $true)
+        $script:TestConfirm = $false
+    }
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }
 

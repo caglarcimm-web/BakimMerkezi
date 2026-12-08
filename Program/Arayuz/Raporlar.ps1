@@ -17,7 +17,8 @@ function Update-RaporListesi {
 # Raporu programın içinde gösterir (Windows'un yerleşik tarayıcı bileşeniyle)
 $script:GosterilenRapor = $null
 function Show-RaporOnizleme([string]$Yol) {
-    $var = $Yol -and (Test-Path -LiteralPath $Yol -PathType Leaf)
+    $Yol = Resolve-RaporYolu $Yol
+    $var = [bool]$Yol
     $UI.RaporCerceve.Visibility = if ($var) { 'Visible' } else { 'Collapsed' }
     $UI.RaporBos.Visibility     = if ($var) { 'Collapsed' } else { 'Visible' }
     $UI.BtnRaporAc.IsEnabled    = [bool]$var
@@ -41,12 +42,18 @@ function Show-RaporIcinde([string]$Yol) {
 function Open-SeciliRapor {
     $s = $UI.RaporGrid.SelectedItem
     if (-not $s) { Show-Kutu 'Henüz rapor yok. Bir bakım yaptığınızda burada listelenir.'; return }
-    Open-Adres $s.Row['Yol']
+    $yol = Resolve-RaporYolu $s.Row['Yol']
+    if (-not $yol) { Show-Kutu 'Bu rapor bulunamadı. Rapor listesini yenileyebilirsiniz.' 'Warning'; return }
+    Open-Adres $yol
 }
 $UI.RaporGrid.Add_SelectionChanged({ Invoke-Guvenli { $s = $UI.RaporGrid.SelectedItem; if ($s) { Show-RaporOnizleme $s.Row['Yol'] } } })
 
 function Open-SonRapor {
-    if ($script:SonRapor -and (Test-Path $script:SonRapor)) { Show-RaporIcinde $script:SonRapor } else { Show-Kutu 'Henüz rapor yok. Bir bakım yaptığınızda oluşturulur.' }
+    $yol = Resolve-RaporYolu $script:SonRapor
+    if ($yol) { Show-RaporIcinde $yol; return }
+    if (Confirm-Kutu 'Son rapor bulunamadı. Rapor listesini açmak ister misiniz?') {
+        $UI.MenuRapor.IsChecked = $true
+    }
 }
 
 $UI.BtnSonRaporGenel.Add_Click({ Invoke-Guvenli { Open-SonRapor } })
