@@ -677,6 +677,7 @@ $Pencere.Add_StateChanged({
     $UI.KokPanel.Margin = if ($buyuk) { New-Object System.Windows.Thickness(($k.Left + 1), ($k.Top + 1), ($k.Right + 1), ($k.Bottom + 1)) } else { New-Object System.Windows.Thickness(0) }
     $UI.BtnPencereBuyut.Content = if ($buyuk) { [string][char]0xE923 } else { [string][char]0xE922 }
     $UI.BtnPencereBuyut.ToolTip = if ($buyuk) { 'Önceki boyutuna getir' } else { 'Ekranı kapla' }
+    [System.Windows.Automation.AutomationProperties]::SetName($UI.BtnPencereBuyut, $UI.BtnPencereBuyut.ToolTip)
 })
 
 # Klavye kısayolları: F5 yenile, Ctrl+1..8 sayfalar
@@ -701,7 +702,7 @@ function Test-HesapUyumu {
     foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false; $UI[$d].ToolTip = "$oturum hesabında kullanılamaz (program $ben olarak çalışıyor)"; [System.Windows.Controls.ToolTipService]::SetShowOnDisabled($UI[$d], $true) }
     Show-Kutu ("Uptoday $ben hesabıyla çalışıyor, ancak oturum $oturum hesabında açık.`n`n" +
                "Yönetici izni sorulduğunda başka bir hesabın şifresi girildiği için uygulama kaldırma, kalıntı silme, gelişmiş temizlik, başlangıç programlarını değiştirme, kurulu uygulamalar listesi ve haftalık bakım kapatıldı; " +
-               "bunlar yanlış hesaba uygulanırdı. Windows güncellemeleri, sağlık kontrolü ve temizlik kullanılabilir.`n`n" +
+               "bunlar yanlış hesaba uygulanırdı. Bakımda geçici dosya temizliği de atlanır. Windows güncellemeleri ve sağlık kontrolü kullanılabilir.`n`n" +
                "Bu işlemler için yönetici hesabıyla oturum açın.") 'Warning'
 }
 

@@ -182,7 +182,9 @@ function Update-GenelBakis($o) {
     }
     if ($o.YenidenBaslat) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#D97706' 'Yeniden başlatma' 'Bekleniyor')) | Out-Null }
     else                  { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#16A34A' 'Yeniden başlatma' 'Gerekmiyor')) | Out-Null }
-    if ($o.Haftalik.Kurulu) {
+    if ($o.Haftalik.Kurulu -and -not $o.Haftalik.Etkin) {
+        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#D97706' 'Haftalık otomatik bakım' 'Devre dışı')) | Out-Null
+    } elseif ($o.Haftalik.Kurulu) {
         $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#16A34A' 'Haftalık otomatik bakım' "Açık · $(Get-GunAdi $o.Haftalik.Gun) $($o.Haftalik.Saat)")) | Out-Null
     } else {
         $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#6B7280' 'Haftalık otomatik bakım' 'Kapalı')) | Out-Null

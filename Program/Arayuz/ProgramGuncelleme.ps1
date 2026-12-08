@@ -22,14 +22,18 @@ function Start-GuncellemeDenetimi {
 function Start-GuncellemeKurulumu($Yeni) {
     if (-not (Confirm-Kutu ("Uptoday $($Yeni.Surum) sürümüne güncellensin mi? (Kullandığınız: $(Get-BakimSurumu))`n`n" +
             'Yeni sürüm indirilip doğrulanacak, program kapanıp birkaç saniye içinde yeniden açılacak. Ayarlarınız ve raporlarınız korunur.'))) { return }
-    [void](Start-Is -Baslik 'Güncelleme indiriliyor' -Kod {
+    [void](Start-Is -Baslik 'Güncelleme indiriliyor' -Parametre "$($Yeni.Surum)" -Kod {
             try {
+                $Sync.GuncellemeBetigi = $null; $Sync.FarkliSurum = $null
                 $y = Get-YeniSurum -Zorla   # önbellekteki eski bilgi yerine güncel indirme adresini al
-                $Sync.GuncellemeBetigi = if ($y) { Get-GuncellemePaketi $y } else { $null }
+                # Onaydan sonra daha yeni bir sürüm yayımlandıysa onu onaysız indirme; kullanıcıya yeniden sor
+                if ($y -and "$($y.Surum)" -ne $P) { $Sync.FarkliSurum = $y }
+                elseif ($y) { $Sync.GuncellemeBetigi = Get-GuncellemePaketi $y }
                 $Sync.GuncellemeHatasi = $null
             } catch { $Sync.GuncellemeBetigi = $null; $Sync.GuncellemeHatasi = $_.Exception.Message }
         } -Bitince {
             if ($Sync.GuncellemeHatasi) { Show-Kutu "Güncelleme yapılamadı:`n`n$($Sync.GuncellemeHatasi)`n`nDaha sonra tekrar deneyin." 'Warning'; return }
+            if ($Sync.FarkliSurum) { Show-GuncellemeBandi $Sync.FarkliSurum; Start-GuncellemeKurulumu $Sync.FarkliSurum; return }
             if (-not $Sync.GuncellemeBetigi) { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu 'Uptoday zaten güncel.'; return }
             try {
                 Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden `

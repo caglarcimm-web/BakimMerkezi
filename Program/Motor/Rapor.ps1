@@ -69,7 +69,7 @@ function Resolve-RaporYolu([string]$Yol) {
         $raporKoku = [IO.Path]::GetFullPath((Get-RaporKlasoru))
         $tamYol = [IO.Path]::GetFullPath($Yol)
         if ([IO.Path]::GetDirectoryName($tamYol) -ine $raporKoku -or
-            [IO.Path]::GetFileName($tamYol) -notlike 'Rapor_*.html') { return }
+            [IO.Path]::GetFileName($tamYol) -notmatch '^(Rapor|Pil)_.*[.]html$') { return }   # Pil_: sağlık denetiminin pil raporu
 
         $veri = Get-Item -LiteralPath $script:Veri -Force -ErrorAction Stop
         $raporlar = Get-Item -LiteralPath $raporKoku -Force -ErrorAction Stop
@@ -83,7 +83,8 @@ function Resolve-RaporYolu([string]$Yol) {
 }
 
 function Get-RaporListesi {
-    @(Get-ChildItem -LiteralPath (Get-RaporKlasoru) -Filter 'Rapor_*.html' -File -ErrorAction SilentlyContinue |
+    @(Get-ChildItem -LiteralPath (Get-RaporKlasoru) -Filter '*.html' -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match '^(Rapor|Pil)_.*[.]html$' } |
       Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
       Sort-Object LastWriteTime -Descending | ForEach-Object {
         [pscustomobject]@{ Tarih = $_.LastWriteTime.ToString('dd.MM.yyyy HH:mm'); Dosya = $_.Name; Yol = $_.FullName; BoyutKB = [math]::Round($_.Length / 1KB) }

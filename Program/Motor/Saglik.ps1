@@ -86,7 +86,12 @@ function Invoke-SaglikKontrolu {
 }
 
 function Invoke-OlayGunluguKontrolu {
-    $olaylar = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = (Get-Date).AddDays(-7) } -ErrorAction SilentlyContinue)
+    $olayHatasi = $null
+    try { $olaylar = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = (Get-Date).AddDays(-7) } -ErrorAction SilentlyContinue -ErrorVariable olayHatasi) }
+    catch { Uyari "Olay günlüğü doğrulanamadı: $($_.Exception.Message)"; return }
+    # "Kayıt yok" hatası temiz sonuçtur; erişim reddi gibi diğer hatalarda başarı gösterilmesin
+    $okumaHatasi = @($olayHatasi | Where-Object { $_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' }) | Select-Object -First 1
+    if ($okumaHatasi) { Uyari "Olay günlüğü doğrulanamadı: $($okumaHatasi.Exception.Message)"; return }
     # Windows'un hemen her bilgisayarda ürettiği zararsız kayıtlar
     $gurultu = @('Microsoft-Windows-DistributedCOM', 'Microsoft-Windows-Windows Firewall With Advanced Security', 'EventLog')
     $onemli = @($olaylar | Where-Object { $gurultu -notcontains $_.ProviderName })

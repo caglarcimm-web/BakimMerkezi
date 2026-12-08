@@ -440,6 +440,56 @@ Write-Host 'Startup error display and deferred logging passed.'
     }
 }
 Write-Host 'Report path containment passed.'
+# Pil raporu Raporlar listesinde görünmeli ve açılabilmeli
+& (Get-Module UptodayMotoru) {
+    $onceki = $script:Veri
+    $testKoku = Join-Path ([IO.Path]::GetTempPath()) ('UpTest-' + [guid]::NewGuid().ToString('N'))
+    $script:Veri = $testKoku
+    try {
+        $raporlar = Get-RaporKlasoru
+        [void][IO.Directory]::CreateDirectory($raporlar)
+        $pil = Join-Path $raporlar 'Pil_2026-01-01_10-00.html'
+        foreach ($ad in 'Rapor_a.html', 'Pil_2026-01-01_10-00.html', 'Baska.html', 'Bakim_x.log') { [IO.File]::WriteAllText((Join-Path $raporlar $ad), 'x') }
+        $liste = @(Get-RaporListesi | ForEach-Object Dosya | Sort-Object)
+        if (($liste -join ',') -ne 'Pil_2026-01-01_10-00.html,Rapor_a.html') { throw "Rapor listesi hatali: $($liste -join ',')" }
+        if ((Resolve-RaporYolu $pil) -ne $pil) { throw 'Pil raporu acilamiyor.' }
+    } finally {
+        $script:Veri = $onceki
+        if (Test-Path -LiteralPath $testKoku) { [IO.Directory]::Delete($testKoku, $true) }
+    }
+}
+Write-Host 'Battery report listing passed.'
+
+# Olay günlüğü okunamazsa "ciddi sorun yok" denmemeli
+& (Get-Module UptodayMotoru) {
+    $mesajlar = New-Object 'System.Collections.Generic.List[object]'
+    $oncekiCikis = $script:Cikis
+    try {
+        $script:Cikis = { param($o) $mesajlar.Add($o) }
+        function Get-WinEvent { [CmdletBinding()]param($FilterHashtable)
+            $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new([UnauthorizedAccessException]::new('Erisim reddedildi'), 'LogAccessDenied', 'PermissionDenied', $null)) }
+        Invoke-OlayGunluguKontrolu
+        if ($mesajlar | Where-Object { $_.Tur -eq 'OK' }) { throw 'Okunamayan olay gunlugu basarili gosterildi.' }
+        if (-not ($mesajlar | Where-Object { $_.Tur -eq 'UYARI' -and $_.Metin -match 'doğrulanamadı' })) { throw 'Olay gunlugu okuma hatasi bildirilmedi.' }
+        $mesajlar.Clear()
+        function Get-WinEvent { [CmdletBinding()]param($FilterHashtable)
+            $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new([Exception]::new('Yok'), 'NoMatchingEventsFound', 'ObjectNotFound', $null)) }
+        Invoke-OlayGunluguKontrolu
+        if (-not ($mesajlar | Where-Object { $_.Tur -eq 'OK' })) { throw 'Kayit olmayan olay gunlugu temiz gosterilmedi.' }
+    } finally { $script:Cikis = $oncekiCikis; Remove-Item Function:\Get-WinEvent -ErrorAction SilentlyContinue }
+}
+Write-Host 'Event log failure reporting passed.'
+
+# Haftalık görev: devre dışı durumu okunmalı, yükseltmede korunmalı; kapsam elle seçilen adımlara bağlı olmamalı
+$zamanlamaGovde = (Get-Command Get-HaftalikBakim).Definition
+if (([regex]::Matches($zamanlamaGovde, 'Etkin =')).Count -lt 4) { throw 'Haftalik gorev etkinlik durumu okunmuyor.' }
+if ((Get-Command Set-HaftalikBakim).Definition -notmatch '-Disable:\$DevreDisi') { throw 'Haftalik gorev devre disi kaydedilemiyor.' }
+$kurulumMetni = [IO.File]::ReadAllText((Join-Path $kok 'Program\Kurulum.ps1'))
+if ($kurulumMetni -notmatch 'Set-HaftalikBakim [^\r\n]*-DevreDisi:\(\$h\.Kurulu -and -not \$h\.Etkin\)') { throw 'Yukseltme devre disi gorevi yeniden aciyor.' }
+if ($kurulumMetni -notmatch "Show-Mesaj ""Ayarlar ve bakım raporları da silinsin mi\?[^\r\n]*'YesNo' 'No'\)") { throw 'Veri silme sorusunda Hayir varsayilan degil.' }
+$anaBetik = [IO.File]::ReadAllText((Join-Path $kok 'Program\Uptoday.ps1'))
+if ($anaBetik -notmatch 'Invoke-BakimAdimlari -Adimlar \(Get-VarsayilanAdimlar\)' -or $anaBetik -match 'Adimlar \$ayar\.SeciliAdimlar') { throw 'Haftalik bakim elle secilen adimlara bagli.' }
+Write-Host 'Weekly task state and scope passed.'
 # Haftalık temizlik de dosyaları yol adıyla değil, doğrulanmış tutamaçla silmeli (gerçek Temp klasörlerine dokunmadan denetlenir)
 $temizlikGovde = (Get-Command Invoke-Temizlik).Definition
 if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$dosya' -or $temizlikGovde -match 'Remove-Item\s+-LiteralPath\s+\$dosya') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }

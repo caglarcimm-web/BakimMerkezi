@@ -39,9 +39,9 @@ $Kisayollar = @($KisayolKlasorleri | Where-Object { $_ } | ForEach-Object { Join
 $EskiKisayollar = @($KisayolKlasorleri | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Bakım Merkezi.lnk' })
 
 Add-Type -AssemblyName PresentationFramework
-function Show-Mesaj([string]$Metin, [string]$Ikon = 'Information', [string]$Dugme = 'OK') {
+function Show-Mesaj([string]$Metin, [string]$Ikon = 'Information', [string]$Dugme = 'OK', [string]$Varsayilan = 'None') {
     # DefaultDesktopOnly: pencere gizli PowerShell'den açıldığında da en önde görünsün
-    [System.Windows.MessageBox]::Show($Metin, "$KisaAd Kurulumu", $Dugme, $Ikon, 'None', 'DefaultDesktopOnly')
+    [System.Windows.MessageBox]::Show($Metin, "$KisaAd Kurulumu", $Dugme, $Ikon, $Varsayilan, 'DefaultDesktopOnly')
 }
 
 # --- Yönetici değilsek yönetici olarak yeniden başlat ---------------------------------
@@ -172,18 +172,39 @@ try {
     if ($Kaldir) {
         if ((Show-Mesaj "$UrunAdi bu bilgisayardan kaldırılsın mı?" 'Question' 'YesNo') -ne 'Yes') { exit }
         if (-not (Close-AcikProgram)) { exit }
-        foreach ($g in $GorevAdi, $EskiGorevAdi) { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction SilentlyContinue }
-        foreach ($k in $Kisayollar + $EskiKisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
-        foreach ($a in $Anahtar, $EskiAnahtar) { Remove-Item -Path $a -Recurse -Force -ErrorAction SilentlyContinue }
-        $veriler = @($Veri, $EskiVeri | Where-Object { Test-Path -LiteralPath $_ })
-        if ($veriler.Count -and (Show-Mesaj "Ayarlar ve bakım raporları da silinsin mi?`n`n$($veriler -join "`n")" 'Question' 'YesNo') -eq 'Yes') {
-            foreach ($v in $veriler) { Remove-Item -LiteralPath $v -Recurse -Force -ErrorAction SilentlyContinue }
+        # Silinemeyen her öğe sonunda kullanıcıya bildirilir; başarı yalnızca her şey gerçekten silindiyse gösterilir
+        $kalanlar = New-Object System.Collections.Generic.List[string]
+        foreach ($g in $GorevAdi, $EskiGorevAdi) {
+            if (-not (Get-ScheduledTask -TaskName $g -ErrorAction SilentlyContinue)) { continue }
+            try { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction Stop } catch { $kalanlar.Add("Zamanlanmış görev: $g") }
         }
-        # Bu betik program klasöründen çalıştığı için klasörü birkaç saniye sonra ayrı bir işlem siler
+        foreach ($k in @($Kisayollar + $EskiKisayollar) + $Anahtar + $EskiAnahtar) {
+            if (-not (Test-Path -LiteralPath $k)) { continue }
+            try { Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction Stop } catch { $kalanlar.Add($k) }
+        }
+        $veriler = @($Veri, $EskiVeri | Where-Object { Test-Path -LiteralPath $_ })
+        # Veri silme geri alınamaz: Enter'a basmak "Hayır" olsun
+        if ($veriler.Count -and (Show-Mesaj "Ayarlar ve bakım raporları da silinsin mi?`n`n$($veriler -join "`n")" 'Question' 'YesNo' 'No') -eq 'Yes') {
+            foreach ($v in $veriler) {
+                try { Remove-Item -LiteralPath $v -Recurse -Force -ErrorAction Stop } catch { $kalanlar.Add($v) }
+            }
+        }
+        # Bu betik program klasöründen çalıştığı için klasörü ayrı bir işlem siler ve sonucu o bildirir
         Set-Location $env:TEMP
-        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -WindowStyle Hidden `
-            -ArgumentList "/c ping 127.0.0.1 -n 4 >nul & rmdir /s /q `"$Hedef`" & rmdir /s /q `"$EskiHedef`""
-        [void](Show-Mesaj "$UrunAdi kaldırıldı.")
+        $tirnak = { param($s) "'" + ($s -replace "'", "''") + "'" }
+        $sonBetik = @"
+Add-Type -AssemblyName PresentationFramework
+`$kalanlar = @($(@($kalanlar | ForEach-Object { & $tirnak $_ }) -join ','))
+foreach (`$k in $(& $tirnak $Hedef), $(& $tirnak $EskiHedef)) {
+    for (`$i = 0; `$i -lt 10 -and (Test-Path -LiteralPath `$k); `$i++) { Start-Sleep -Seconds 1; Remove-Item -LiteralPath `$k -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath `$k) { `$kalanlar += `$k }
+}
+if (`$kalanlar.Count) { `$metin = $(& $tirnak "$UrunAdi kaldırıldı ancak şu öğeler silinemedi; elle silebilirsiniz:"); `$ikon = 'Warning'; `$metin += "``n``n" + (`$kalanlar -join "``n") }
+else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' }
+[void][System.Windows.MessageBox]::Show(`$metin, $(& $tirnak "$KisaAd Kurulumu"), 'OK', `$ikon, 'None', 'DefaultDesktopOnly')
+"@
+        Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -WorkingDirectory $env:TEMP `
+            -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($sonBetik)))
         exit
     }
 
@@ -266,7 +287,7 @@ try {
         # Tetikleyici okunamazsa görev silinmiş eski betiği göstermeye devam etmesin: programın varsayılanıyla (Pazar 20:00) yeniden kur
         $gun = if ($null -ne $h.Gun) { $h.Gun } else { [System.DayOfWeek]::Sunday }
         $saat = if ($h.Saat) { $h.Saat } else { '20:00' }
-        Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1')
+        Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1') -DevreDisi:($h.Kurulu -and -not $h.Etkin)
         if ($eskiGorev) { Unregister-ScheduledTask -TaskName $EskiGorevAdi -Confirm:$false -ErrorAction SilentlyContinue }
     }
 

@@ -8,9 +8,14 @@ function Update-AyarSayfasi {
 
     $h = Get-HaftalikBakim
     if ($h.Kurulu) {
-        $sonraki = if ($h.Sonraki) { ([datetime]$h.Sonraki).ToString('dd.MM.yyyy HH:mm') } else { '-' }
-        $UI.HaftalikDurum.Text = "Açık: her $(Get-GunAdi $h.Gun) saat $($h.Saat). Sonraki bakım: $sonraki"
-        $UI.HaftalikDurum.Foreground = Get-Firca '#16A34A'
+        if ($h.Etkin) {
+            $sonraki = if ($h.Sonraki) { ([datetime]$h.Sonraki).ToString('dd.MM.yyyy HH:mm') } else { '-' }
+            $UI.HaftalikDurum.Text = "Açık: her $(Get-GunAdi $h.Gun) saat $($h.Saat). Sonraki bakım: $sonraki"
+            $UI.HaftalikDurum.Foreground = Get-Firca '#16A34A'
+        } else {
+            $UI.HaftalikDurum.Text = "Devre dışı: görev Görev Zamanlayıcı'da kapatılmış, bakım yapılmıyor. Yeniden açmak için ""Otomatik bakımı aç"" düğmesine basın."
+            $UI.HaftalikDurum.Foreground = Get-Firca '#D97706'
+        }
         if ($null -ne $h.Gun) { $UI.HaftalikGun.SelectedIndex = ([int]$h.Gun + 6) % 7 }
         if ($h.Saat) { $UI.HaftalikSaat.Text = $h.Saat }
         $UI.BtnHaftalikKaldir.IsEnabled = -not $script:FarkliHesap

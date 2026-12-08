@@ -60,7 +60,7 @@ function Complete-Bakim {
 
     if (@($s.Bekleyen | Where-Object { $_ }).Count) { $Sync.Denetlenemedi = $false; Set-UygulamaTablosu $s.Bekleyen }
     elseif ($s.Adimlar -contains 'Uygulama') {
-        $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
+        $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null; $script:SonUygulamaTaramaTarihi = $null
         $UI.UygulamaOzet.Text = 'Bakım sonrası güncelleme durumunu görmek için yeniden tarayın.'
     }
     Show-BakimSonucKarti $s

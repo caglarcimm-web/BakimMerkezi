@@ -6,9 +6,10 @@ $script:SonTaramaTuru = 'Arama'   # klasör silindikten sonra aynı tarama yenil
 function Start-ProgramArama {
     if ($script:Is) { return }
     $aranan = $UI.AramaKutusu.Text.Trim()
+    # Reddedilen aramada önceki sonuç seçili kalıp yanlış klasör silinmesin.
+    $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
     if ($aranan.Length -lt 3 -or $aranan -match '[\*\?\[\]]' -or ($aranan -replace '[^\p{L}\p{Nd}]', '').Length -lt 3) { Show-Kutu 'Program adından en az 3 harf yazın; * ve ? gibi işaretler kullanılamaz (örn: Chrome, Steam, Path of).' 'Warning'; return }
     $script:SonArama = $aranan; $script:SonTaramaTuru = 'Arama'
-    $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
     [void](Start-Is -Baslik "'$aranan' aranıyor" -Parametre $aranan -Kod { $Sync.Sonuc = @(Find-ProgramKalinti -Aranan $P) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
 
