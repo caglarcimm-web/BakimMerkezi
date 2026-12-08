@@ -106,6 +106,14 @@ $modul = Get-Module UptodayMotoru
         @{Yol='C:\Tools\steam.exe';Durum='Mevcut';Yayinci='Diğer Şirket';Oneri='İnceleyin';Aciklama='uyuşmuyor'},
         @{Yol='C:\Windows\SecurityHealthSystray.exe';Durum='Mevcut';Yayinci='Microsoft Corporation';Oneri='Kapatmayın';Aciklama='güvenlik'},
         @{Yol='C:\Tools\OneDrive.exe';Durum='Mevcut';Yayinci='';Oneri='İsteğe bağlı';Aciklama='eşitleme'},
+        @{Yol='C:\Program Files\Bitdefender\seccenter.exe';Durum='Mevcut';Yayinci='Bitdefender SRL';Oneri='Kapatmayın';Aciklama='güvenlik'},
+        @{Yol='C:\Program Files\Kaspersky Lab\avpui.exe';Durum='Mevcut';Yayinci='AO Kaspersky Lab';Oneri='Kapatmayın';Aciklama='güvenlik'},
+        @{Yol='C:\Program Files\Norton\NortonUI.exe';Durum='Mevcut';Yayinci='Gen Digital Inc.';Oneri='Kapatmayın';Aciklama='güvenlik'},
+        @{Yol='C:\Tools\avpui.exe';Durum='Mevcut';Yayinci='Sahte Ltd.';Oneri='İnceleyin';Aciklama='uyuşmuyor'},
+        @{Yol='C:\Program Files\NVIDIA Corporation\NVIDIA app.exe';Durum='Mevcut';Yayinci='NVIDIA Corporation';Oneri='Kapatmayın';Aciklama='sürücü'},
+        @{Yol='C:\Program Files\Razer\RazerAppEngine.exe';Durum='Mevcut';Yayinci='Razer Inc.';Oneri='İsteğe bağlı';Aciklama='Donanım'},
+        @{Yol='C:\Program Files\Adobe\AdobeCollabSync.exe';Durum='Mevcut';Yayinci='Adobe Inc.';Oneri='Kapatılabilir';Aciklama='Güncelleyici'},
+        @{Yol='C:\Program Files\CCleaner\CCleaner64.exe';Durum='Mevcut';Yayinci='Piriform Software Ltd';Oneri='Kapatılabilir';Aciklama='Güncelleyici'},
         @{Yol='C:\Tools\steam.exe';Durum='Bulunamadi';Yayinci='';Oneri='İnceleyin';Aciklama='bulunamadı'},
         @{Yol='powershell.exe';Durum='Belirsiz';Yayinci='';Oneri='İnceleyin';Aciklama='doğrulanamadı'}
     )) {
