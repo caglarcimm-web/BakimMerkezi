@@ -638,6 +638,7 @@ function Invoke-WindowsUpdate {
             $kod = $kurSonuc.GetUpdateResult($i).ResultCode   # 2 = başarılı, 3 = uyarılarla başarılı
             if ($kod -eq 2) { $basarili++ } elseif ($kod -eq 3) { $basarili++; Uyari "Uyarılarla kuruldu: $($kurulacak.Item($i).Title)" } else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title)" }
         }
+        $script:BakimKurulanWindows = $basarili
         if ($basarili -eq $liste.Count) { Tamam "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
         else { Uyari "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
         if ($kurSonuc.RebootRequired) { $script:YenidenBaslatGerekli = $true; Uyari 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.' }
@@ -1031,6 +1032,7 @@ function Invoke-Temizlik {
     }
 
     $kazanc = [math]::Max(0, [math]::Round(((Get-PSDrive $surucu).Free - $once) / 1MB))
+    $script:BakimAcilanMB = $kazanc
     Tamam "Temizlik tamamlandı, yaklaşık $kazanc MB yer açıldı."
 }
 
@@ -1042,6 +1044,8 @@ function Invoke-BakimAdimlari {
     param([string[]]$Adimlar = (Get-VarsayilanAdimlar), [int]$RaporSaklamaGun = 60, [switch]$GeriDonusumBosalt)
 
     $script:Ozet.Clear(); $script:BekleyenUygulamalar.Clear(); $script:YenidenBaslatGerekli = $false
+    $script:BakimKurulanWindows = $null
+    $script:BakimAcilanMB = $null
     $adlar = @{ GeriYukleme = 'Geri yükleme noktası'; WindowsUpdate = 'Windows Update'; Surucu = 'Sürücüler';
                 Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
     $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
@@ -1084,6 +1088,8 @@ function Invoke-BakimAdimlari {
         Ozet          = $script:Ozet.ToArray()
         Adimlar       = $sira
         Bekleyen      = $script:BekleyenUygulamalar.ToArray()
+        KurulanWindows = $script:BakimKurulanWindows
+        AcilanMB       = $script:BakimAcilanMB
         Hata          = @($script:Ozet | Where-Object { $_.Tur -eq 'HATA' }).Count
         Uyari         = @($script:Ozet | Where-Object { $_.Tur -eq 'UYARI' }).Count
         YenidenBaslat = $script:YenidenBaslatGerekli

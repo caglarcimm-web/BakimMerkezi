@@ -851,32 +851,30 @@
                                 <TextBlock Text="İşlem kaydı" Style="{StaticResource KartBaslik}"/>
                                 <CheckBox x:Name="AyrintiGoster" Content="Ayrıntıları göster" HorizontalAlignment="Right" Margin="0" FontSize="14" Foreground="#475569"/>
                             </Grid>
-                            <Grid Margin="0,0,0,6">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock x:Name="BakimAdimMetni" Text="Henüz bakım başlatılmadı." FontWeight="SemiBold" Foreground="#374151" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="BakimYuzdeMetni" Grid.Column="1" Text="" FontWeight="SemiBold" Foreground="#0D9488" Margin="10,0,0,0"/>
-                            </Grid>
-                            <ProgressBar x:Name="BakimIlerleme" Minimum="0" Maximum="100" Value="0" Height="12"/>
-                            <DockPanel Margin="0,6,0,0">
-                                <TextBlock x:Name="BakimSureMetni" DockPanel.Dock="Right" Text="" Style="{StaticResource Soluk}"/>
-                                <TextBlock Text="İlerleme seçilen adımlara göredir; süre değişebilir." Style="{StaticResource Soluk}" TextWrapping="Wrap"/>
-                            </DockPanel>
+                            <StackPanel x:Name="BakimIlerlemeAlani">
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="BakimAdimMetni" Text="Henüz bakım başlatılmadı." FontWeight="SemiBold" Foreground="#374151" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="BakimYuzdeMetni" Grid.Column="1" Text="" FontWeight="SemiBold" Foreground="#0D9488" Margin="10,0,0,0"/>
+                                </Grid>
+                                <ProgressBar x:Name="BakimIlerleme" Minimum="0" Maximum="100" Value="0" Height="12"/>
+                                <DockPanel Margin="0,6,0,0">
+                                    <TextBlock x:Name="BakimSureMetni" DockPanel.Dock="Right" Text="" Style="{StaticResource Soluk}"/>
+                                    <TextBlock Text="İlerleme seçilen adımlara göredir; süre değişebilir." Style="{StaticResource Soluk}" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </StackPanel>
                         </StackPanel>
-                        <Border x:Name="SonucBant" Grid.Row="1" Visibility="Collapsed" Margin="0,14,0,0" Padding="10" CornerRadius="8" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="SonucBaslik" Text="Bakım tamamlandı" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="SonucMetin" Text="" Style="{StaticResource Soluk}"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button x:Name="BtnSonucRapor" Content="Raporu Aç" Style="{StaticResource IkincilDugme}" Margin="8,0,0,0"/>
-                                    <Button x:Name="BtnYenidenBaslat" Content="Yeniden Başlat" Style="{StaticResource IkincilDugme}" Margin="8,0,0,0" Visibility="Collapsed"/>
-                                </StackPanel>
-                            </Grid>
+                        <Border x:Name="SonucBant" Grid.Row="1" Visibility="Collapsed" Margin="0,10,0,0" Padding="12" CornerRadius="8" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock x:Name="SonucBaslik" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="SonucMetin" Style="{StaticResource Soluk}" Margin="0,4,0,0"/>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button x:Name="BtnSonucUygulamalar" Content="Uygulamalara git" Style="{StaticResource AnaDugme}" Margin="0,0,6,6" Visibility="Collapsed"/>
+                                    <Button x:Name="BtnYenidenBaslat" Content="Şimdi yeniden başlat" Style="{StaticResource IkincilDugme}" Visibility="Collapsed"/>
+                                    <Button x:Name="BtnYenidenBaslatSonra" Content="Daha sonra" Style="{StaticResource IkincilDugme}" Visibility="Collapsed"/>
+                                    <Button x:Name="BtnSonucRapor" Content="Ayrıntılı raporu aç" Style="{StaticResource IkincilDugme}" Visibility="Collapsed"/>
+                                </WrapPanel>
+                            </StackPanel>
                         </Border>
                         <ListBox x:Name="LogListe" Grid.Row="2" Margin="0,10,0,0" BorderThickness="1" BorderBrush="#E2E8F0" Background="White"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
