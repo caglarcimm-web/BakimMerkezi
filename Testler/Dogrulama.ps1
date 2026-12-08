@@ -269,6 +269,59 @@ try {
     [IO.Directory]::Delete($cleanupRoot)
 }
 Write-Host 'Isolated advanced cleanup passed.'
+# Veri klasoru korumasi: yalnizca yonetici olarak (CI) gecici klasorlerde denenir; gercek ProgramData'ya dokunulmaz
+$veriTestKok = Join-Path ([IO.Path]::GetTempPath()) ('UptodayVeri-' + [guid]::NewGuid().ToString('N'))
+if (& (Get-Module UptodayMotoru) { Test-Yonetici }) {
+    try {
+        [void][IO.Directory]::CreateDirectory($veriTestKok)
+        & (Get-Module UptodayMotoru) {
+            param($kokYol)
+            $onceki = $script:Veri
+            try {
+                $herkes = New-Object System.Security.AccessControl.FileSystemAccessRule ([System.Security.Principal.SecurityIdentifier]'S-1-1-0'),'FullControl','Allow'
+                # 1) Yoksa korumali olusturulur
+                $script:Veri = Join-Path $kokYol 'Yeni'
+                Protect-VeriKlasoru
+                $acl = Get-Acl -LiteralPath $script:Veri
+                if (-not $acl.AreAccessRulesProtected -or ($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' -and "$($_.FileSystemRights)" -notlike 'ReadAndExecute*' })) { throw 'Yeni veri klasoru korumali olusturulmadi.' }
+                # 2) Guvenilir klasordeki acik izinler sifirlanir, icerik korunur
+                $dosya = Join-Path $script:Veri 'Ayarlar.json'
+                [IO.File]::WriteAllText($dosya, '{}')
+                $a = Get-Acl -LiteralPath $dosya; $a.SetAccessRuleProtection($true, $true); $a.AddAccessRule($herkes); Set-Acl -LiteralPath $dosya -AclObject $a
+                Protect-VeriKlasoru
+                $a = Get-Acl -LiteralPath $dosya
+                if (-not [IO.File]::Exists($dosya) -or $a.AreAccessRulesProtected -or @($a.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count) { throw 'Veri dosyasinin acik izinleri sifirlanmadi.' }
+                # 3) Baglanti iceren klasor kenara alinir; baglantinin hedefine dokunulmaz
+                $hedef = Join-Path $kokYol 'Hedef'
+                [void][IO.Directory]::CreateDirectory($hedef)
+                $hedefDosya = Join-Path $hedef 'korunan.txt'
+                [IO.File]::WriteAllText($hedefDosya, 'x')
+                $a = Get-Acl -LiteralPath $hedefDosya; $a.SetAccessRuleProtection($true, $true); $a.AddAccessRule($herkes); Set-Acl -LiteralPath $hedefDosya -AclObject $a
+                & "$env:SystemRoot\System32\cmd.exe" /c mklink /J "$(Join-Path $script:Veri 'Baglanti')" "$hedef" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Test baglantisi olusturulamadi.' }
+                Protect-VeriKlasoru
+                $kenar = @(Get-ChildItem -LiteralPath $kokYol -Directory -Filter 'Yeni.guvenilmez-*')
+                if ($kenar.Count -ne 1 -or -not [IO.File]::Exists((Join-Path $kenar[0].FullName 'Ayarlar.json'))) { throw 'Baglanti iceren veri klasoru kenara alinmadi.' }
+                if (Get-ChildItem -LiteralPath $script:Veri -Force) { throw 'Kenara alinan klasorun yerine bos klasor acilmadi.' }
+                if (-not (Get-Acl -LiteralPath $hedefDosya).AreAccessRulesProtected) { throw 'Baglantinin hedefindeki izinler degistirildi.' }
+                [IO.Directory]::Delete((Join-Path $kenar[0].FullName 'Baglanti'))
+                # 4) Yonetici disinda birine ait klasor kenara alinir
+                $script:Veri = Join-Path $kokYol 'Yabanci'
+                [void][IO.Directory]::CreateDirectory($script:Veri)
+                [IO.File]::WriteAllText((Join-Path $script:Veri 'TemelGuncellemeler.txt'), 'Zararli.Paket')
+                & "$env:SystemRoot\System32\icacls.exe" $script:Veri /setowner '*S-1-5-32-545' /Q | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Test sahibi degistirilemedi.' }
+                Protect-VeriKlasoru
+                if (@(Get-ChildItem -LiteralPath $kokYol -Directory -Filter 'Yabanci.guvenilmez-*').Count -ne 1 -or (Get-ChildItem -LiteralPath $script:Veri -Force)) { throw 'Yabanci sahipli veri klasoru kenara alinmadi.' }
+            } finally { $script:Veri = $onceki }
+        } $veriTestKok
+        Write-Host 'Data folder protection passed.'
+    } finally {
+        & "$env:SystemRoot\System32\takeown.exe" /F $veriTestKok /R /A /D Y 2>&1 | Out-Null
+        & "$env:SystemRoot\System32\icacls.exe" $veriTestKok /reset /T /C /Q 2>&1 | Out-Null
+        Remove-Item -LiteralPath $veriTestKok -Recurse -Force -ErrorAction SilentlyContinue
+    }
+} else { Write-Host 'Data folder protection skipped (requires administrator; runs in CI).' }
 $adlar = @($xaml.SelectNodes("//*[not(ancestor::*[local-name()='ControlTemplate'])]") | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $uiScripts = Get-ChildItem -LiteralPath (Join-Path $kok 'Program\Arayuz') -Filter '*.ps1' -File
