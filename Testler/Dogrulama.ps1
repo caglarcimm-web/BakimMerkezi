@@ -304,6 +304,27 @@ try {
             if (-not (Test-TemelEkranSurucusu ([pscustomobject]@{InfFilename='display.inf';Name='Microsoft Basisanzeigeadapter'})) -or
                 (Test-TemelEkranSurucusu ([pscustomobject]@{InfFilename='oem12.inf';Name='NVIDIA GeForce RTX 3090'}))) { throw 'Temel ekran surucusu tespiti hatali.' }
             if ((Get-AygitSorunu 28) -ne 'sürücüsü kurulu değil' -or (Get-AygitSorunu 43) -notmatch 'kod 43' -or (Get-AygitSorunu 999) -ne 'sorun kodu 999') { throw 'Aygit sorun aciklamasi hatali.' }
+            # Eski bilgisayar markalari yeni sahibine yonlenir; bilinmeyen kasa ureticisi satan markaya yonlendirilir
+            $eskiler = [ordered]@{ 'Compaq'='HP'; 'IBM'='Lenovo'; 'Gateway'='Acer'; 'Packard Bell BV'='Acer'; 'eMachines'='Acer'; 'Sony Corporation'='VAIO (Sony)'; 'TOSHIBA'='Dynabook (Toshiba)'; 'FUJITSU SIEMENS'='Fujitsu' }
+            foreach ($k in $eskiler.Keys) { if ((Get-SurucuUreticisi -Sistem (& $sis $k 'X')).Ad -ne $eskiler[$k]) { throw "Eski marka taninmadi: $k" } }
+            $u = Get-SurucuUreticisi -Sistem (& $sis 'Quanta' 'TW9')
+            if ($u.Ad -ne 'Quanta' -or $u.Arac -notmatch 'satan markan' -or $u.Adres) { throw 'Kasa ureticisi yonlendirmesi hatali.' }
+            # Eski ve yaygin donanim firmalari
+            $eskiFirmalar = [ordered]@{
+                'PCI\VEN_1039&DEV_6330' = 'SiS'; 'PCI\VEN_5333&DEV_8C2E' = 'S3 Graphics'; 'PCI\VEN_102B&DEV_0522' = 'Matrox'; 'PCI\VEN_1814&DEV_0781' = 'Ralink (MediaTek)'
+                'HDAUDIO\FUNC_01&VEN_8384&DEV_7690' = 'SigmaTel (IDT)'; 'HDAUDIO\FUNC_01&VEN_11D4&DEV_1984' = 'Analog Devices (SoundMAX)'; 'PCI\VEN_1002&DEV_9442' = 'AMD (ATI)'
+                'USB\VID_0A12&PID_0001' = 'Cambridge Silicon Radio (CSR)'; 'USB\VID_148F&PID_3070' = 'Ralink (MediaTek)'; 'USB\VID_04A9&PID_1769' = 'Canon'
+                'ACPI\TOS6205\2' = 'Toshiba'; 'ACPI\PNP0C0A\1' = 'Windows standart aygıtı'; 'PCI\VEN_11C1&DEV_0630' = 'Agere (LSI)'
+            }
+            foreach ($k in $eskiFirmalar.Keys) { if ((Get-DonanimFirmasi $k) -ne $eskiFirmalar[$k]) { throw "Eski donanim firmasi yanlis: $k -> $(Get-DonanimFirmasi $k)" } }
+            if ($script:PciFirmalari.Count -lt 100 -or $script:UsbFirmalari.Count -lt 120 -or
+                @(@($script:PciFirmalari.Keys) + @($script:UsbFirmalari.Keys) | Where-Object { $_ -cnotmatch '^[0-9A-F]{4}$' }).Count) { throw 'Firma tablolari eksik ya da bozuk.' }
+            # Tabloda olmayan aygit: Windows'un kayitli ureticisi kullanilir; genel adlar firma sayilmaz; aranabilir kisa kimlik
+            if ((Get-AygitFirmasi ([pscustomobject]@{InstanceId='PCI\VEN_ABCD&DEV_0001';Manufacturer='Foo Electronics'})) -ne 'Foo Electronics' -or
+                (Get-AygitFirmasi ([pscustomobject]@{InstanceId='ROOT\X';Manufacturer='(Standard system devices)'}))) { throw 'Kayitli uretici yedegi hatali.' }
+            if ((Get-KisaKimlik 'PCI\VEN_1234&DEV_5678&SUBSYS_00000000&REV_01\3&11583659&0&E0') -ne 'PCI\VEN_1234&DEV_5678') { throw 'Kisa kimlik hatali.' }
+            if ((Get-SurucuKaynagi 'Canon' $dell) -notmatch '^Canon destek' -or (Get-SurucuKaynagi 'SigmaTel (IDT)' $dell) -notmatch 'Dell Command' -or
+                (Get-SurucuKaynagi 'VMware (sanal makine)' $dell) -notmatch 'konuk') { throw 'Cevre birimi / bilesen / sanal makine kaynagi hatali.' }
             $ozetSonuc = [pscustomobject]@{ Ozet=@([pscustomobject]@{Tur='OK';Metin='Test'}); Adimlar=@('Saglik'); Hata=0; Uyari=1; YenidenBaslat=$false; Sure='1 dk 0 sn' }
             $oz = (New-BakimOzeti $ozetSonuc) -split "`n"
             $ozOlay = $oz[2] | ConvertFrom-Json

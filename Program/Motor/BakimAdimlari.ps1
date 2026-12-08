@@ -81,8 +81,11 @@ function Invoke-SurucuKontrolu {
             $kod = [int]$a.ConfigManagerErrorCode
             # Kullanıcının kapattığı aygıt sorun sayılmaz (Aygıt Yöneticisi bunu da "hata" durumunda gösterir)
             if ($kod -eq 22) { Bilgi "Devre dışı bırakılmış aygıt: $ad [$($a.Class)]"; continue }
-            $firma = Get-DonanimFirmasi $a.InstanceId
-            $donanim = if ($firma) { "; donanım: $firma" } else { '' }
+            # VID_0000: USB aygıtı kendini hiç tanıtamadı; sürücü değil kablo/giriş/aygıt sorunudur
+            if ("$($a.InstanceId)" -cmatch '^USB\\VID_0000&') { Uyari "Sorunlu aygıt: $ad [$($a.Class)] — USB aygıtı kendini tanıtamadı. Aygıtı çıkarıp başka bir USB girişine takın; düzelmezse kabloyu ya da aygıtı başka bir bilgisayarda deneyin."; continue }
+            $firma = Get-AygitFirmasi $a
+            # Tanınmayan (çoğu eski ya da az bilinen) donanımda kimlik verilir; bununla internette sürücü aranabilir
+            $donanim = if ($firma) { "; donanım: $firma" } else { "; donanım kimliği: $(Get-KisaKimlik $a.InstanceId) (bu kimlikle internette arayabilirsiniz)" }
             Uyari "Sorunlu aygıt: $ad [$($a.Class)] — $(Get-AygitSorunu $kod)$donanim. Sürücü için: $(Get-SurucuKaynagi $firma $uretici)"
         }
         if (-not $sorunlu.Count) { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
@@ -95,7 +98,7 @@ function Invoke-SurucuKontrolu {
     elseif ($uretici.Sanal) { Bilgi 'Sanal makine: üretici sürücüsü gerekmez; sanal makine araçlarını (Guest Additions / VMware Tools) güncel tutun.' }
     else {
         $tur = if ($uretici.Kaynak -eq 'Anakart') { 'Anakart' } else { 'Bilgisayar' }
-        $yer = if ($uretici.Arac) { "$($uretici.Arac) ($($uretici.Adres))" } else { 'üreticinin destek sayfası' }
+        $yer = if (-not $uretici.Arac) { 'üreticinin destek sayfası' } elseif ($uretici.Adres) { "$($uretici.Arac) ($($uretici.Adres))" } else { $uretici.Arac }
         Bildir "$tur üreticisi: $("$($uretici.Ad) $($uretici.Model)".Trim()). Model uyumlu sürücüler için: $yer"
     }
     if ($cpu.Manufacturer -match 'AMD') {
@@ -114,12 +117,15 @@ function Invoke-SurucuKontrolu {
         if ($gpu.DriverDate) { $gun = [int]((Get-Date) - $gpu.DriverDate).TotalDays; $tarihMetin = $gpu.DriverDate.ToString('dd.MM.yyyy') }
         Bilgi "Ekran kartı: $ad | sürücü $($gpu.DriverVersion) ($tarihMetin)"
 
-        if     ($ad -match 'NVIDIA')     { $kaynak = 'NVIDIA App' }
-        elseif ($ad -match 'AMD|Radeon') { $kaynak = 'AMD Software: Adrenalin Edition' }
-        elseif ($ad -match 'Intel')      { $kaynak = 'Intel Driver & Support Assistant' }
-        else { $kaynak = Get-SurucuKaynagi (Get-DonanimFirmasi $gpu.PNPDeviceID) $uretici }
+        # Firma önce donanım kimliğinden (eski ATI, Matrox, S3, SiS, VIA kartları dahil), sonra addan
+        $firma = Get-DonanimFirmasi $gpu.PNPDeviceID
+        if (-not $firma) { $firma = if ($ad -match 'NVIDIA|GeForce|Quadro') { 'NVIDIA' } elseif ($ad -match 'AMD|Radeon|\bATI\b|FirePro') { 'AMD' } elseif ($ad -match 'Intel') { 'Intel' } }
+        if ($firma -like 'Intel*') { $intelVar = $true }
+        $kaynak = if ($firma -like 'AMD*') { 'AMD Software: Adrenalin Edition' } else { Get-SurucuKaynagi $firma $uretici }
 
-        if ($gun -gt 180) { Bildir "Ekran kartı sürücüsü $gun günlük ($ad). Güncel sürücü için: $kaynak" }
+        # Üreticiler eski kartlara yeni sürücü yayımlamayı bırakır; o durumda eski sürücü normaldir, kullanıcı boşuna aramasın
+        if ($gun -gt 1095) { Bildir "Ekran kartı sürücüsü $([math]::Floor($gun / 365)) yıllık ($ad). Kart eskiyse üretici artık yeni sürücü yayımlamıyor olabilir; bu durumda Windows Update'in sunduğu sürücü yeterlidir. Kontrol için: $kaynak" }
+        elseif ($gun -gt 180) { Bildir "Ekran kartı sürücüsü $gun günlük ($ad). Güncel sürücü için: $kaynak" }
         else { Bildir "Ekran kartı sürüm tarihi: $tarihMetin ($ad). En yeni sürüm üretici üzerinden doğrulanabilir." }
     }
 

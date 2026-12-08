@@ -6,10 +6,26 @@ $script:YerTutucuUretici = '^\s*$|system manufacturer|system product|to be fille
 # Bilgisayar ve anakart üreticileri: model uyumlu sürücüler için önerilen araç ve destek adresi. Sıra önemli: ilk eşleşen kullanılır.
 $script:UreticiAraclari = @(
     @{ Desen='\bdell\b|alienware';        Ad='Dell';      Arac='Dell Command | Update veya SupportAssist';   Adres='https://www.dell.com/support/home' }
-    @{ Desen='lenovo';                    Ad='Lenovo';    Arac='Lenovo Vantage veya Lenovo System Update';    Adres='https://pcsupport.lenovo.com' }
-    @{ Desen='hewlett|\bhp\b';            Ad='HP';        Arac='HP Support Assistant';                       Adres='https://support.hp.com/drivers' }
+    # IBM'in ThinkPad/ThinkCentre işi Lenovo'ya, Compaq HP'ye, Gateway/eMachines/Packard Bell Acer'a geçti; eski sürücüleri yeni sahibinde
+    @{ Desen='lenovo|\bibm\b';            Ad='Lenovo';    Arac='Lenovo Vantage veya Lenovo System Update';    Adres='https://pcsupport.lenovo.com' }
+    @{ Desen='hewlett|\bhp\b|compaq';     Ad='HP';        Arac='HP Support Assistant';                       Adres='https://support.hp.com/drivers' }
     @{ Desen='asus';                      Ad='ASUS';      Arac='MyASUS (dizüstü) veya ASUS İndirme Merkezi';  Adres='https://www.asus.com/support/download-center/' }
-    @{ Desen='\bacer\b';                  Ad='Acer';      Arac='Acer Care Center';                           Adres='https://www.acer.com/support' }
+    @{ Desen='\bacer\b|gateway|emachines|packard ?bell'; Ad='Acer'; Arac='Acer Care Center (Gateway, eMachines ve Packard Bell dahil)'; Adres='https://www.acer.com/support' }
+    @{ Desen='\bsony\b|\bvaio\b';         Ad='VAIO (Sony)'; Arac='Sony destek sayfası (eski VAIO modelleri)'; Adres='https://www.sony.com/electronics/support' }
+    @{ Desen='\bnec\b';                   Ad='NEC';       Arac='NEC destek sayfası';                         Adres=$null }
+    @{ Desen='panasonic';                 Ad='Panasonic'; Arac='Panasonic destek sayfası (Toughbook/Let''s note)'; Adres=$null }
+    @{ Desen='getac';                     Ad='Getac';     Arac='Getac destek sayfası';                       Adres=$null }
+    @{ Desen='clevo';                     Ad='Clevo';     Arac='Bilgisayarı satan markanın destek sayfası (Clevo kasası birçok markaya üretir)'; Adres=$null }
+    @{ Desen='\bexper\b';                 Ad='Exper';     Arac='Exper destek sayfası';                       Adres=$null }
+    @{ Desen='vestel';                    Ad='Vestel';    Arac='Vestel destek sayfası';                      Adres='https://www.vestel.com.tr' }
+    @{ Desen='grundig';                   Ad='Grundig';   Arac='Grundig destek sayfası';                     Adres=$null }
+    @{ Desen='elitegroup|\becs\b';        Ad='ECS';       Arac='ECS destek sayfası';                         Adres='https://www.ecs.com.tw' }
+    @{ Desen='foxconn';                   Ad='Foxconn';   Arac='Foxconn destek sayfası';                     Adres=$null }
+    @{ Desen='zotac';                     Ad='ZOTAC';     Arac='ZOTAC destek sayfası';                       Adres='https://www.zotac.com/support' }
+    @{ Desen='shuttle';                   Ad='Shuttle';   Arac='Shuttle destek sayfası';                     Adres='https://global.shuttle.com' }
+    @{ Desen='\bevga\b';                  Ad='EVGA';      Arac='EVGA destek sayfası';                        Adres='https://www.evga.com/support' }
+    @{ Desen='\babit\b|\bdfi\b|jetway|pegatron|wistron|compal|inventec|quanta'; Ad=$null; Arac='Bilgisayarı satan markanın destek sayfası (anakart/kasa üreticisi)'; Adres=$null }
+    @{ Desen='chuwi|teclast|jumper|beelink|minisforum|\bgpd\b|trigkey|\bacemagic'; Ad=$null; Arac='Üreticinin destek sayfası; bulunamazsa Windows Update > İsteğe bağlı güncellemeler'; Adres=$null }
     @{ Desen='micro-star|\bmsi\b';        Ad='MSI';       Arac='MSI Center';                                 Adres='https://www.msi.com/support' }
     @{ Desen='gigabyte|aorus';            Ad='GIGABYTE';  Arac='GIGABYTE Control Center';                    Adres='https://www.gigabyte.com/Support' }
     @{ Desen='asrock';                    Ad='ASRock';    Arac='ASRock destek sayfası';                      Adres='https://www.asrock.com/support/index.asp' }
@@ -20,8 +36,8 @@ $script:UreticiAraclari = @(
     @{ Desen='huawei';                    Ad='Huawei';    Arac='Huawei PC Manager';                          Adres='https://consumer.huawei.com/support/' }
     @{ Desen='honor';                     Ad='HONOR';     Arac='HONOR PC Manager';                           Adres='https://www.honor.com/global/support/' }
     @{ Desen='xiaomi|redmi';              Ad='Xiaomi';    Arac='Xiaomi destek sayfası';                      Adres='https://www.mi.com/global/support' }
-    @{ Desen='toshiba|dynabook';          Ad='Dynabook (Toshiba)'; Arac='Dynabook destek sayfası';           Adres='https://support.dynabook.com' }
-    @{ Desen='fujitsu';                   Ad='Fujitsu';   Arac='Fujitsu destek sayfası';                     Adres='https://www.fujitsu.com/global/support/' }
+    @{ Desen='toshiba|dynabook';          Ad='Dynabook (Toshiba)'; Arac='Dynabook destek sayfası (eski Toshiba modelleri dahil)'; Adres='https://support.dynabook.com' }
+    @{ Desen='fujitsu';                 Ad='Fujitsu';   Arac='Fujitsu destek sayfası';                     Adres='https://www.fujitsu.com/global/support/' }
     @{ Desen='medion';                    Ad='MEDION';    Arac='MEDION destek sayfası';                      Adres='https://www.medion.com' }
     @{ Desen='razer';                     Ad='Razer';     Arac='Razer Synapse veya Razer destek sayfası';    Adres='https://mysupport.razer.com' }
     @{ Desen='\blg\b|lg electronics';     Ad='LG';        Arac='LG Update';                                  Adres='https://www.lg.com/support' }
@@ -31,30 +47,257 @@ $script:UreticiAraclari = @(
     @{ Desen='^intel';                    Ad='Intel';     Arac='Intel Driver & Support Assistant';           Adres='https://www.intel.com/content/www/us/en/support/intel-driver-support-assistant.html' }
 )
 
-# Donanım kimliğindeki firma numaraları (PCI/HD Audio: VEN_xxxx, USB/HID: VID_xxxx). Yaygın firmalar; bilinmeyen numara boş döner.
-$script:PciFirmalari = @{
-    '8086'='Intel'; '8087'='Intel'; '1022'='AMD'; '1002'='AMD'; '10DE'='NVIDIA'; '10EC'='Realtek'; '14E4'='Broadcom'; '10B5'='Broadcom'
-    '168C'='Qualcomm Atheros'; '1969'='Qualcomm Atheros (Killer)'; '17CB'='Qualcomm'; '5143'='Qualcomm'; '14C3'='MediaTek'; '1B21'='ASMedia'
-    '1D6A'='Marvell (Aquantia)'; '11AB'='Marvell'; '1B4B'='Marvell'; '144D'='Samsung'; '15B7'='Western Digital (SanDisk)'; '1C5C'='SK hynix'
-    '1987'='Phison'; '126F'='Silicon Motion'; '1179'='Kioxia (Toshiba)'; '1E0F'='Kioxia'; '1CC1'='ADATA'; '2646'='Kingston'; '1217'='O2Micro'
-    '1180'='Ricoh'; '104C'='Texas Instruments'; '1106'='VIA'; '1912'='Renesas'; '1B73'='Fresco Logic'; '14F1'='Conexant (Synaptics)'
-    '111D'='IDT'; '13F6'='C-Media'; '1102'='Creative'; '1D17'='Zhaoxin'; '1AF4'='Red Hat VirtIO (sanal makine)'; '15AD'='VMware'
-    '80EE'='VirtualBox'; '1414'='Microsoft'; '1AE0'='Google'; '1D0F'='Amazon'
+# Donanım kimliğindeki firma numaraları. Satır başına "numara firma"; yeni firma eklemek için satır eklemek yeter.
+# PCI ve HD Audio (VEN_xxxx) aynı numara listesini kullanır; USB ve HID (VID_xxxx) ayrı listedir. Eski donanımlar bilerek dahil.
+function ConvertFrom-FirmaListesi([string]$Metin) {
+    $t = @{}
+    foreach ($s in $Metin -split "`r?`n") { if ($s -cmatch '^\s*([0-9A-Fa-f]{4})\s+(.+?)\s*$') { $t[$Matches[1].ToUpperInvariant()] = $Matches[2] } }
+    $t
 }
-$script:UsbFirmalari = @{
-    '8087'='Intel'; '0BDA'='Realtek'; '0A5C'='Broadcom'; '0CF3'='Qualcomm Atheros'; '0E8D'='MediaTek'; '13D3'='AzureWave'; '0489'='Foxconn'
-    '046D'='Logitech'; '045E'='Microsoft'; '1532'='Razer'; '1038'='SteelSeries'; '1B1C'='Corsair'; '0B05'='ASUS'; '1462'='MSI'; '048D'='ITE'
-    '27C6'='Goodix'; '138A'='Synaptics (Validity)'; '06CB'='Synaptics'; '04F3'='Elan'; '1C7A'='EgisTec'; '0951'='Kingston'; '2109'='VIA Labs'
-    '05AC'='Apple'; '04E8'='Samsung'; '1A86'='QinHeng (CH340)'; '10C4'='Silicon Labs'; '0403'='FTDI'; '067B'='Prolific'; '0B95'='ASIX'
-    '17EF'='Lenovo'; '413C'='Dell'; '03F0'='HP'; '0502'='Acer'; '04CA'='Lite-On'; '0C45'='Microdia (Sonix)'; '5986'='Acer (Bison)'; '174F'='Syntek'
-    '04B4'='Cypress (Infineon)'; '0451'='Texas Instruments'; '1022'='AMD'; '1002'='AMD'; '10DE'='NVIDIA'; '0763'='M-Audio'; '1235'='Focusrite'
-}
-# ACPI aygıt kimliklerinin firma ön ekleri (ör. ACPI\INT33A1, ACPI\VEN_INTC&DEV_1043)
+$script:PciFirmalari = ConvertFrom-FirmaListesi @'
+8086 Intel
+8087 Intel
+1022 AMD
+1002 AMD (ATI)
+10DE NVIDIA
+10EC Realtek
+14E4 Broadcom
+10B5 Broadcom (PLX)
+168C Qualcomm Atheros
+1969 Qualcomm Atheros (Attansic / Killer)
+17CB Qualcomm
+5143 Qualcomm
+14C3 MediaTek
+1814 Ralink (MediaTek)
+1B21 ASMedia
+1D6A Marvell (Aquantia)
+11AB Marvell
+1B4B Marvell
+144D Samsung
+15B7 Western Digital (SanDisk)
+1C58 Western Digital (HGST)
+1BB1 Seagate
+1344 Micron (Crucial)
+1C5C SK hynix
+1987 Phison
+126F Silicon Motion
+1179 Toshiba (Kioxia)
+1E0F Kioxia
+1CC1 ADATA
+2646 Kingston
+1E4B Maxio
+1D79 Transcend
+1217 O2Micro
+1180 Ricoh
+1524 ENE Technology
+104C Texas Instruments
+1106 VIA
+1039 SiS
+10B9 ALi (ULi)
+1912 Renesas (NEC)
+1033 NEC
+1B73 Fresco Logic
+1B6F Etron
+197B JMicron
+1095 Silicon Image
+105A Promise
+1103 HighPoint
+9004 Adaptec
+9005 Adaptec
+1000 LSI (Broadcom)
+1283 ITE
+14F1 Conexant (Synaptics)
+111D IDT
+8384 SigmaTel (IDT)
+11D4 Analog Devices (SoundMAX)
+13F6 C-Media
+1102 Creative
+125D ESS
+4005 Avance Logic
+1013 Cirrus Logic
+1023 Trident
+5333 S3 Graphics
+102B Matrox
+121A 3dfx
+1D17 Zhaoxin
+11C1 Agere (LSI)
+134D PCTEL
+163C Smart Link
+1057 Motorola
+10B7 3Com
+1186 D-Link
+1385 Netgear
+1282 Davicom
+100B National Semiconductor
+1260 Intersil
+1799 Belkin
+1737 Linksys
+109E Brooktree (Conexant)
+1131 Philips (NXP)
+0070 Hauppauge
+1461 AVerMedia
+1AE9 Wilocity (Qualcomm)
+10EE Xilinx
+1043 ASUS
+1462 MSI
+1458 GIGABYTE
+1849 ASRock
+1028 Dell
+103C HP
+17AA Lenovo
+1025 Acer
+104D Sony
+10CF Fujitsu
+1734 Fujitsu
+152D Quanta
+1558 Clevo
+1AF4 Red Hat VirtIO (sanal makine)
+1B36 QEMU (sanal makine)
+1234 QEMU (sanal makine)
+15AD VMware (sanal makine)
+80EE VirtualBox (sanal makine)
+1AB8 Parallels (sanal makine)
+1414 Microsoft (Hyper-V)
+1AE0 Google
+1D0F Amazon
+'@
+$script:UsbFirmalari = ConvertFrom-FirmaListesi @'
+8087 Intel
+1022 AMD
+1002 AMD
+10DE NVIDIA
+0BDA Realtek
+0A5C Broadcom
+0CF3 Qualcomm Atheros
+05C6 Qualcomm
+0E8D MediaTek
+148F Ralink (MediaTek)
+0ACE ZyDAS
+0A12 Cambridge Silicon Radio (CSR)
+13D3 AzureWave (IMC)
+0489 Foxconn
+04CA Lite-On
+2357 TP-Link
+2001 D-Link
+07D1 D-Link
+0846 Netgear
+7392 Edimax
+050D Belkin
+13B1 Linksys
+0B95 ASIX
+0A46 Davicom
+9710 MosChip
+0424 Microchip (SMSC)
+05E3 Genesys Logic
+058F Alcor Micro
+090C Silicon Motion
+2109 VIA Labs
+1A40 Terminus Technology
+152D JMicron
+174C ASMedia
+0781 SanDisk
+0951 Kingston
+0930 Toshiba
+0BC2 Seagate
+1058 Western Digital
+18A5 Verbatim
+13FE Phison
+046D Logitech
+045E Microsoft
+1532 Razer
+1038 SteelSeries
+1B1C Corsair
+09DA A4Tech
+0458 KYE (Genius)
+145F Trust
+04D9 Holtek
+258A Sinowealth
+3434 Keychron
+056E Elecom
+054C Sony
+057E Nintendo
+28DE Valve
+041E Creative
+0D8C C-Media
+08BB Texas Instruments (USB ses)
+0763 M-Audio
+1235 Focusrite
+0582 Roland
+0499 Yamaha
+1397 Behringer
+0572 Conexant
+0471 Philips
+0C45 Microdia (Sonix)
+04F2 Chicony
+064E Suyin
+5986 Acer (Bison)
+0408 Quanta
+174F Syntek
+27C6 Goodix
+138A Synaptics (Validity)
+06CB Synaptics
+04F3 Elan
+1C7A EgisTec
+08FF AuthenTec
+147E UPEK
+2808 FocalTech
+056A Wacom
+03EB Atmel (Microchip)
+04D8 Microchip
+0483 STMicroelectronics
+1FC9 NXP
+0451 Texas Instruments
+04B4 Cypress (Infineon)
+1A86 QinHeng (CH340)
+10C4 Silicon Labs (CP210x)
+0403 FTDI
+067B Prolific
+2341 Arduino
+2E8A Raspberry Pi
+04A9 Canon
+04B8 Epson
+03F0 HP
+04F9 Brother
+043D Lexmark
+0924 Xerox
+0482 Kyocera
+04DA Panasonic
+04E8 Samsung
+091E Garmin
+12D1 Huawei
+19D2 ZTE
+1199 Sierra Wireless
+1410 Novatel
+2C7C Quectel
+1BC7 Telit
+18D1 Google (Android)
+2717 Xiaomi
+22B8 Motorola
+0FCE Sony Ericsson
+1004 LG
+0BB4 HTC
+2A70 OnePlus
+05AC Apple
+17EF Lenovo
+413C Dell
+0502 Acer
+0B05 ASUS
+1462 MSI
+048D ITE
+0E0F VMware (sanal makine)
+80EE VirtualBox (sanal makine)
+'@
+# ACPI aygıt kimliklerinin firma ön ekleri (ör. ACPI\INT33A1, ACPI\VEN_INTC&DEV_1043). Uzun ön ek önce denenir.
 $script:AcpiFirmalari = [ordered]@{
-    'INTC'='Intel'; 'INT'='Intel'; 'AMDI'='AMD'; 'AMD'='AMD'; 'NVDA'='NVIDIA'; 'QCOM'='Qualcomm'; 'MTK'='MediaTek'; 'ELAN'='Elan'; 'SYNA'='Synaptics'
-    'GDIX'='Goodix'; 'GXTP'='Goodix'; 'MSFT'='Microsoft'; 'MSHW'='Microsoft'; 'DELL'='Dell'; 'LEN'='Lenovo'; 'HPQ'='HP'; 'ASUS'='ASUS'; 'ATK'='ASUS'
-    'ACER'='Acer'; 'SAM'='Samsung'; 'ALPS'='Alps'; 'WCOM'='Wacom'; 'ITE'='ITE'; 'NTN'='Nuvoton'; 'FTSC'='FocalTech'; 'BCM'='Broadcom'
+    'INTC'='Intel'; 'INT'='Intel'; 'AMDI'='AMD'; 'AMD'='AMD'; 'NVDA'='NVIDIA'; 'QCOM'='Qualcomm'; 'MTK'='MediaTek'; 'ELAN'='Elan'; 'ETD'='Elan'
+    'SYNA'='Synaptics'; 'GDIX'='Goodix'; 'GXTP'='Goodix'; 'MSFT'='Microsoft'; 'MSHW'='Microsoft'; 'DELL'='Dell'; 'LEN'='Lenovo'; 'IBM'='IBM (Lenovo)'
+    'HPQ'='HP'; 'CPQ'='Compaq (HP)'; 'ASUS'='ASUS'; 'ATK'='ASUS'; 'ACER'='Acer'; 'TOS'='Toshiba'; 'SNY'='Sony'; 'FUJ'='Fujitsu'; 'SAM'='Samsung'
+    'ALPS'='Alps'; 'WCOM'='Wacom'; 'ITE'='ITE'; 'NTN'='Nuvoton'; 'FTSC'='FocalTech'; 'BCM'='Broadcom'; 'RTL'='Realtek'; 'RTK'='Realtek'
+    'IFX'='Infineon'; 'STM'='STMicroelectronics'; 'ATML'='Atmel'; 'CYAP'='Cypress'; 'NXP'='NXP'; 'PNP'='Windows standart aygıtı'
 }
+# Sürücüsü genelde bilgisayar/anakart üreticisinden ya da Windows Update'ten gelen bileşen (yonga) firmaları.
+# Bu listede olmayan tanınmış firmaların (yazıcı, fare, telefon vb.) sürücüsü firmanın kendi sitesinden alınır.
+$script:BilesenFirmalari = 'Realtek|Broadcom|Qualcomm|Atheros|MediaTek|Ralink|ZyDAS|Cambridge Silicon|Marvell|ASMedia|Renesas|^NEC|Fresco|Etron|^VIA|^SiS|^ALi|JMicron|Silicon Image|Ricoh|O2Micro|ENE Tech|Texas Instruments|Conexant|IDT|SigmaTel|Analog Devices|C-Media|Synaptics|^Elan|Goodix|EgisTec|AuthenTec|UPEK|FocalTech|Alps|^ITE|Nuvoton|Infineon|AzureWave|Foxconn|Lite-On|Chicony|Suyin|Bison|Quanta|Microdia|Syntek|Intersil|Agere|PCTEL|Smart Link|Motorola|Alcor|Genesys|Silicon Motion|Terminus|Phison|Maxio|Kioxia|SK hynix|Wilocity|Standart|^Dell|^HP|^Lenovo|^IBM|^Compaq|^Acer|^ASUS|^MSI|^GIGABYTE|^ASRock|^Sony|^Toshiba|^Fujitsu|^Clevo'
 
 function Get-DonanimFirmasi([string]$Kimlik) {
     if (-not $Kimlik) { return $null }
@@ -88,17 +331,36 @@ function Get-SurucuUreticisi {
     if (Test-Desenle $model $script:YerTutucuUretici) { $model = '' }
     $e = $script:UreticiAraclari | Where-Object { Test-Desenle $uretici $_.Desen } | Select-Object -First 1
     [pscustomobject]@{
-        Ad = if ($e) { $e.Ad } else { $uretici }; Model = $model; Kaynak = $kaynak; Sanal = $false
+        Ad = if ($e -and $e.Ad) { $e.Ad } else { $uretici }; Model = $model; Kaynak = $kaynak; Sanal = $false
         Arac = if ($e) { $e.Arac } else { $null }; Adres = if ($e) { $e.Adres } else { $null }
     }
 }
 
-# Bir donanım firmasının sürücüsü nereden alınmalı: yonga üreticisinin kendi aracı varsa o, yoksa bilgisayar/anakart üreticisi.
+# Aygıtın firması: önce donanım kimliği tablosu, bulunamazsa Windows'un aygıt için kaydettiği üretici adı (sürücüsü olan aygıtlarda dolu).
+function Get-AygitFirmasi($Aygit) {
+    $firma = Get-DonanimFirmasi "$($Aygit.InstanceId)"
+    if ($firma) { return $firma }
+    $kayitli = "$($Aygit.Manufacturer)".Trim()
+    if ($kayitli -and -not (Test-Desenle $kayitli '^\(|^standard|^standart|^microsoft$|^generic|^unknown|^bilinmeyen|^\s*$')) { return $kayitli }
+    $null
+}
+
+# Tanınmayan aygıt için aranabilir kısa kimlik (ör. PCI\VEN_1234&DEV_5678); seri numarası gibi örneğe özgü kısım atılır.
+function Get-KisaKimlik([string]$Kimlik) {
+    $parca = @($Kimlik -split '\\')
+    if ($parca.Count -lt 2) { return $Kimlik }
+    "$($parca[0])\$((@($parca[1] -split '&') | Select-Object -First 2) -join '&')"
+}
+
+# Bir donanım firmasının sürücüsü nereden alınmalı: yonga üreticisinin kendi aracı varsa o; bileşen yongalarında bilgisayar/anakart
+# üreticisi; yazıcı, fare, telefon gibi çevre birimlerinde firmanın kendi sitesi.
 function Get-SurucuKaynagi([string]$Firma, $Uretici) {
     if (Test-Desenle $Firma '^Intel') { return 'Intel Driver & Support Assistant' }
     if (Test-Desenle $Firma '^AMD') { return 'AMD Software (amd.com/support)' }
     if (Test-Desenle $Firma '^NVIDIA') { return 'NVIDIA App' }
-    $oem = if ($Uretici -and $Uretici.Arac) { "$($Uretici.Arac) ($($Uretici.Adres))" }
+    if (Test-Desenle $Firma 'sanal makine|Hyper-V') { return 'sanal makine yazılımının konuk araçları (Guest Additions / VMware Tools / Hyper-V)' }
+    if ($Firma -and -not (Test-Desenle $Firma $script:BilesenFirmalari)) { return "$Firma destek sayfası veya Windows Update > İsteğe bağlı güncellemeler" }
+    $oem = if ($Uretici -and $Uretici.Arac) { if ($Uretici.Adres) { "$($Uretici.Arac) ($($Uretici.Adres))" } else { $Uretici.Arac } }
            elseif ($Uretici -and -not $Uretici.Sanal) { "$($Uretici.Ad) destek sayfası" }
            else { 'bilgisayarın ya da anakartın üreticisinin destek sayfası' }
     "$oem veya Windows Update > İsteğe bağlı güncellemeler"
