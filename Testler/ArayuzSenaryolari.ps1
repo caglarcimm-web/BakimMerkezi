@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -286,6 +286,20 @@ try {
     $script:TestUygulamaTaramasi = [pscustomobject]@{Durum='Tamam';Liste=@()}
     $UI.BtnUygulamaTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.UygulamaGrid.Items.Count -eq 0 -and $UI.UygulamaOzet.Text -match 'yeni sürüm bulunmadı') 'Successful rescan did not replace old results.'
+
+    # Suruculer sekmesi: liste hicbir sureyi kendiliginden secmez; secimsiz kurulum istenmez; uretici dugmesi yalnizca adres varsa gorunur
+    Assert-Test ($UI.SayfaUygulama.Items[1] -eq $UI.UygulamaSekmeSurucu) 'Drivers tab missing.'
+    Set-SurucuTablosu @([pscustomobject]@{Id='drv-1';Ad='Realtek Audio';Uretici='Realtek';Sinif='MEDIA';Tarih='01.01.2026';MB=12.5})
+    Assert-Test ($UI.SurucuGrid.Items.Count -eq 1 -and -not $script:SurucuTablosu.Rows[0]['Sec'] -and $UI.SurucuOzet.Text -match '^1 ') 'Driver list failed or preselected.'
+    $script:TestConfirm = $true; $script:Is = $null
+    Start-SurucuKurulumu
+    Assert-Test (-not $script:Is) 'Driver install started without a selection.'
+    Set-SurucuTablosu @()
+    Assert-Test ($UI.SurucuGrid.Items.Count -eq 0 -and $UI.SurucuOzet.Text -match 'yok') 'Empty driver list failed.'
+    Set-SurucuUreticisi ([pscustomobject]@{Ad='Dell';Model='XPS 13';Kaynak='Sistem';Sanal=$false;Arac='Dell Command | Update';Adres='https://www.dell.com/support/home'})
+    Assert-Test ($UI.BtnSurucuUretici.Visibility -eq 'Visible' -and $UI.SurucuUreticiMetni.Text -match 'Dell XPS 13') 'Manufacturer tool missing.'
+    Set-SurucuUreticisi $null
+    Assert-Test ($UI.BtnSurucuUretici.Visibility -eq 'Collapsed') 'Unknown manufacturer showed a tool button.'
     $UI.BtnKuruluTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.KuruluGrid.Items.Count -eq 2 -and -not $UI.BtnKuruluKaldir.IsEnabled) 'Installed app preview failed.'
     $UI.KuruluGrid.SelectedIndex=0

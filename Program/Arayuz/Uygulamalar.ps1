@@ -146,3 +146,73 @@ function Start-KuruluKaldir {
         else { Show-Kutu "Kaldırma doğrulanamadı ($($r.Durum)). Listeyi yenileyip kontrol edin." 'Warning' }
     })
 }
+
+# ------------------------------------------------------------ Sürücüler ---------
+$script:SurucuTablosu = $null
+
+function Set-SurucuUreticisi($Uretici) {
+    $UI.SurucuUreticiMetni.Text = if (-not $Uretici) { 'Bilgisayar üreticisi doğrulanamadı; model uyumlu sürücüler için bilgisayarın ya da anakartın üreticisinin destek sayfasına bakın.' }
+        elseif ($Uretici.Sanal) { 'Sanal makine: üretici sürücüsü gerekmez.' }
+        else {
+            $tur = if ($Uretici.Kaynak -eq 'Anakart') { 'Anakart' } else { 'Bilgisayar' }
+            $arac = if ($Uretici.Arac) { $Uretici.Arac } else { 'üreticinin destek sayfası' }
+            "$tur üreticisi: $("$($Uretici.Ad) $($Uretici.Model)".Trim()) · Model uyumlu sürücüler için: $arac"
+        }
+    $UI.BtnSurucuUretici.Tag = if ($Uretici) { $Uretici.Adres }
+    $UI.BtnSurucuUretici.Visibility = if ($UI.BtnSurucuUretici.Tag) { 'Visible' } else { 'Collapsed' }
+}
+
+function Set-SurucuTablosu($Liste) {
+    $t = New-Object System.Data.DataTable
+    [void]$t.Columns.Add('Sec', [bool])
+    foreach ($k in 'Ad', 'Uretici', 'Sinif', 'Tarih', 'MB', 'Id') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($s in @($Liste | Where-Object { $_ } | Sort-Object Uretici, Ad)) {
+        $r = $t.NewRow()
+        $r['Sec'] = $false   # sürücüler hiçbir zaman kendiliğinden seçilmez
+        foreach ($k in 'Ad', 'Uretici', 'Sinif', 'Tarih', 'MB', 'Id') { $r[$k] = "$($s.$k)" }
+        $t.Rows.Add($r)
+    }
+    $script:SurucuTablosu = $t
+    $UI.SurucuGrid.ItemsSource = $t.DefaultView
+    $UI.SurucuOzet.Text = if ($t.Rows.Count -eq 0) { 'Windows Update''te isteğe bağlı sürücü güncellemesi yok.' } else { "$($t.Rows.Count) isteğe bağlı sürücü bulundu. Kurmak istediklerinizi işaretleyin." }
+}
+
+function Start-SurucuTarama {
+    if ($script:Is) { return }
+    $UI.SurucuOzet.Text = 'Windows Update taranıyor (birkaç dakika sürebilir)...'
+    [void](Start-Is -Baslik 'Sürücüler taranıyor' -Kod {
+        $Sync.SurucuHatasi = $null; $Sync.SurucuListesi = $null
+        try { $Sync.SurucuListesi = @(Get-IstegeBagliSuruculer) } catch { $Sync.SurucuHatasi = $_.Exception.Message }
+    } -Bitince {
+        if ($null -ne $Sync.SurucuListesi) { Set-SurucuTablosu $Sync.SurucuListesi }
+        else { $UI.SurucuOzet.Text = "Sürücüler denetlenemedi: $($Sync.SurucuHatasi) İnternet bağlantınızı kontrol edip yeniden tarayın." }
+    })
+}
+
+function Start-SurucuKurulumu {
+    if ($script:Is) { return }
+    if (-not $script:SurucuTablosu) { Show-Kutu 'Önce "Tara" ile sürücüleri listeleyin.'; return }
+    [void]$UI.SurucuGrid.CommitEdit(); [void]$UI.SurucuGrid.CommitEdit()
+    $secili = @($script:SurucuTablosu.Rows | Where-Object { $_['Sec'] -eq $true } | ForEach-Object { [pscustomobject]@{ Id = $_['Id']; Ad = $_['Ad'] } })
+    if ($secili.Count -eq 0) { Show-Kutu 'Kurulacak sürücü seçmediniz.' 'Warning'; return }
+    $adlar = ($secili | ForEach-Object { "• $($_.Ad)" }) -join "`n"
+    if (-not (Confirm-Kutu "Şu sürücüler kurulacak:`n`n$adlar`n`nÖnce geri yükleme noktası oluşturulur. Kurulum sırasında ekran kısa süre kararabilir ve yeniden başlatma gerekebilir. Devam edilsin mi?")) { return }
+    $UI.SurucuOzet.Text = 'Seçilen sürücüler kuruluyor...'
+    [void](Start-Is -Baslik 'Sürücüler kuruluyor' -Parametre $secili -Kod {
+        $Sync.SurucuKurulum = $null; $Sync.SurucuListesi = $null
+        $Sync.SurucuKurulum = Install-IstegeBagliSuruculer -Idler @($P | ForEach-Object { $_.Id })
+        try { $Sync.SurucuListesi = @(Get-IstegeBagliSuruculer) } catch {}
+    } -Bitince {
+        $s = $Sync.SurucuKurulum
+        if ($null -ne $Sync.SurucuListesi) { Set-SurucuTablosu $Sync.SurucuListesi } else { $UI.SurucuOzet.Text = 'Güncel liste için yeniden tarayın.' }
+        if (-not $s) { return }
+        $ek = if ($s.YenidenBaslat) { "`n`nSürücülerin etkinleşmesi için bilgisayarı yeniden başlatın." } else { '' }
+        if ($s.Ertelendi) { Show-Kutu 'Sürücü kurulumu ertelendi. Nedeni Bakım sayfasındaki işlem kaydında.' 'Warning' }
+        elseif ($s.Kurulan -lt $s.Toplam) { Show-Kutu "$($s.Kurulan) / $($s.Toplam) sürücü kuruldu. Ayrıntılar Bakım sayfasındaki işlem kaydında.$ek" 'Warning' }
+        else { Show-Kutu "$($s.Toplam) sürücünün tümü kuruldu.$ek" }
+    })
+}
+
+$UI.BtnSurucuTara.Add_Click({ Invoke-Guvenli { Start-SurucuTarama } })
+$UI.BtnSurucuKur.Add_Click({ Invoke-Guvenli { Start-SurucuKurulumu } })
+$UI.BtnSurucuUretici.Add_Click({ Invoke-Guvenli { if ($UI.BtnSurucuUretici.Tag) { Open-Adres "$($UI.BtnSurucuUretici.Tag)" } } })
