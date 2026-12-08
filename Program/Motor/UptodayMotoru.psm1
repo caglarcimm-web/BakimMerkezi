@@ -979,6 +979,22 @@ function Invoke-BaslangicKontrolu {
 }
 
 # --- Temizlik ----------------------------------------------------------------------------
+function Add-AtlananKayit($Liste, [string]$Oge, [string]$Neden) {
+    if ($Liste.Count -lt 50) { $Liste.Add([pscustomobject]@{ Oge=$Oge; Neden=$Neden }) }
+    elseif ($Liste.Count -eq 50) { $Liste.Add([pscustomobject]@{ Oge='Diğer öğeler'; Neden='Listede ilk 50 ayrıntı gösteriliyor.' }) }
+}
+
+function Get-AtlamaNedeni([System.Management.Automation.ErrorRecord]$Hata, [string]$Varsayilan) {
+    $kod = $Hata.Exception.HResult -band 0xFFFF
+    if ($kod -in 32,33) { return 'Dosya başka bir işlem tarafından kullanılıyor.' }
+    switch ($Hata.CategoryInfo.Category) {
+        'PermissionDenied' { return 'Erişim izni yok.' }
+        'ObjectNotFound' { return 'Öğe artık bulunamıyor.' }
+        'ResourceBusy' { return 'Öğe kullanımda.' }
+    }
+    return $Varsayilan
+}
+
 function Invoke-Temizlik {
     param([int]$RaporSaklamaGun = 60, [switch]$GeriDonusumBosalt)
     Yaz 'ADIM' 'Geçici dosya temizliği'
@@ -990,6 +1006,7 @@ function Invoke-Temizlik {
     if (Test-YenidenBaslatmaBekliyor) { Bilgi 'Windows güncellemesi yeniden başlatma beklediği için güncelleme indirmeleri temizlenmedi.' }
     else { Bilgi 'Windows Update indirme önbelleği Windows tarafından yönetilir; elle silinmedi.' }
     $atlanan = 0
+    $atlananlar = New-Object 'System.Collections.Generic.List[object]'
     foreach ($k in $klasorler) {
         if (-not $k) { continue }
         try {
@@ -998,9 +1015,9 @@ function Invoke-Temizlik {
             foreach ($dosya in @(Get-ChildItem -LiteralPath $kok.FullName -File -Force -ErrorAction Stop)) {
                 if ($dosya.LastWriteTime -ge (Get-Date).AddDays(-2) -or ($dosya.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
                 try { Remove-Item -LiteralPath $dosya.FullName -Force -ErrorAction Stop }
-                catch { $atlanan++ }
+                catch { $atlanan++; Add-AtlananKayit $atlananlar $dosya.FullName (Get-AtlamaNedeni $_ 'Dosya silinemedi.') }
             }
-        } catch { $atlanan++ }
+        } catch { $atlanan++; Add-AtlananKayit $atlananlar $k (Get-AtlamaNedeni $_ 'Klasör okunamadı.') }
     }
     if ($GeriDonusumBosalt) {
         try { Clear-RecycleBin -Force -ErrorAction Stop; Bilgi 'Geri dönüşüm kutusu boşaltıldı.' } catch { Uyari "Geri dönüşüm kutusu boşaltılamadı: $($_.Exception.Message)" }
@@ -1021,7 +1038,7 @@ function Invoke-Temizlik {
         if ($analiz -ne 0) { Uyari "Temizlik sonrası analiz tamamlanamadı (kod $analiz)." }
     }
     }
-    if ($atlanan -gt 0) { Uyari "$atlanan geçici dosya veya klasör erişim nedeniyle atlandı." }
+    if ($atlanan -gt 0) { Uyari "$atlanan geçici dosya veya klasör atlandı." }
 
     $raporKlasoru = Get-Item -LiteralPath (Get-RaporKlasoru) -Force -ErrorAction SilentlyContinue
     # Rapor klasörü bir bağlantıya (junction) çevrilmişse başka bir yerdeki dosyaları silmeyelim
@@ -1033,6 +1050,7 @@ function Invoke-Temizlik {
 
     $kazanc = [math]::Max(0, [math]::Round(((Get-PSDrive $surucu).Free - $once) / 1MB))
     $script:BakimAcilanMB = $kazanc
+    $script:BakimAtlananlar = $atlananlar.ToArray()
     Tamam "Temizlik tamamlandı, yaklaşık $kazanc MB yer açıldı."
 }
 
@@ -1046,6 +1064,7 @@ function Invoke-BakimAdimlari {
     $script:Ozet.Clear(); $script:BekleyenUygulamalar.Clear(); $script:YenidenBaslatGerekli = $false
     $script:BakimKurulanWindows = $null
     $script:BakimAcilanMB = $null
+    $script:BakimAtlananlar = @()
     $adlar = @{ GeriYukleme = 'Geri yükleme noktası'; WindowsUpdate = 'Windows Update'; Surucu = 'Sürücüler';
                 Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
     $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
@@ -1090,6 +1109,7 @@ function Invoke-BakimAdimlari {
         Bekleyen      = $script:BekleyenUygulamalar.ToArray()
         KurulanWindows = $script:BakimKurulanWindows
         AcilanMB       = $script:BakimAcilanMB
+        Atlananlar     = $script:BakimAtlananlar
         Hata          = @($script:Ozet | Where-Object { $_.Tur -eq 'HATA' }).Count
         Uyari         = @($script:Ozet | Where-Object { $_.Tur -eq 'UYARI' }).Count
         YenidenBaslat = $script:YenidenBaslatGerekli
@@ -1142,6 +1162,14 @@ code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
         [void]$sb.Append("<tr><td style='width:72px'><span class='rozet' style='background:$($renk[$s.Tur])'>$($etiket[$s.Tur])</span></td><td>$(ConvertTo-Html2 $s.Metin)</td></tr>")
     }
     [void]$sb.Append('</table></div>')
+
+    if ($Sonuc.Atlananlar.Count) {
+        [void]$sb.Append("<div class='kutu'><h2>Atlananlar</h2><table><tr><th>Öğe</th><th>Neden</th></tr>")
+        foreach ($oge in $Sonuc.Atlananlar) {
+            [void]$sb.Append("<tr><td>$(ConvertTo-Html2 $oge.Oge)</td><td>$(ConvertTo-Html2 $oge.Neden)</td></tr>")
+        }
+        [void]$sb.Append('</table></div>')
+    }
 
     if ($Sonuc.Bekleyen.Count) {
         [void]$sb.Append("<div class='kutu'><h2>Güncellemesi olan uygulamalar (otomatik güncellenmedi)</h2><p class='alt'>Uptoday &gt; Uygulamalar sayfasından seçip güncelleyebilirsiniz.</p>")
@@ -1382,40 +1410,68 @@ function Test-TemizlikYolu([string]$Yol) {
     } catch { return $false }
 }
 
-function Get-TemizlikDosya([string]$Yol) {
-    if (-not (Test-TemizlikYolu $Yol)) { return }
+function Get-TemizlikDosya([string]$Yol, $Beklenen = $null, [ref]$AtlamaNedeni) {
+    if (-not (Test-TemizlikYolu $Yol)) {
+        if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Konum güvenli temizlik kapsamına uygun bulunmadı.' }
+        return
+    }
     try {
         $f = Get-Item -LiteralPath $Yol -Force -ErrorAction Stop
         $yasak = [IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::ReadOnly
-        if ($f.PSIsContainer -or ($f.Attributes -band $yasak) -or $f.Extension -notin '.tmp','.temp' -or $f.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) { return }
+        if ($f.PSIsContainer -or ($f.Attributes -band $yasak) -or $f.Extension -notin '.tmp','.temp') {
+            if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Dosya türü veya öznitelikleri temizliğe uygun değil.' }
+            return
+        }
+        if ($Beklenen -and ($f.Length -ne $Beklenen.Bayt -or $f.LastWriteTimeUtc.Ticks -ne $Beklenen.SonYazma -or $f.CreationTimeUtc.Ticks -ne $Beklenen.Olusturma)) {
+            if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Dosya taramadan sonra değişti.' }
+            return
+        }
+        if ($f.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) {
+            if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Dosya yakın zamanda değiştirildi.' }
+            return
+        }
         [pscustomobject]@{ Konum=$f.FullName; Ad=$f.Name; Bayt=[int64]$f.Length; SonYazma=$f.LastWriteTimeUtc.Ticks; Olusturma=$f.CreationTimeUtc.Ticks; Boyut=('{0:N2} MB' -f ($f.Length/1MB)) }
-    } catch {}
+    } catch {
+        if ($AtlamaNedeni) { $AtlamaNedeni.Value = Get-AtlamaNedeni $_ 'Dosya okunamadı.' }
+    }
 }
 
 function Find-TemizlikDosyalari {
     $liste = New-Object 'System.Collections.Generic.List[object]'
     $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
-    $eksik = $false; $sayac = 0
+    $atlananlar = New-Object 'System.Collections.Generic.List[object]'
+    $sinir = $false; $sayac = 0
     foreach ($kok in @(Get-TemizlikKokleri)) {
-        if (Test-Path -LiteralPath $kok -PathType Container) { $kuyruk.Enqueue($kok) }
+        try {
+            $oge = Get-Item -LiteralPath $kok -Force -ErrorAction Stop
+            if ($oge.PSIsContainer) { $kuyruk.Enqueue($kok) }
+            else { Add-AtlananKayit $atlananlar $kok 'Bu konum klasör değil.' }
+        } catch {
+            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { Add-AtlananKayit $atlananlar $kok (Get-AtlamaNedeni $_ 'Klasör okunamadı.') }
+        }
     }
     while ($kuyruk.Count -gt 0 -and $liste.Count -lt 1000) {
         $dizin = $kuyruk.Dequeue()
         # Validate all ancestors, including the root, before enumerating.
-        if (-not (Test-TemizlikYolu (Join-Path $dizin 'Kontrol.tmp'))) { $eksik=$true; continue }
+        if (-not (Test-TemizlikYolu (Join-Path $dizin 'Kontrol.tmp'))) {
+            Add-AtlananKayit $atlananlar $dizin 'Konum güvenli tarama kapsamına uygun bulunmadı.'
+            continue
+        }
         try {
             foreach ($oge in Get-ChildItem -LiteralPath $dizin -Force -ErrorAction Stop) {
-                if (++$sayac -gt 20000 -or $liste.Count -ge 1000) { $eksik=$true; $kuyruk.Clear(); break }
+                if (++$sayac -gt 20000 -or $liste.Count -ge 1000) { $sinir=$true; $kuyruk.Clear(); break }
                 if ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
                 if ($oge.PSIsContainer) { $kuyruk.Enqueue($oge.FullName); continue }
                 if ($oge.Extension -notin '.tmp','.temp' -or $oge.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) { continue }
-                $aday = Get-TemizlikDosya $oge.FullName
+                $neden = 'Dosyanın temizliğe uygunluğu doğrulanamadı.'
+                $aday = Get-TemizlikDosya $oge.FullName -AtlamaNedeni ([ref]$neden)
                 if ($aday) { $liste.Add($aday) }
+                else { Add-AtlananKayit $atlananlar $oge.FullName $neden }
             }
-        } catch { $eksik=$true }
+        } catch { Add-AtlananKayit $atlananlar $dizin (Get-AtlamaNedeni $_ 'Klasör listelenemedi.') }
     }
-    if ($kuyruk.Count -gt 0 -or $liste.Count -ge 1000) { $eksik=$true }
-    [pscustomobject]@{ Dosyalar=$liste.ToArray(); Kismi=$eksik }
+    if ($sinir -or $kuyruk.Count -gt 0) { Add-AtlananKayit $atlananlar 'Tarama sınırı' 'İncelenecek başka öğeler var. Tarama sınırına ulaşıldı.' }
+    [pscustomobject]@{ Dosyalar=$liste.ToArray(); Kismi=($atlananlar.Count -gt 0); Atlananlar=$atlananlar.ToArray() }
 }
 
 function Remove-TemizlikDosyalari {
@@ -1471,15 +1527,19 @@ namespace Uptoday {
 '@
     }
     $silinen=0; $atlanan=0; $bayt=[int64]0
+    $atlananlar = New-Object 'System.Collections.Generic.List[object]'
     foreach ($kayit in @($Secilen | Select-Object -First 1000)) {
-        $f = Get-TemizlikDosya $kayit.Konum
-        if (-not $f -or $f.Bayt -ne $kayit.Bayt -or $f.SonYazma -ne $kayit.SonYazma -or $f.Olusturma -ne $kayit.Olusturma) { $atlanan++; continue }
+        $neden = 'Dosyanın uygunluğu doğrulanamadı.'
+        $f = Get-TemizlikDosya $kayit.Konum -Beklenen $kayit -AtlamaNedeni ([ref]$neden)
+        if (-not $f) { $atlanan++; Add-AtlananKayit $atlananlar $kayit.Konum $neden; continue }
         try {
-            if (-not [Uptoday.SafeTempFile]::Remove($f.Konum,$f.Bayt,$f.SonYazma,$f.Olusturma)) { $atlanan++; continue }
+            if (-not [Uptoday.SafeTempFile]::Remove($f.Konum,$f.Bayt,$f.SonYazma,$f.Olusturma)) {
+                $atlanan++; Add-AtlananKayit $atlananlar $f.Konum 'Dosya güvenli biçimde silinemedi.'; continue
+            }
             $silinen++; $bayt += $f.Bayt
-        } catch { $atlanan++ }
+        } catch { $atlanan++; Add-AtlananKayit $atlananlar $kayit.Konum (Get-AtlamaNedeni $_ 'Dosya silinemedi.') }
     }
-    [pscustomobject]@{ Silinen=$silinen; Atlanan=$atlanan; Bayt=$bayt }
+    [pscustomobject]@{ Silinen=$silinen; Atlanan=$atlanan; Bayt=$bayt; Atlananlar=$atlananlar.ToArray() }
 }
 
 # Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,

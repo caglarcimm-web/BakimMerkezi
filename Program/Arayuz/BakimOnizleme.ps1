@@ -19,6 +19,7 @@ function Reset-BakimOnizleme {
         $UI[$ad].Visibility = 'Collapsed'
     }
     $UI.BakimOnizlemeBant.Visibility = 'Collapsed'
+    Set-AtlananAyrintilari $UI.OnizlemeAtlananBolum $UI.OnizlemeAtlananMetni @()
     Update-BakimOnizlemeSecim
 }
 
@@ -36,6 +37,7 @@ function Show-BakimOnizleme($Sonuc) {
         if ($uygulamalar.Count -or $dosyalar.Count) { 'Uygulamak istediğin işlemi işaretle veya ayrıntılarından tek tek seç.' }
     )
     $UI.BakimOnizlemeMetni.Text = $satirlar -join "`n"
+    Set-AtlananAyrintilari $UI.OnizlemeAtlananBolum $UI.OnizlemeAtlananMetni $Sonuc.Temizlik.Atlananlar
     $UI.OnizlemeUygulamaMetni.Text = "$($uygulamalar.Count) uygulama güncellemesini kur"
     $UI.OnizlemeTemizlikMetni.Text = '{0} geçici dosyayı temizle · yaklaşık {1:N2} MB' -f $dosyalar.Count,($bayt/1MB)
     $UI.OnizlemeUygulamaSec.Visibility = if ($uygulamalar.Count) { 'Visible' } else { 'Collapsed' }
@@ -93,28 +95,43 @@ function Start-BakimOnizlemeUygula {
     $UI.BakimOnizlemeMetni.Text = 'Seçilen işlemler uygulanıyor…'
     [void](Start-Is -Baslik 'Bakım önizlemesi uygulanıyor' -Parametre $secim -Kod {
         $rapor = @()
+        $atlananlar = New-Object 'System.Collections.Generic.List[object]'
         if ($P.Uygulamalar.Count) {
             $guncellenen = 0
-            try {
-                $guncelListe = @()
-                if (Test-Winget) { $guncelListe = @(Get-UygulamaGuncellemeleri) }
-                foreach ($aday in $P.Uygulamalar) {
-                    $eslesen = $guncelListe | Where-Object {
-                        $_.Id -eq $aday.Id -and $_.Kurulu -eq $aday.Kurulu -and $_.Yeni -eq $aday.Yeni -and $_.Kaynak -eq $aday.Kaynak
-                    } | Select-Object -First 1
-                    if ($eslesen -and (Update-Uygulama -Id $eslesen.Id -Ad $eslesen.Ad)) { $guncellenen++ }
+            $guncelListe = @()
+            $taramaNedeni = $null
+            if (-not (Test-Winget)) { $taramaNedeni = 'Uygulama Yükleyicisi (winget) bulunamadı.' }
+            else {
+                try { $guncelListe = @(Get-UygulamaGuncellemeleri) }
+                catch { $taramaNedeni = 'Güncelleme yeniden doğrulanamadı.' }
+            }
+            foreach ($aday in $P.Uygulamalar) {
+                if ($taramaNedeni) { Add-AtlananKayit $atlananlar $aday.Ad $taramaNedeni; continue }
+                $eslesen = $guncelListe | Where-Object {
+                    $_.Id -eq $aday.Id -and $_.Kurulu -eq $aday.Kurulu -and $_.Yeni -eq $aday.Yeni -and $_.Kaynak -eq $aday.Kaynak
+                } | Select-Object -First 1
+                if (-not $eslesen) { Add-AtlananKayit $atlananlar $aday.Ad 'Taramadaki güncelleme artık geçerli değil.'; continue }
+                try {
+                    if (Update-Uygulama -Id $eslesen.Id -Ad $eslesen.Ad) { $guncellenen++ }
+                    else { Add-AtlananKayit $atlananlar $aday.Ad 'Güncelleme tamamlanamadı. Ayrıntılar işlem kaydında.' }
+                } catch {
+                    Add-AtlananKayit $atlananlar $aday.Ad (Get-AtlamaNedeni $_ 'Güncelleme tamamlanamadı.')
                 }
-                $rapor += "$guncellenen / $($P.Uygulamalar.Count) uygulama güncellemesi tamamlandı."
-            } catch { $rapor += "Uygulama işlemi kesildi. Tamamlanan: $guncellenen / $($P.Uygulamalar.Count)." }
+            }
+            $rapor += "$guncellenen / $($P.Uygulamalar.Count) uygulama güncellemesi tamamlandı."
         }
         if ($P.Dosyalar.Count) {
             try {
                 $r = Remove-TemizlikDosyalari -Secilen $P.Dosyalar
                 $rapor += '{0} dosya silindi, {1} atlandı. Silinen dosya boyutu: {2:N2} MB.' -f $r.Silinen,$r.Atlanan,($r.Bayt/1MB)
+                foreach ($oge in $r.Atlananlar) { Add-AtlananKayit $atlananlar $oge.Oge $oge.Neden }
             } catch { $rapor += 'Temizlik tamamlanamadı. Kalan dosyalar için yeniden tarayın.' }
         }
-        $Sync.Sonuc = $rapor -join "`n"
-    } -Bitince { $UI.BakimOnizlemeMetni.Text = $Sync.Sonuc })
+        $Sync.Sonuc = [pscustomobject]@{ Metin=($rapor -join "`n"); Atlananlar=$atlananlar.ToArray() }
+    } -Bitince {
+        $UI.BakimOnizlemeMetni.Text = $Sync.Sonuc.Metin
+        Set-AtlananAyrintilari $UI.OnizlemeAtlananBolum $UI.OnizlemeAtlananMetni $Sync.Sonuc.Atlananlar
+    })
 }
 
 $UI.BtnBakimTara.Add_Click({ Invoke-Guvenli { Start-BakimOnizleme } })

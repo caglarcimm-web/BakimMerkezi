@@ -870,6 +870,9 @@
                                 <StackPanel>
                                     <TextBlock Text="Bakım önizlemesi" FontWeight="SemiBold" FontSize="17"/>
                                     <TextBlock x:Name="BakimOnizlemeMetni" Style="{StaticResource Soluk}" Margin="0,4,0,10" AutomationProperties.LiveSetting="Polite"/>
+                                    <Expander x:Name="OnizlemeAtlananBolum" Header="Atlananlar" Visibility="Collapsed" Margin="0,0,0,8">
+                                        <TextBox x:Name="OnizlemeAtlananMetni" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="110" Margin="0,5,0,0"/>
+                                    </Expander>
                                     <CheckBox x:Name="OnizlemeUygulamaSec" Visibility="Collapsed">
                                         <TextBlock x:Name="OnizlemeUygulamaMetni" TextWrapping="Wrap"/>
                                     </CheckBox>
@@ -888,6 +891,9 @@
                             <StackPanel>
                                 <TextBlock x:Name="SonucBaslik" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                                 <TextBlock x:Name="SonucMetin" Style="{StaticResource Soluk}" Margin="0,4,0,0"/>
+                                <Expander x:Name="SonucAtlananBolum" Header="Atlananlar" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <TextBox x:Name="SonucAtlananMetni" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="100" Margin="0,5,0,0"/>
+                                </Expander>
                                 <WrapPanel Margin="0,8,0,0">
                                     <Button x:Name="BtnSonucUygulamalar" Content="Uygulamalara git" Style="{StaticResource AnaDugme}" Margin="0,0,6,6" Visibility="Collapsed"/>
                                     <Button x:Name="BtnYenidenBaslat" Content="Şimdi yeniden başlat" Style="{StaticResource IkincilDugme}" Visibility="Collapsed"/>
