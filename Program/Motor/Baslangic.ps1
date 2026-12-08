@@ -9,24 +9,87 @@ $script:BaslangicKaynaklari = @(
     @{ Kaynak = 'Başlangıç klasörü'; Tur = 'Klasor'; Yol = [Environment]::GetFolderPath('CommonStartup');                     Onay = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
 )
 
-# Öneri: ilk eşleşen kazanır. Güvenlik ve donanım yazılımları kapatılmamalı.
+# Öneri yalnızca doğrulanmış hedefin tam dosya adına ve varsa sürüm bilgisindeki yayıncıya bakar.
 $script:BaslangicOnerileri = @(
-    ,@('Kapatmayın',    'Güvenlik yazılımı',             @('SecurityHealth', 'Windows Defender', 'Windows Security', 'Bitdefender', 'Kaspersky', 'ESET', 'Avast', 'AVG', 'Norton', 'McAfee', 'Malwarebytes', 'Sophos', 'Trend Micro', 'Vanguard', 'vgtray'))
-    ,@('Kapatmayın',    'Ses, dokunmatik yüzey veya ekran sürücüsü yardımcısı', @('Realtek', 'RtkAud', 'Waves', 'Nahimic', 'Dolby', 'Synaptics', 'ELAN', 'ETDCtrl', 'igfx', 'Intel', 'AMD', 'Radeon', 'NVIDIA'))
-    ,@('İsteğe bağlı', 'Fare/klavye/kulaklık ya da üretici yazılımı; kapatılırsa ışık, makro veya kısayol ayarları çalışmayabilir', @('Logitech', 'Razer', 'SteelSeries', 'Corsair', 'HyperX', 'ASUS', 'Armoury', 'MSI', 'Lenovo', 'Dell', 'HP '))
-    ,@('İsteğe bağlı', 'Dosya eşitleme; kapatılırsa dosyalarınız eşitlenmez', @('OneDrive', 'Dropbox', 'Google Drive', 'GoogleDrive', 'iCloud', 'Microsoft.Lists'))
-    ,@('Kapatılabilir', 'Oyun mağazası; oyun açınca kendisi başlar', @('Steam', 'EpicGames', 'Epic Games', 'Battle.net', 'EADesktop', 'EA Desktop', 'Origin', 'Ubisoft', 'GalaxyClient', 'GOG Galaxy', 'RiotClient', 'Riot Client', 'Blitz', 'Overwolf', 'Medal'))
-    ,@('Kapatılabilir', 'Mesajlaşma/görüşme; açtığınızda başlar', @('Discord', 'Skype', 'Teams', 'Zoom', 'WhatsApp', 'Telegram', 'Slack', 'Viber'))
-    ,@('Kapatılabilir', 'Müzik/video uygulaması', @('Spotify', 'iTunes', 'VLC'))
-    ,@('Kapatılabilir', 'Tarayıcı ön yüklemesi; tarayıcı yine çalışır', @('MicrosoftEdgeAutoLaunch', 'Opera', 'Brave', 'Chrome'))
-    ,@('Kapatılabilir', 'Güncelleyici veya yardımcı; açılışta gerekmez', @('Adobe', 'Acrobat', 'CCleaner', 'Java', 'jusched', 'uTorrent', 'BitTorrent', 'qBittorrent', 'Cortana'))
+    @{ Oneri = 'Kapatmayın'; Aciklama = 'Windows güvenlik durumu veya güvenlik yazılımı açılışta başlıyor.'; Dosyalar = @{
+        'SecurityHealthSystray.exe' = '^Microsoft\b'
+        'vgtray.exe'                = '^Riot Games\b'
+        'egui.exe'                  = '^ESET\b'
+        'AvastUI.exe'               = '^(Avast|Gen Digital)\b'
+        'mbamtray.exe'              = '^Malwarebytes\b'
+    }}
+    @{ Oneri = 'Kapatmayın'; Aciklama = 'Ses, ekran veya dokunmatik yüzey sürücüsüne yardımcı olan bir bileşen.'; Dosyalar = @{
+        'RtkAudUService64.exe' = '^Realtek\b'
+        'RAVBg64.exe'          = '^Realtek\b'
+        'igfxtray.exe'         = '^Intel\b'
+        'igfxpers.exe'         = '^Intel\b'
+        'ETDCtrl.exe'          = '^ELAN\b'
+        'SynTPEnh.exe'         = '^Synaptics\b'
+    }}
+    @{ Oneri = 'İsteğe bağlı'; Aciklama = 'Donanım ayarlarını yönetir. Açılışta kapatılırsa bazı ayarlar, ışıklar veya kısayollar yüklenmeyebilir.'; Dosyalar = @{
+        'lghub.exe'          = '^Logitech\b'
+        'lghub_agent.exe'    = '^Logitech\b'
+        'ArmouryCrate.exe'   = '^ASUS(?:TEK)?\b'
+        'iCUE.exe'           = '^Corsair\b'
+        'RadeonSoftware.exe' = '^(Advanced Micro Devices|AMD)\b'
+    }}
+    @{ Oneri = 'İsteğe bağlı'; Aciklama = 'Dosya eşitleme uygulaması. Eşitleme uygulama açıldığında başlar.'; Dosyalar = @{
+        'OneDrive.exe'       = '^Microsoft\b'
+        'Dropbox.exe'        = '^Dropbox\b'
+        'GoogleDriveFS.exe'  = '^Google\b'
+        'iCloudDrive.exe'    = '^Apple\b'
+    }}
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Oyun istemcisi. Gerektiğinde elle açabilirsiniz.'; Dosyalar = @{
+        'steam.exe'               = '^Valve\b'
+        'EpicGamesLauncher.exe'   = '^Epic Games\b'
+        'Battle.net.exe'          = '^Blizzard\b'
+        'EADesktop.exe'           = '^(Electronic Arts|EA)\b'
+        'Origin.exe'              = '^(Electronic Arts|EA)\b'
+        'UbisoftConnect.exe'      = '^Ubisoft\b'
+        'upc.exe'                = '^Ubisoft\b'
+        'GalaxyClient.exe'        = '^GOG\b'
+        'RiotClientServices.exe'  = '^Riot Games\b'
+        'Blitz.exe'               = '^Blitz\b'
+        'Overwolf.exe'            = '^Overwolf\b'
+    }}
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Mesajlaşma veya görüşme uygulaması. Uygulamayı açana kadar bildirim alamayabilirsiniz.'; Dosyalar = @{
+        'Discord.exe'    = '^Discord\b'
+        'Skype.exe'      = '^(Skype|Microsoft)\b'
+        'Teams.exe'      = '^Microsoft\b'
+        'ms-teams.exe'   = '^Microsoft\b'
+        'Zoom.exe'       = '^Zoom\b'
+        'WhatsApp.exe'   = '^(WhatsApp|Meta)\b'
+        'Telegram.exe'   = '^Telegram\b'
+        'Slack.exe'      = '^Slack\b'
+        'Viber.exe'      = '^Viber\b'
+    }}
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Müzik veya video uygulaması. Gerektiğinde elle açabilirsiniz.'; Dosyalar = @{
+        'Spotify.exe' = '^Spotify\b'
+        'iTunes.exe'  = '^Apple\b'
+        'vlc.exe'     = '^VideoLAN\b'
+    }}
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Tarayıcı Windows açılışında başlatılıyor. Tarayıcıyı gerektiğinde elle açabilirsiniz.'; Dosyalar = @{
+        'msedge.exe' = '^Microsoft\b'
+        'chrome.exe' = '^Google\b'
+        'opera.exe'  = '^Opera\b'
+        'brave.exe'  = '^Brave\b'
+    }}
 )
 
-function Get-BaslangicOnerisi([string]$Metin) {
-    foreach ($o in $script:BaslangicOnerileri) {
-        foreach ($d in $o[2]) { if (Test-Icerir $Metin $d) { return $o } }
+function Get-BaslangicOnerisi([string]$Yol, [string]$YolDurumu, [string]$Yayinci) {
+    if ($YolDurumu -eq 'Bulunamadi') { return @('İnceleyin', 'Hedef dosyası bulunamadı; kaldırılmış veya taşınmış olabilir.') }
+    if ($YolDurumu -ne 'Mevcut') { return @('İnceleyin', 'Başlangıç kaydının hedef dosyası doğrulanamadı.') }
+
+    $dosya = [IO.Path]::GetFileName($Yol)
+    foreach ($kural in $script:BaslangicOnerileri) {
+        $beklenenYayinci = $kural.Dosyalar[$dosya]
+        if (-not $beklenenYayinci) { continue }
+        if ($Yayinci -and $Yayinci -notmatch $beklenenYayinci) {
+            return @('İnceleyin', "Dosya adı ($dosya) ile sürüm bilgisindeki yayıncı ($Yayinci) uyuşmuyor.")
+        }
+        return @($kural.Oneri, "$($kural.Aciklama) Hedef: $dosya.")
     }
-    return @('İsteğe bağlı', '')
+    return @('İnceleyin', "Hedef dosyası ($dosya) bilinen bir başlangıç uygulamasıyla eşleşmedi.")
 }
 
 function Get-ProgramYolu([string]$Komut) {
@@ -141,14 +204,14 @@ function Get-BaslangicProgramlari {
         foreach ($g in $girdiler) {
             $exe = Get-ProgramYolu $g.Komut
             $yolDurumu = Get-YolDenetimi $g.Komut
-            $var = $yolDurumu -eq 'Mevcut'
-            $bilgi = if ($var) { (Get-Item -LiteralPath $exe).VersionInfo } else { $null }
+            $bilgi = if ($yolDurumu -eq 'Mevcut') { (Get-Item -LiteralPath $exe -ErrorAction SilentlyContinue).VersionInfo }
+            $yayinci = if ($bilgi) { "$($bilgi.CompanyName)".Trim() } else { '' }
             $gorunen = if ($bilgi -and $bilgi.FileDescription -and $bilgi.FileDescription.Trim().Length -gt 2) { $bilgi.FileDescription.Trim() } else { [IO.Path]::GetFileNameWithoutExtension($g.Ad) }
             $durum = $onay.($g.Ad)
             $acik = -not ($durum -is [byte[]] -and $durum.Length -gt 0 -and ($durum[0] -band 1))
-            $oneri = if ($yolDurumu -eq 'Bulunamadi') { @('İnceleyin', 'Hedef dosyası bulunamadı; kaldırılmış olabilir.') } else { Get-BaslangicOnerisi "$($g.Ad) $exe $gorunen" }
+            $oneri = Get-BaslangicOnerisi -Yol $exe -YolDurumu $yolDurumu -Yayinci $yayinci
             $sonuc.Add([pscustomobject]@{
-                Ad = $gorunen; Kayit = $g.Ad; Acik = $acik; Yayinci = if ($bilgi) { "$($bilgi.CompanyName)".Trim() } else { '' }
+                Ad = $gorunen; Kayit = $g.Ad; Acik = $acik; Yayinci = $yayinci
                 Oneri = $oneri[0]; Aciklama = $oneri[1]; Kaynak = $s.Kaynak; Onay = $s.Onay; Dosya = $exe; Komut = $g.Komut
             })
         }

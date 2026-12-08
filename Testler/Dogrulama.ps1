@@ -99,6 +99,22 @@ $modul = Get-Module UptodayMotoru
     if (@(Get-WingetTablosu).Count -ne 0) { throw 'Bos guncelleme sonucu hatali.' }
     if ((Get-YolDenetimi 'cmd.exe /c echo test') -ne 'Belirsiz') { throw 'Bagil komut yanlis siniflandirildi.' }
     if ((Get-YolDenetimi '\\server\share\test.exe') -ne 'Belirsiz') { throw 'Ag yolu yanlis siniflandirildi.' }
+    foreach ($ornek in @(
+        @{Yol='C:\Steam\Intel\updater.exe';Durum='Mevcut';Yayinci='Valve Corp.';Oneri='İnceleyin';Aciklama='eşleşmedi'},
+        @{Yol='C:\Tools\steam-helper.exe';Durum='Mevcut';Yayinci='Valve Corp.';Oneri='İnceleyin';Aciklama='eşleşmedi'},
+        @{Yol='C:\Tools\STEAM.EXE';Durum='Mevcut';Yayinci='Valve Corp.';Oneri='Kapatılabilir';Aciklama='Oyun istemcisi'},
+        @{Yol='C:\Tools\steam.exe';Durum='Mevcut';Yayinci='Diğer Şirket';Oneri='İnceleyin';Aciklama='uyuşmuyor'},
+        @{Yol='C:\Windows\SecurityHealthSystray.exe';Durum='Mevcut';Yayinci='Microsoft Corporation';Oneri='Kapatmayın';Aciklama='güvenlik'},
+        @{Yol='C:\Tools\OneDrive.exe';Durum='Mevcut';Yayinci='';Oneri='İsteğe bağlı';Aciklama='eşitleme'},
+        @{Yol='C:\Tools\steam.exe';Durum='Bulunamadi';Yayinci='';Oneri='İnceleyin';Aciklama='bulunamadı'},
+        @{Yol='powershell.exe';Durum='Belirsiz';Yayinci='';Oneri='İnceleyin';Aciklama='doğrulanamadı'}
+    )) {
+        $oneri = Get-BaslangicOnerisi -Yol $ornek.Yol -YolDurumu $ornek.Durum -Yayinci $ornek.Yayinci
+        if ($oneri[0] -ne $ornek.Oneri -or $oneri[1] -notlike "*$($ornek.Aciklama)*") {
+            throw "Başlangıç önerisi hatalı: $($ornek.Yol) ($($ornek.Durum))"
+        }
+    }
+    Write-Host 'Startup recommendations passed: exact executable, publisher, missing and ambiguous targets.'
     function Get-CimInstance { param($ClassName) @([pscustomobject]@{DisplayName='Test';Name='Test';PathName='cmd.exe';StartMode='Auto';State='Stopped'}) }
     $hizmet = @(Get-HizmetDenetimi)
     if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
