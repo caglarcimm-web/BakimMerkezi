@@ -212,6 +212,17 @@ try {
     Update-GenelBakis $o
     Assert-Test ($UI.SonBakimDetay.Text -match '\b2\b' -and $UI.SonBakimDetay.Text -notmatch '\b0\b') 'Pending updates not shown correctly.'
     Assert-Test ($UI.OneriKart.Visibility -eq 'Visible' -and $UI.PuanHalka.StrokeDashArray.Count -eq 2) 'Warning/partial score display failed.'
+    # Öneri düğmeleri (Yeniden başlat dahil) iş sürerken kilitli olmalı
+    $o.Oneriler=@('Bilgisayari yeniden başlatın.'); Update-GenelBakis $o
+    $oneriDugmesi = { @($UI.OneriPanel.Children | ForEach-Object { if ($_ -is [System.Windows.Controls.DockPanel]) { $_.Children } } | Where-Object { $_ -is [System.Windows.Controls.Button] }) }
+    Assert-Test ((& $oneriDugmesi).Count -eq 1 -and (& $oneriDugmesi)[0].IsEnabled) 'Recommendation action button missing.'
+    $script:Is = @{Baslik='Test'}; Set-Mesgul $true 'Test'
+    Assert-Test (-not (& $oneriDugmesi)[0].IsEnabled) 'Recommendation button enabled while busy.'
+    Update-GenelBakis $o
+    Assert-Test (-not (& $oneriDugmesi)[0].IsEnabled) 'Refreshed recommendation button enabled while busy.'
+    $script:Is = $null; Set-Mesgul $false
+    Assert-Test ((& $oneriDugmesi)[0].IsEnabled) 'Recommendation button stays locked after job.'
+    $o.Oneriler=@('Test warning')
     $o.Puan=0; $o.SonBakim=$null; Update-GenelBakis $o
     Assert-Test ($UI.PuanHalka.Visibility -eq 'Collapsed') 'Zero score ring visible.'
     Assert-Test ($UI.BtnSonRaporGenel.Visibility -eq 'Collapsed') 'Report button visible without record.'
