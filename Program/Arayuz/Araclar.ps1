@@ -45,12 +45,26 @@ function Start-DiskInceleme {
     [void](Start-Is -Baslik 'Disk temizlik adayları' -Kod { $Sync.Sonuc = @(Get-GelismisDiskIncelemesi) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
 }
 
+$script:TemizlikTekrarKodlari = @()
+
+function Set-TemizlikKategoriSecimi([switch]$Tekrar) {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $UI.TemizlikGrid.UnselectAll()
+    foreach ($kategori in $UI.TemizlikGrid.Items) {
+        if (($Tekrar -and $kategori.Kod -in $script:TemizlikTekrarKodlari) -or
+            (-not $Tekrar -and $kategori.Otomatik -and -not $kategori.Durum)) {
+            [void]$UI.TemizlikGrid.SelectedItems.Add($kategori)
+        }
+    }
+}
+
 function Update-TemizlikSecim {
     $secili = @($UI.TemizlikGrid.SelectedItems)
     $bayt = ($secili | Measure-Object -Property Bayt -Sum).Sum
     $UI.TemizlikSecim.Text = if ($secili.Count) { "$($secili.Count) kategori seçildi · yaklaşık $(Format-Boyut $bayt)" } else { 'Seçili kategori yok.' }
     $hazir = -not $script:Is -and -not $script:FarkliHesap
-    $UI.BtnTemizlikTum.IsEnabled = [bool]($hazir -and $UI.TemizlikGrid.Items.Count -gt 0)
+    $UI.BtnTemizlikTum.IsEnabled = [bool]($hazir -and @($UI.TemizlikGrid.Items | Where-Object { $_.Otomatik -and -not $_.Durum }).Count)
+    $UI.BtnTemizlikTekrar.IsEnabled = [bool]($hazir -and @($UI.TemizlikGrid.Items | Where-Object { $_.Kod -in $script:TemizlikTekrarKodlari }).Count)
     $UI.BtnTemizlikSecimYok.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
     $UI.BtnTemizlikUygula.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
 }
@@ -62,25 +76,32 @@ function Set-TemizlikTablosu($Sonuc) {
     $UI.TemizlikOzet.Text = if ($Sonuc.Kismi) {
         if (@($Sonuc.Kategoriler).Count) { "Taranabilen konumlarda yaklaşık $(Format-Boyut $bayt) temizlenebilir. Tarama tamamlanamadı." }
         else { 'Temizlik taraması tamamlanamadı; sonuç doğrulanamadı.' }
-    } elseif (@($Sonuc.Kategoriler).Count) { "Toplam yaklaşık $(Format-Boyut $bayt) temizlenebilir." }
+    } elseif (@($Sonuc.Kategoriler).Count) { "Taramada yaklaşık $(Format-Boyut $bayt) bulundu. Temizlemek istediğiniz kategorileri seçin." }
     else { 'Temizlenecek bir şey bulunmadı.' }
+    Set-AtlananAyrintilari $UI.TemizlikTaramaAyrinti $UI.TemizlikTaramaMetni $Sonuc.Atlananlar
     Update-TemizlikSecim
 }
 
 function Start-TemizlikTarama {
     if ($script:Is -or $script:FarkliHesap) { return }
     $UI.TemizlikGrid.ItemsSource = $null
-    $UI.TemizlikOzet.Text = 'Taranıyor...'
+    $UI.TemizlikOzet.Text = 'Silmeden taranıyor...'
+    Set-AtlananAyrintilari $UI.TemizlikTaramaAyrinti $UI.TemizlikTaramaMetni @()
+    Update-TemizlikSecim
     [void](Start-Is -Baslik 'Gelişmiş temizlik taraması' -Kod { $Sync.Sonuc = Find-TemizlikKategorileri } -Bitince { if ($Sync.Sonuc) { Set-TemizlikTablosu $Sync.Sonuc } })
 }
 
 function Get-TemizlikOnayMetni($Secili) {
     $bayt = ($Secili | Measure-Object -Property Bayt -Sum).Sum
     @(
-        "Şunlar KALICI olarak silinecek (yaklaşık $(Format-Boyut $bayt)):"
-        foreach ($s in $Secili) { "• $($s.Ad) ($($s.Boyut))" }
+        "Seçilen kategorilerdeki uygun dosyalar kalıcı olarak silinecek. Tarama tahmini: $(Format-Boyut $bayt)."
+        foreach ($s in $Secili) {
+            "• $($s.Ad) ($($s.Boyut))"
+            if ($s.Durum) { "  $($s.Durum)" }
+        }
         if ($Secili | Where-Object Kod -eq 'EskiWindows') { ''; 'Önceki Windows kurulumu silinince eski Windows sürümüne geri dönülemez. Bu işlem birkaç dakika sürebilir.' }
-        ''; 'Kullanımda olan dosyalar atlanır. Devam edilsin mi?'
+        if ($Secili | Where-Object Kod -eq 'GeriDonusum') { ''; 'Geri Dönüşüm Kutusu boşaltılınca buradaki dosyalar geri getirilemez.' }
+        ''; 'İşlemden önce seçilen kategoriler yeniden kontrol edilir. Devam edilsin mi?'
     ) -join "`n"
 }
 
@@ -91,19 +112,46 @@ function Start-SeciliTemizlik {
     if (-not (Confirm-Kutu -Tehlikeli (Get-TemizlikOnayMetni $secili))) { return }
     $UI.TemizlikGrid.ItemsSource = $null
     $UI.TemizlikOzet.Text = 'Temizleniyor...'
+    $UI.TemizlikSonucPanel.Visibility = 'Collapsed'
+    $script:TemizlikTekrarKodlari = @()
+    Set-AtlananAyrintilari $UI.TemizlikTaramaAyrinti $UI.TemizlikTaramaMetni @()
     [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -Parametre @($secili | ForEach-Object Kod) -Kod {
+        $disk = [IO.DriveInfo]::new($env:SystemDrive)
+        $once = try { $disk.TotalFreeSpace } catch { $null }
         $sonuc = Remove-TemizlikKategorileri -Kodlar $P
-        $Sync.Sonuc = [pscustomobject]@{ Islem=$sonuc; Tarama=(Find-TemizlikKategorileri) }
+        $sonra = try { $disk.TotalFreeSpace } catch { $null }
+        $fark = if ($null -ne $once -and $null -ne $sonra) { $sonra - $once }
+        $tarama = try { Find-TemizlikKategorileri } catch { $null }
+        $Sync.Sonuc = [pscustomobject]@{ Islem=$sonuc; Tarama=$tarama; BosAlanFarki=$fark }
     } -Bitince {
-        if ($Sync.Sonuc) {
-            Set-TemizlikTablosu $Sync.Sonuc.Tarama
-            $r = $Sync.Sonuc.Islem
-            $metin = "$(Format-Boyut $r.Bayt) yer açıldı ($($r.Silinen) dosya)."
-            if ($r.Atlanan) { $metin += "`n$($r.Atlanan) dosya kullanımda olduğu için atlandı." }
-            $notlar = @($r.Sonuclar | Where-Object Durum | ForEach-Object { "• $($_.Ad): $($_.Durum)" })
-            if ($notlar.Count) { $metin += "`n`n" + ($notlar -join "`n") }
-            Show-Kutu $metin
+        if (-not $Sync.Sonuc) { return }
+        $r = $Sync.Sonuc.Islem
+        $script:TemizlikTekrarKodlari = @($r.Sonuclar | Where-Object YenidenDenenebilir | ForEach-Object Kod)
+        if ($Sync.Sonuc.Tarama) { Set-TemizlikTablosu $Sync.Sonuc.Tarama }
+        else {
+            $UI.TemizlikOzet.Text = 'Kalan öğeler taranamadı. Listeyi yenilemek için Tara düğmesine basın.'
+            Update-TemizlikSecim
         }
+        $fark = $Sync.Sonuc.BosAlanFarki
+        $bosAlan = if ($null -eq $fark) { 'Sistem diskinin boş alanı ölçülemedi.' }
+        elseif ($fark -gt 0) { "Sistem diskinde ölçülen boş alan $(Format-Boyut $fark) arttı." }
+        elseif ($fark -lt 0) { "Sistem diskinde ölçülen boş alan $(Format-Boyut (-$fark)) azaldı." }
+        else { 'Sistem diskinin boş alanı değişmedi.' }
+        $UI.TemizlikSonucOzet.Text = "$bosAlan Silinen dosyaların hesaplanan boyutu: $(Format-Boyut $r.Bayt) ($($r.Silinen) dosya)."
+        $UI.TemizlikSonucMetni.Text = @(
+            foreach ($s in $r.Sonuclar) {
+                "$($s.Ad) — $(Format-Boyut $s.Bayt) silindi ($($s.Sayi) dosya), $($s.Atlanan) dosya atlandı."
+                if ($s.Durum) { "  $($s.Durum)" }
+                if ($s.YenidenDenenebilir) {
+                    if ($s.Kod -in @($Sync.Sonuc.Tarama.Kategoriler | ForEach-Object Kod)) { '  Kalan öğeler yeniden denenebilir.' }
+                    else { '  Yeniden denemek için önce tekrar tarayın.' }
+                }
+                foreach ($atlanan in $s.Atlananlar) { "  $($atlanan.Oge) — $($atlanan.Neden)" }
+                ''
+            }
+        ) -join "`n"
+        $UI.TemizlikSonucAyrinti.IsExpanded = [bool]@($r.Sonuclar | Where-Object { $_.Durum -or $_.Atlanan -or $_.Kismi }).Count
+        $UI.TemizlikSonucPanel.Visibility = 'Visible'
     })
 }
 function Get-SeciliArama {

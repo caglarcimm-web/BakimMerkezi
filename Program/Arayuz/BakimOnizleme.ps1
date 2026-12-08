@@ -127,7 +127,7 @@ function Start-BakimOnizlemeUygula {
         if ($P.Temizlik.Count) {
             try {
                 $r = Remove-TemizlikKategorileri -Kodlar @($P.Temizlik | ForEach-Object Kod)
-                $rapor += "$(Format-Boyut $r.Bayt) yer açıldı ($($r.Silinen) dosya silindi, $($r.Atlanan) dosya kullanımda olduğu için atlandı)."
+                $rapor += "Silinen dosyaların hesaplanan boyutu $(Format-Boyut $r.Bayt) ($($r.Silinen) dosya). $($r.Atlanan) dosya atlandı."
                 foreach ($oge in $r.Atlananlar) { Add-AtlananKayit $atlananlar $oge.Oge $oge.Neden }
             } catch { $rapor += 'Temizlik tamamlanamadı. Kalan dosyalar için yeniden tarayın.' }
         }

@@ -224,21 +224,23 @@ namespace Uptoday {
         static long Ticks(System.Runtime.InteropServices.ComTypes.FILETIME t) {
             return DateTime.FromFileTimeUtc(((long)t.dwHighDateTime << 32) | (uint)t.dwLowDateTime).Ticks;
         }
-        public static bool Remove(string path, long bytes, long write, long creation) {
+        public static int Remove(string path, long bytes, long write, long creation) {
             using (SafeFileHandle h = CreateFile(path, 0x10080, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero)) {
-                if (h.IsInvalid) return false;
+                if (h.IsInvalid) return Marshal.GetLastWin32Error();
                 StringBuilder resolved = new StringBuilder(32768);
                 uint n = GetFinalPathNameByHandle(h, resolved, (uint)resolved.Capacity, 0);
-                if (n == 0 || n >= resolved.Capacity) return false;
+                if (n == 0 || n >= resolved.Capacity) return -1;
                 string real = resolved.ToString();
-                if (!real.StartsWith(@"\\?\", StringComparison.Ordinal)) return false;
-                if (!String.Equals(real.Substring(4), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) return false;
+                if (!real.StartsWith(@"\\?\", StringComparison.Ordinal)) return -1;
+                if (!String.Equals(real.Substring(4), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) return -1;
                 Info i;
-                if (!GetFileInformationByHandle(h, out i)) return false;
+                if (!GetFileInformationByHandle(h, out i)) return -1;
                 const uint forbidden = 0x1 | 0x4 | 0x10 | 0x400 | 0x1000;
-                if ((i.Attributes & forbidden) != 0 || i.Links != 1 || (((long)i.SizeHigh << 32) | i.SizeLow) != bytes || Ticks(i.Write) != write || Ticks(i.Creation) != creation) return false;
+                if ((i.Attributes & forbidden) != 0 || i.Links != 1) return -2;
+                if ((((long)i.SizeHigh << 32) | i.SizeLow) != bytes || Ticks(i.Write) != write || Ticks(i.Creation) != creation) return -3;
                 Disposition d = new Disposition { DeleteFile=1 };
-                return SetFileInformationByHandle(h, 4, ref d, (uint)Marshal.SizeOf(typeof(Disposition)));
+                if (SetFileInformationByHandle(h, 4, ref d, (uint)Marshal.SizeOf(typeof(Disposition)))) return 0;
+                return Marshal.GetLastWin32Error();
             }
         }
     }
