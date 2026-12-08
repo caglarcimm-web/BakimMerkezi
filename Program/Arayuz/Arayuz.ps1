@@ -342,6 +342,7 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
     Update-KalintiSilDugmesi
     Update-TemizlikSecim
+    Update-UygulamaTekrar
     Update-KuruluSecim
     Update-GereksizSecim
     Update-BakimOnizlemeSecim
@@ -546,6 +547,7 @@ $UI.AyrintiGoster.Add_Click({
 
 $UI.BtnUygulamaTara.Add_Click({     Invoke-Guvenli { Start-UygulamaTarama } })
 $UI.BtnUygulamaGuncelle.Add_Click({ Invoke-Guvenli { Start-SeciliGuncelleme } })
+$UI.BtnUygulamaTekrar.Add_Click({ Invoke-Guvenli { Select-UygulamaTekrar } })
 $UI.BtnKuruluTara.Add_Click({ Invoke-Guvenli { Start-KuruluTarama } })
 $UI.BtnKuruluKaldir.Add_Click({ Invoke-Guvenli { Start-KuruluKaldir } })
 $UI.BtnKuruluKalinti.Add_Click({ Invoke-Guvenli { Start-KuruluKalinti } })

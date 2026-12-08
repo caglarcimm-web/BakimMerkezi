@@ -42,13 +42,15 @@ function Get-WingetTablosu {
     $sutun = @([regex]::Matches($satirlar[$no], '\S+') | ForEach-Object Index)
     if ($sutun.Count -lt 4) { throw 'winget tablo biçimi tanınmadı.' }
     $pAd, $pId, $pVer, $pAv = $sutun[0..3]; $pSrc = if ($sutun.Count -ge 5) { $sutun[4] } else { -1 }
-    foreach ($s in $satirlar[($no + 2)..($satirlar.Count - 1)]) {
+    for ($i = $no + 2; $i -lt $satirlar.Count; $i++) {
+        $s = $satirlar[$i]
         if (-not $s.Trim()) { break }   # tablo boş satırda biter; sonrası özet ve "açık hedefleme gerekenler" bölümü
         if ($s.Length -le $pAv -or $s -match '^-+\s*$') { continue }
         $id = $s.Substring($pId, $pVer - $pId).Trim()
         if (-not $id -or $id.Contains(' ') -or $id.EndsWith([string][char]0x2026)) { continue }
         $yeni = if ($pSrc -gt 0 -and $s.Length -gt $pSrc) { $s.Substring($pAv, $pSrc - $pAv).Trim() } else { $s.Substring($pAv).Trim() }
-        [pscustomobject]@{ Id = $id; Ad = $s.Substring($pAd, $pId - $pAd).Trim(); Kurulu = $s.Substring($pVer, $pAv - $pVer).Trim(); Yeni = $yeni; Kaynak = 'winget' }
+        $kaynak = if ($pSrc -gt 0 -and $s.Length -gt $pSrc) { $s.Substring($pSrc).Trim() } else { '' }
+        [pscustomobject]@{ Id = $id; Ad = $s.Substring($pAd, $pId - $pAd).Trim(); Kurulu = $s.Substring($pVer, $pAv - $pVer).Trim(); Yeni = $yeni; Kaynak = $kaynak }
     }
 }
 
@@ -73,17 +75,77 @@ function Get-UygulamaTaramaSonucu {
     }
 }
 
+function Invoke-UygulamaGuncelleme {
+    param([Parameter(Mandatory)][string]$Id, [string]$Ad = $Id, [string]$Kaynak, [string]$Surum)
+    $engel = Get-BakimAdimiEngeli 'Uygulama' (Get-BakimDurumu)
+    if ($engel) {
+        Uyari "Uygulama güncellemesi ertelendi: $engel"
+        return [pscustomobject]@{ Durum='Atlandı'; Neden=$engel; YenidenDenenebilir=$true }
+    }
+    $yol = Get-WingetYolu
+    if (-not $yol) { return [pscustomobject]@{ Durum='Atlandı'; Neden='WinGet bulunamadı.'; YenidenDenenebilir=$true } }
+    Bilgi "Güncelleniyor: $Ad"
+    $arguman = @('upgrade', '--id', $Id, '--exact', '--silent',
+        '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+    if ($Kaynak) { $arguman += @('--source', $Kaynak) }
+    if ($Surum) { $arguman += @('--version', $Surum) }
+    $kod = Invoke-Harici $yol $arguman
+    if ($null -ne $kod -and $kod -eq 0) {
+        Tamam "Güncellendi: $Ad"
+        return [pscustomobject]@{ Durum='Güncellendi'; Neden='WinGet kurulumu başarıyla tamamladı.'; YenidenDenenebilir=$false }
+    }
+    if ($kod -eq $script:WingetGuncelYok) {
+        Bilgi "Uygulanabilir güncelleme kalmadı: $Ad"
+        return [pscustomobject]@{ Durum='Güncelleme yok'; Neden='WinGet uygulanabilir güncelleme bulamadı.'; YenidenDenenebilir=$false }
+    }
+    $neden = if ($null -eq $kod -or $kod -eq -1) { 'WinGet başlatılamadı. Windows uygulama yükleyicisini kontrol edin.' }
+    elseif (('{0:X8}' -f $kod) -in '80072EE2','80072EE7','80072EFD','80072EFE') {
+        "WinGet ağ bağlantısını tamamlayamadı (kod $kod). Bağlantınızı kontrol edin."
+    } else { "WinGet kurulumu tamamlayamadı (kod $kod). Ayrıntılar işlem kaydında." }
+    Uyari "$Ad — $neden"
+    [pscustomobject]@{ Durum='Başarısız'; Neden=$neden; YenidenDenenebilir=$true }
+}
+
 function Update-Uygulama {
     param([Parameter(Mandatory)][string]$Id, [string]$Ad = $Id)
-    $engel = Get-BakimAdimiEngeli 'Uygulama' (Get-BakimDurumu)
-    if ($engel) { Uyari "Uygulama güncellemesi ertelendi: $engel"; return $false }
-    Bilgi "Güncelleniyor: $Ad"
-    $kod = Invoke-Harici (Get-WingetYolu) @('upgrade', '--id', $Id, '--exact', '--silent',
-            '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
-    if ($kod -eq 0) { Tamam "Güncellendi: $Ad"; return $true }
-    if ($kod -eq $script:WingetGuncelYok) { Tamam "Zaten güncel: $Ad"; return $true }
-    Uyari "Güncellenemedi: $Ad (kod $kod). Program açıksa kapatıp tekrar deneyin."
-    return $false
+    (Invoke-UygulamaGuncelleme -Id $Id -Ad $Ad).Durum -in 'Güncellendi','Güncelleme yok'
+}
+
+function Invoke-SeciliUygulamaGuncellemeleri {
+    param([Parameter(Mandatory)][object[]]$Secilenler)
+    $tarama = Get-UygulamaTaramaSonucu
+    $taramaNedeni = switch ($tarama.Durum) {
+        'Tamam' { $null }
+        'WingetYok' { 'WinGet bulunamadı. Windows uygulama yükleyicisini kontrol edin.' }
+        'Baglanti' { 'Güncelleme doğrulanamadı. İnternet bağlantınızı kontrol edin.' }
+        default { 'Güncelleme listesi doğrulanamadı. İşlem kaydını kontrol edin.' }
+    }
+    foreach ($aday in $Secilenler) {
+        $islem = [pscustomobject]@{ Durum='Atlandı'; Neden=$taramaNedeni; YenidenDenenebilir=[bool]$taramaNedeni }
+        if (-not $taramaNedeni) {
+            $eslesen = @($tarama.Liste | Where-Object {
+                $_.Id -eq $aday.Id -and $_.Kaynak -eq $aday.Kaynak -and $_.Kurulu -eq $aday.Kurulu -and $_.Yeni -eq $aday.Yeni
+            })
+            if ($aday.Id -notmatch '^[^\s"\x00-\x1f]+$' -or $aday.Id.StartsWith('-') -or
+                $aday.Kaynak -notmatch '^[^\s"\x00-\x1f]+$' -or $aday.Kaynak.StartsWith('-') -or
+                $aday.Yeni -notmatch '^[^\s"\x00-\x1f]+$' -or $aday.Yeni.StartsWith('-') -or $aday.Yeni -eq 'Unknown') {
+                $islem.Neden = 'Paket kimliği, kaynağı veya hedef sürümü doğrulanamadı.'
+            } elseif ($eslesen.Count -ne 1) {
+                $islem.Neden = 'Önizlemedeki paket, kaynak ve sürümler güncel taramada eşleşmedi. Yeni listeyi gözden geçirin.'
+            } else {
+                try { $islem = Invoke-UygulamaGuncelleme -Id $aday.Id -Ad $aday.Ad -Kaynak $aday.Kaynak -Surum $aday.Yeni }
+                catch {
+                    $islem.Durum = 'Başarısız'
+                    $islem.Neden = "Güncelleme tamamlanamadı: $($_.Exception.Message)"
+                    $islem.YenidenDenenebilir = $true
+                }
+            }
+        }
+        [pscustomobject]@{
+            Id=$aday.Id; Ad=$aday.Ad; Kaynak=$aday.Kaynak; Kurulu=$aday.Kurulu; Yeni=$aday.Yeni
+            Durum=$islem.Durum; Neden=$islem.Neden; YenidenDenenebilir=$islem.YenidenDenenebilir
+        }
+    }
 }
 
 function Invoke-UygulamaBakimi {

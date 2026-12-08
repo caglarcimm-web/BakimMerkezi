@@ -919,6 +919,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <Border Style="{StaticResource Kart}" Margin="0,0,0,10">
                     <Grid>
@@ -938,10 +939,10 @@
                                     <TextBlock Text="Tara"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="BtnUygulamaGuncelle" AutomationProperties.Name="Seçilenleri Güncelle" Style="{StaticResource AnaDugme}">
+                            <Button x:Name="BtnUygulamaGuncelle" AutomationProperties.Name="Seçilen güncellemeleri önizle" Style="{StaticResource AnaDugme}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock FontFamily="{StaticResource Ikon}" Text="&#xE896;" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Seçilenleri Güncelle"/>
+                                    <TextBlock Text="Önizle ve güncelle"/>
                                 </StackPanel>
                             </Button>
                         </StackPanel>
@@ -962,9 +963,20 @@
                             <DataGridTextColumn Header="Kurulu sürüm" Binding="{Binding Kurulu}" Width="*" IsReadOnly="True"/>
                             <DataGridTextColumn Header="Yeni sürüm" Binding="{Binding Yeni}" Width="*" IsReadOnly="True"/>
                             <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="80" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="Kaynak" Binding="{Binding Kaynak}" Width="95" IsReadOnly="True"/>
                             <DataGridTextColumn Header="Id" Binding="{Binding Id}" Width="2*" IsReadOnly="True"/>
                         </DataGrid.Columns>
                     </DataGrid>
+                </Border>
+                <Border Grid.Row="2" x:Name="UygulamaSonucPanel" Style="{StaticResource Kart}" Visibility="Collapsed" Margin="0,8,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Son güncelleme sonucu" Style="{StaticResource KartBaslik}"/>
+                        <TextBlock x:Name="UygulamaSonucOzet" TextWrapping="Wrap"/>
+                        <Expander x:Name="UygulamaSonucAyrinti" Header="Uygulamalar ve işlem nedenleri" Margin="0,6,0,0">
+                            <TextBox x:Name="UygulamaSonucMetni" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="130" VerticalScrollBarVisibility="Auto"/>
+                        </Expander>
+                        <Button x:Name="BtnUygulamaTekrar" Content="Yeniden denenebilenleri seç" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left" Margin="0,8,0,0" IsEnabled="False"/>
+                    </StackPanel>
                 </Border>
             </Grid>
 
