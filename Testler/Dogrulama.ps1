@@ -63,6 +63,15 @@ foreach ($giris in 'Program\Uptoday.ps1', 'Program\Kurulum.ps1') {
     if ($ilk -notmatch '^\$env:PSModulePath = ') { throw "Modul yolu ilk satirda sinirlanmiyor: $giris" }
 }
 if (Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | Select-String -Pattern "&\s*winget|'winget\.exe'\s*@\(|Get-Command\s+winget") { throw 'winget PATH uzerinden cagriliyor.' }
+# Kurulu programların adı programa benzemeyen veri klasörleri "silinebilir" görünmemeli
+& (Get-Module UptodayMotoru) {
+    $kurulu = @('Microsoft Visual Studio Code', 'Node.js', 'IntelliJ IDEA Community Edition', 'JetBrains s.r.o.')
+    foreach ($ad in 'Code', 'npm', 'npm-cache', 'JetBrains') {
+        if (-not (Get-KlasorKorumaNedeni -Yol "C:\UptodayTestYok\AppData\Roaming\$ad" -KurulumKlasorleri $kurulu)) { throw "Kurulu programin veri klasoru silinebilir gorunuyor: $ad" }
+    }
+    if (Get-KlasorKorumaNedeni -Yol 'C:\UptodayTestYok\AppData\Roaming\EskiOyun' -KurulumKlasorleri $kurulu) { throw 'Kaldirilmis programin kalintisi korunuyor.' }
+    if (Get-KlasorKorumaNedeni -Yol 'C:\UptodayTestYok\AppData\Roaming\npm' -KurulumKlasorleri @('Microsoft Visual Studio Code')) { throw 'Node.js yokken npm klasoru korunuyor.' }
+}
 $modul = Get-Module UptodayMotoru
 & $modul {
     # winget yalnızca korumalı WindowsApps klasöründen kabul edilir
