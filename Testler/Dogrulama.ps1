@@ -304,6 +304,32 @@ try {
     [IO.Directory]::Delete($cleanupRoot)
 }
 Write-Host 'Isolated advanced cleanup passed.'
+
+& (Get-Module UptodayMotoru) {
+    $var = $true
+    $ag = $false
+    $kip = 'Bos'
+    function Test-Winget { $var }
+    function Test-UygulamaAgBaglantisi { $ag }
+    function Get-UygulamaGuncellemeleri {
+        if (-not $ag) { throw 'Unexpected WinGet invocation without a network interface.' }
+        switch ($kip) {
+            'Dns' { throw [ComponentModel.Win32Exception]::new([int]0x80072EE7, 'Test: DNS') }
+            'Kaynak' { throw 'Test: kaynak okunamadi.' }
+        }
+    }
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'Baglanti') { throw 'Offline scan attempted WinGet.' }
+    $var = $false
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'WingetYok') { throw 'Missing WinGet status lost.' }
+    $var = $true; $ag = $true; $kip = 'Dns'
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'Baglanti') { throw 'DNS failure misclassified.' }
+    $kip = 'Kaynak'
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'Denetlenemedi') { throw 'Other scan failure misclassified.' }
+    $kip = 'Bos'
+    $sonuc = Get-UygulamaTaramaSonucu
+    if ($sonuc.Durum -ne 'Tamam' -or $sonuc.Liste.Count -ne 0) { throw 'Empty successful scan was treated as a failure.' }
+}
+Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinGet, other failures and successful empty result.'
 # Tek kopya kilidi: yonetici izinleriyle acilir, baska is parcacigi ayni kilidi alamaz (sistemde kalici bir sey olusturmaz)
 $baslaticiAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $kok 'Program\Uptoday.ps1'), [ref]$null, [ref]$null)
 $kilitFn = $baslaticiAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Open-TekKopyaKilidi' }, $true)
