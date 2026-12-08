@@ -251,6 +251,7 @@ function Start-Is {
     param([string]$Baslik, [scriptblock]$Kod, $Parametre = $null, [scriptblock]$Bitince = $null)
     if ($script:Is) { Show-Kutu 'Şu anda başka bir işlem sürüyor. Lütfen bitmesini bekleyin.' 'Warning'; return $false }
 
+    if ($Baslik -in $script:DurumDegistirenIsler -and $Baslik -ne 'Bakım önizlemesi uygulanıyor') { Reset-BakimOnizleme }
     $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.Parametre = $Parametre; $Sync.WingetYok = $false
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
@@ -281,6 +282,7 @@ function Stop-Is {
 
 # Durdurulan / hata veren işin sayfasında "taranıyor..." yazısı takılı kalmasın: iş başlığı -> özet metni
 $script:IsOzetleri = @{
+    'Bakım önizlemesi' = 'BakimOnizlemeMetni'; 'Bakım önizlemesi uygulanıyor' = 'BakimOnizlemeMetni'
     'Uygulamalar taranıyor' = 'UygulamaOzet'; 'Uygulamalar güncelleniyor' = 'UygulamaOzet'
     'Kurulu uygulamalar taranıyor' = 'KuruluOzet'; 'Uygulama kaldırılıyor' = 'KuruluOzet'
     'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
@@ -288,7 +290,7 @@ $script:IsOzetleri = @{
     'Başlangıç programları okunuyor' = 'BaslangicOzet'; 'Sistem denetimi' = 'SistemDenetimOzet'
 }
 # Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
-$script:DurumDegistirenIsler = @('Bakım', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Klasör siliniyor', 'Başlangıç kalıntısı kaldırılıyor')
+$script:DurumDegistirenIsler = @('Bakım', 'Bakım önizlemesi uygulanıyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Klasör siliniyor', 'Başlangıç kalıntısı kaldırılıyor')
 
 function Complete-Is {
     $is = $script:Is
@@ -330,7 +332,7 @@ function Complete-Is {
     if (-not $script:Is -and $UI.SayfaGenel.IsVisible -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti }
 }
 
-$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnBakimTara', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
                            'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnHataTest', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
@@ -339,6 +341,7 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     Update-TemizlikSecim
     Update-KuruluSecim
     Update-GereksizSecim
+    Update-BakimOnizlemeSecim
     # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
@@ -803,6 +806,7 @@ Devam edilsin mi?')) { return }
 }
 
 . (Join-Path $PSScriptRoot 'BakimSonuclari.ps1')
+. (Join-Path $PSScriptRoot 'BakimOnizleme.ps1')
 
 # ------------------------------------------------------------ Uygulamalar -------
 $script:UygulamaTablosu = $null
@@ -1522,7 +1526,7 @@ $Pencere.Add_PreviewKeyDown({
 # Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
 # uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
 $script:FarkliHesap = $null
-$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti')
+$script:KisiselDugmeler = @('BtnBakimTara', 'BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti')
 function Test-HesapUyumu {
     $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -Property UserName -ErrorAction Stop).UserName)" } catch { '' }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name
