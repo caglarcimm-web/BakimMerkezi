@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.6.2   (eski adı: Bilgisayar Bakım Merkezi)
+﻿UPTODAY - Sürüm 5.6.3   (eski adı: Bilgisayar Bakım Merkezi)
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
