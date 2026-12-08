@@ -5,7 +5,10 @@ function ConvertTo-Html2([string]$Metin) { [System.Net.WebUtility]::HtmlEncode($
 
 function Write-BakimRaporu {
     param($Sonuc)
-    $yol = Join-Path (Get-RaporKlasoru) "Rapor_$(Get-Date -Format 'yyyy-MM-dd_HH-mm-ss').html"
+    $ad = "Rapor_$(Get-Date -Format 'yyyy-MM-dd_HH-mm-ss')"
+    $yol = Join-Path (Get-RaporKlasoru) "$ad.html"
+    # Aynı saniyede ikinci rapor öncekinin üzerine yazmasın
+    for ($n = 2; [IO.File]::Exists($yol); $n++) { $yol = Join-Path (Get-RaporKlasoru) "$ad-$n.html" }
     $renk   = @{ OK = '#16a34a'; UYARI = '#d97706'; HATA = '#dc2626'; NOT = '#7c3aed' }
     $etiket = @{ OK = 'Tamam'; UYARI = 'Uyarı'; HATA = 'Hata'; NOT = 'Bilgi' }
 
@@ -35,8 +38,10 @@ code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
                 'Hata bildirildi' { "$($adim.Ad) adımındaki hatayı inceleyin. Nedeni giderdikten sonra bu adımı yeniden çalıştırın." }
                 'Ertelendi' { "$($adim.Ad) — $($adim.Neden)" }
                 'Uyarıyla tamamlandı' { "$($adim.Ad) için aşağıdaki uyarıları inceleyin." }
+                'Tarama tamamlanamadı' { "$($adim.Ad) taraması tamamlanamadı; güncellemeler kontrol edilmedi. Bakımı daha sonra yeniden çalıştırın veya Ayarlar > Windows Update'ten denetleyin." }
             }
         }
+        if ($Sonuc.IstegeBagliSurucu) { "İsteğe bağlı $($Sonuc.IstegeBagliSurucu) sürücü güncellemesini Uygulamalar > Sürücüler sekmesinden inceleyebilirsiniz." }
         if ($Sonuc.Bekleyen.Count) { 'Uygulamalar ekranında bekleyen güncellemeleri inceleyip kurmak istediklerinizi seçin.' }
         if ($Sonuc.Atlananlar.Count) { 'Atlananlar listesinde her öğenin nedenini kontrol edin.' }
     )

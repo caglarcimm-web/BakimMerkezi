@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.6.24'
+$script:Surum   = '5.6.25'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\Uptoday)
 $script:Cikis   = $null
@@ -37,6 +37,7 @@ $script:WingetGuncelYok = -1978335189   # 0x8A15002B: uygulanabilir güncelleme 
 . (Join-Path $PSScriptRoot 'TamBakim.ps1')
 . (Join-Path $PSScriptRoot 'Rapor.ps1')
 . (Join-Path $PSScriptRoot 'Araclar.ps1')
+. (Join-Path $PSScriptRoot 'DiskAlani.ps1')
 . (Join-Path $PSScriptRoot 'GereksizUygulamalar.ps1')
 . (Join-Path $PSScriptRoot 'Zamanlama.ps1')
 . (Join-Path $PSScriptRoot 'Baslangic.ps1')

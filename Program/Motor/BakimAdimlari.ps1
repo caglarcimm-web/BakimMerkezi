@@ -28,7 +28,12 @@ function Invoke-WindowsUpdate {
 
         Bilgi 'Güncellemeler aranıyor (birkaç dakika sürebilir)...'
         $sonuc = $oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0")
-        if ($sonuc.ResultCode -ne 2) { Uyari "Windows Update taraması tam doğrulanamadı (kod $($sonuc.ResultCode))."; return }
+        if ($sonuc.ResultCode -ne 2) {
+            # Sonuç listesi eksik olabilir; "güncel" denmez, adım ayrı bir durumla raporlanır
+            $script:AdimDurumu = 'Tarama tamamlanamadı'
+            Uyari "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode)); güncellemeler kontrol edilmedi. Bakımı daha sonra yeniden çalıştırın veya Ayarlar > Windows Update'ten denetleyin."
+            return
+        }
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl
         $istegeBagliSurucu = 0
         foreach ($g in $sonuc.Updates) {
@@ -39,8 +44,13 @@ function Invoke-WindowsUpdate {
             [void]$liste.Add($g)
         }
         # Üretici sürücüleri çoğu zaman isteğe bağlı gelir; mevcut sürücünün yerine geçebileceği için sormadan kurulmaz
-        if ($istegeBagliSurucu) { Bildir "$istegeBagliSurucu isteğe bağlı sürücü güncellemesi var. Otomatik kurulmadı; Uygulamalar > Sürücüler sekmesinden inceleyip seçtiklerinizi kurabilirsiniz." }
-        if ($liste.Count -eq 0) { Tamam 'Windows güncel, yüklenecek güncelleme yok.'; return }
+        $script:BakimIstegeBagliSurucu = $istegeBagliSurucu
+        if ($liste.Count -eq 0) {
+            if ($istegeBagliSurucu) { Tamam "Zorunlu Windows güncellemeleri tamam. İsteğe bağlı $istegeBagliSurucu sürücü güncellemesini Uygulamalar > Sürücüler sekmesinden inceleyebilirsiniz." }
+            else { Tamam 'Windows güncel, yüklenecek güncelleme yok.' }
+            return
+        }
+        if ($istegeBagliSurucu) { Bildir "$istegeBagliSurucu isteğe bağlı sürücü güncellemesi otomatik kurulmadı; Uygulamalar > Sürücüler sekmesinden inceleyebilirsiniz." }
 
         Bilgi "$($liste.Count) güncelleme indiriliyor..."
         $indirici = $oturum.CreateUpdateDownloader()

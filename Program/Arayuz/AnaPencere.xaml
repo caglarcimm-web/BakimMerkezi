@@ -1280,7 +1280,68 @@
                         </Grid>
                     </Border>
                 </TabItem>
-                <TabItem x:Name="AracSekmeKalinti" Header="Program ve kalıntı">
+                <TabItem x:Name="AracSekmeDisk" Header="Disk alanı">
+                    <Border Style="{StaticResource Kart}" Margin="6">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Disk alanı çözümleyici" Style="{StaticResource KartBaslik}"/>
+                                <TextBlock Text="Bir sürücüde yeri neyin kapladığını gösterir: en büyük klasörler, büyük dosyalar, İndirilenler'deki eski kurulum dosyaları ve muhtemel kopyalar. Çözümleme hiçbir şeyi silmez. Bir klasörün içine girmek için çift tıklayın." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <WrapPanel>
+                                    <ComboBox x:Name="DiskSurucuSecim" DisplayMemberPath="Metin" Width="300" Margin="0,0,8,0" AutomationProperties.Name="Çözümlenecek sürücü"/>
+                                    <Button x:Name="BtnDiskCozumle" Content="Çözümle" Style="{StaticResource AnaDugme}"/>
+                                    <Button x:Name="BtnDiskUst" Content="Üst klasöre çık" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="DiskCozumOzet" Text="Henüz çözümlenmedi. Büyük bir sürücü bir iki dakika sürebilir." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                                <ProgressBar x:Name="DiskDoluluk" Style="{StaticResource DiskCubugu}" Maximum="100" Visibility="Collapsed" Margin="0,0,0,4"/>
+                                <TextBlock x:Name="DiskYol" Style="{StaticResource Soluk}" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+                            </StackPanel>
+                            <TabControl Grid.Row="1" x:Name="DiskSekmeler">
+                                <TabItem x:Name="DiskSekmeKlasor" Header="Klasörler">
+                                    <DataGrid x:Name="DiskKlasorGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Ad" Binding="{Binding Ad}" Width="2*"/>
+                                            <DataGridTextColumn Header="Boyut" Binding="{Binding Boyut}" SortMemberPath="Bayt" Width="95"/>
+                                            <DataGridTemplateColumn Header="Pay" SortMemberPath="Bayt" Width="130">
+                                                <DataGridTemplateColumn.CellTemplate>
+                                                    <DataTemplate>
+                                                        <Grid>
+                                                            <ProgressBar Style="{StaticResource DiskCubugu}" Maximum="100" Value="{Binding Oran, Mode=OneWay}" VerticalAlignment="Center"/>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </DataGridTemplateColumn.CellTemplate>
+                                            </DataGridTemplateColumn>
+                                            <DataGridTextColumn Header="%" Binding="{Binding Yuzde}" SortMemberPath="Bayt" Width="50"/>
+                                            <DataGridTextColumn Header="Dosya" Binding="{Binding Sayi}" Width="75"/>
+                                            <DataGridTextColumn Header="Son değişiklik" Binding="{Binding Tarih}" SortMemberPath="SonDegisiklik" Width="105"/>
+                                            <DataGridTextColumn Header="Not" Binding="{Binding Not}" Width="2*"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </TabItem>
+                                <TabItem x:Name="DiskSekmeDosya" Header="Büyük ve gereksiz dosyalar">
+                                    <DataGrid x:Name="DiskDosyaGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Neden listelendi?" Binding="{Binding Tur}" Width="150"/>
+                                            <DataGridTextColumn Header="Ad" Binding="{Binding Ad}" Width="2*"/>
+                                            <DataGridTextColumn Header="Boyut" Binding="{Binding Boyut}" SortMemberPath="Bayt" Width="95"/>
+                                            <DataGridTextColumn Header="Son değişiklik" Binding="{Binding Tarih}" SortMemberPath="SonDegisiklik" Width="105"/>
+                                            <DataGridTextColumn Header="Not" Binding="{Binding Not}" Width="2*"/>
+                                            <DataGridTextColumn Header="Konum" Binding="{Binding Klasor}" Width="3*"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </TabItem>
+                            </TabControl>
+                            <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                                <TextBlock x:Name="DiskSecim" Text="" Style="{StaticResource Soluk}" TextWrapping="Wrap"/>
+                                <WrapPanel Margin="0,6,0,0">
+                                    <Button x:Name="BtnDiskKonumAc" Content="Konumu aç" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
+                                    <Button x:Name="BtnDiskTasi" Content="Geri Dönüşüm Kutusuna taşı" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </TabItem>
+                <TabItem x:Name="AracSekmeKalinti" Header="Kalıntılar">
                     <Border Style="{StaticResource Kart}" Margin="6">
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
