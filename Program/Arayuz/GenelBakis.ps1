@@ -135,7 +135,7 @@ function Update-GenelBakis($o) {
     $UI.PuanMetin.Foreground = Get-Firca $renk
     $UI.PuanBaslik.Text = $baslik
     $sayi = @($o.Oneriler).Count
-    $eksik = ($null -eq $o.DefenderAcik) -or (-not @($o.FizikselDisk).Count) -or (@($o.FizikselDisk | Where-Object { $_.Saglik -notin 'Healthy','Warning','Unhealthy' }).Count -gt 0)
+    $eksik = ($null -eq $o.DefenderAcik -and -not $o.DigerAntivirus) -or (-not @($o.FizikselDisk).Count) -or (@($o.FizikselDisk | Where-Object { $_.Saglik -notin 'Healthy','Warning','Unhealthy' }).Count -gt 0)
     $UI.PuanAciklama.Text = if ($sayi) { "$sayi dikkat edilmesi gereken durum var." } else { 'Denetlenen alanlarda dikkat gerektiren durum görülmedi.' }
     if ($eksik) { $UI.PuanAciklama.Text += ' Bazı sağlık bilgileri doğrulanamadı.' }
     if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'İncelenecek durumlar var' }
@@ -173,7 +173,8 @@ function Update-GenelBakis($o) {
 
     # Güvenlik ve durum
     $UI.DurumPanel.Children.Clear()
-    if ($null -eq $o.DefenderAcik) { $mod = if ($o.DefenderModu -match 'Passive') { 'Pasif mod' } else { 'Doğrulanamadı' }; $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Windows Defender' $mod)) | Out-Null }
+    if ($o.DefenderAcik -ne $true -and $o.DigerAntivirus) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#16A34A' 'Antivirüs' $o.DigerAntivirus)) | Out-Null }
+    elseif ($null -eq $o.DefenderAcik) { $mod = if ($o.DefenderModu -match 'Passive') { 'Pasif mod' } else { 'Doğrulanamadı' }; $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Windows Defender' $mod)) | Out-Null }
     elseif ($o.DefenderAcik)       { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#16A34A' 'Windows Defender' 'Açık')) | Out-Null }
     else                           { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#DC2626' 'Windows Defender' 'KAPALI')) | Out-Null }
     if ($null -ne $o.DefenderImzaGun) {
@@ -182,7 +183,9 @@ function Update-GenelBakis($o) {
     }
     if ($o.YenidenBaslat) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#D97706' 'Yeniden başlatma' 'Bekleniyor')) | Out-Null }
     else                  { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#16A34A' 'Yeniden başlatma' 'Gerekmiyor')) | Out-Null }
-    if ($o.Haftalik.Kurulu) {
+    if ($o.Haftalik.Kurulu -and -not $o.Haftalik.Etkin) {
+        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#D97706' 'Haftalık otomatik bakım' 'Devre dışı')) | Out-Null
+    } elseif ($o.Haftalik.Kurulu) {
         $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#16A34A' 'Haftalık otomatik bakım' "Açık · $(Get-GunAdi $o.Haftalik.Gun) $($o.Haftalik.Saat)")) | Out-Null
     } else {
         $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#6B7280' 'Haftalık otomatik bakım' 'Kapalı')) | Out-Null

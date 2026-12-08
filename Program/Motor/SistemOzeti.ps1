@@ -87,6 +87,16 @@ function Get-SistemOzeti {
         if ($defModu -eq 'Normal' -and $null -ne $mp.RealTimeProtectionEnabled) { $defAcik = [bool]$mp.RealTimeProtectionEnabled }
         if ($null -ne $defAcik -and $mp.AntivirusSignatureLastUpdated) { $defImzaGun = [int]((Get-Date) - $mp.AntivirusSignatureLastUpdated).TotalDays }
     } catch {}
+    # Defender açık değilse Windows Güvenlik Merkezi'nde etkin başka bir antivirüs var mı? (varsa koruma kapalı sayılmaz)
+    $digerAntivirus = $null
+    if ($defAcik -ne $true) {
+        try {
+            $digerAntivirus = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop |
+                Where-Object { $_.displayName -notmatch 'Windows Defender|Microsoft Defender' -and ((([int]$_.productState) -shr 12) -band 0xF) -eq 1 } |
+                ForEach-Object { "$($_.displayName)" }) -join ', '
+            if (-not $digerAntivirus) { $digerAntivirus = $null }
+        } catch {}
+    }
 
     $ekranKartlari = @(Get-CimInstance Win32_VideoController | ForEach-Object {
         $tarih = if ($_.DriverDate) { $_.DriverDate.ToString('dd.MM.yyyy') } else { '?' }
@@ -115,6 +125,7 @@ function Get-SistemOzeti {
         FizikselDisk   = $fiziksel
         DefenderAcik   = $defAcik
         DefenderModu   = $defModu
+        DigerAntivirus = $digerAntivirus
         DefenderImzaGun = $defImzaGun
         YenidenBaslat  = Test-YenidenBaslatmaBekliyor
         SonBakim       = Get-SonBakimDurumu
@@ -141,7 +152,7 @@ function Set-SaglikPuani($o) {
         if ($alan -eq 'Kritik') { $puan -= 15; $oneri.Add("$($d.Harf) sürücüsünde kritik boş alan: $($d.BosGB) GB.") }
         elseif ($alan -eq 'Az') { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor ($($d.BosGB) GB boş).") }
     }
-    if ($o.DefenderAcik -eq $false) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
+    if ($o.DefenderAcik -eq $false -and -not $o.DigerAntivirus) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
     if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
     if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
     if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) { $oneri.Add('Anlık bellek kullanımı yüksek. Görev Yöneticisi üzerinden kullanılan uygulamaları kontrol edin.') }

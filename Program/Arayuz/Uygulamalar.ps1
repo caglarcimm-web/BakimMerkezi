@@ -2,7 +2,8 @@
 $script:UygulamaTablosu = $null
 $script:SonUygulamaTaramaTarihi = $null
 
-function Set-UygulamaTablosu($Liste) {
+function Set-UygulamaTablosu($Liste, [datetime]$Tarih = (Get-Date)) {
+    $script:SonUygulamaTaramaTarihi = $Tarih   # gÃ¶sterilen liste hangi taramadan geldiyse onun tarihi
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
     foreach ($k in 'Ad', 'Kurulu', 'Yeni', 'Tur', 'Id') { [void]$t.Columns.Add($k, [string]) }
@@ -28,7 +29,6 @@ function Set-UygulamaTablosu($Liste) {
 
 function Complete-UygulamaTarama($Sonuc) {
     if ($Sonuc.Durum -eq 'Tamam') {
-        $script:SonUygulamaTaramaTarihi = Get-Date
         Set-UygulamaTablosu $Sonuc.Liste
     } else {
         $UI.UygulamaOzet.Text = switch ($Sonuc.Durum) {
@@ -108,7 +108,7 @@ function Start-KuruluKalinti {
     if ($script:Is -or $script:FarkliHesap) { return }
     $p=$UI.KuruluGrid.SelectedItem
     if (-not $p -or $p.Ad.Length -lt 3) { return }
-    $UI.AramaKutusu.Text=$p.Ad
+    $UI.AramaKutusu.Text=(($p.Ad -replace '[\*\?\[\]]',' ') -replace '\s+',' ').Trim()   # "Ad [x64]" gibi adlar aramada reddedilmesin
     $UI.MenuArac.IsChecked=$true
     $UI.AracSekmeKalinti.IsSelected=$true
     Start-ProgramArama

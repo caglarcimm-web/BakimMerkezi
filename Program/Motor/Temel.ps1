@@ -161,7 +161,10 @@ function Test-Winget { [bool](Get-WingetYolu) }
 # Harici bir programı çalıştırır, çıktısını satır satır HAM mesaj olarak iletir, çıkış kodunu döndürür.
 # İlerleme çubukları, dönen çizgiler ve SFC'nin UTF-16 boşlukları temizlenir.
 function Invoke-Harici {
-    param([Parameter(Mandatory)][string]$Dosya, [string[]]$Arguman = @(), [switch]$Sessiz)
+    param([Parameter(Mandatory)][string]$Dosya, [string[]]$Arguman = @(), [switch]$Sessiz, [switch]$Utf16)
+    # SFC çıktısı UTF-16 yazar; UTF-8 diye okunursa Türkçe harfler bozulur
+    $oncekiKodlama = $null
+    if ($Utf16) { try { $oncekiKodlama = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::Unicode } catch { $oncekiKodlama = $null } }
     $bloklar = '[\u2588\u2589\u258A\u258B\u258C\u258D\u258E\u258F\u2592\u2591\u2593]'
     try {
         & $Dosya @Arguman 2>&1 | ForEach-Object {
@@ -178,6 +181,8 @@ function Invoke-Harici {
     } catch {
         Yaz 'HAM' "Çalıştırılamadı: $Dosya ($($_.Exception.Message))"
         return -1
+    } finally {
+        if ($oncekiKodlama) { try { [Console]::OutputEncoding = $oncekiKodlama } catch {} }
     }
 }
 

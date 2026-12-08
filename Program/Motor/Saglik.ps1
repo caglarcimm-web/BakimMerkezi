@@ -42,7 +42,7 @@ function Invoke-SaglikKontrolu {
     else { Hata "DISM tamamlanamadı (kod $kod). Ayrıntı: C:\Windows\Logs\DISM\dism.log" }
 
     Bilgi 'SFC: sistem dosyaları denetleniyor...'
-    $kod = Invoke-Harici "$env:SystemRoot\System32\sfc.exe" @('/scannow')
+    $kod = Invoke-Harici "$env:SystemRoot\System32\sfc.exe" @('/scannow') -Utf16
     if ($kod -eq 0) { Bildir 'SFC tamamlandı. Onarım yapılıp yapılmadığını doğrulamak için CBS.log dosyasını inceleyin.' }
     else { Uyari "SFC bozuk dosya bulmuş olabilir (kod $kod). Ayrıntı: $env:SystemRoot\Logs\CBS\CBS.log" }
     }
@@ -86,7 +86,12 @@ function Invoke-SaglikKontrolu {
 }
 
 function Invoke-OlayGunluguKontrolu {
-    $olaylar = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = (Get-Date).AddDays(-7) } -ErrorAction SilentlyContinue)
+    $olayHatasi = $null
+    try { $olaylar = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = (Get-Date).AddDays(-7) } -ErrorAction SilentlyContinue -ErrorVariable olayHatasi) }
+    catch { Uyari "Olay günlüğü doğrulanamadı: $($_.Exception.Message)"; return }
+    # "Kayıt yok" hatası temiz sonuçtur; erişim reddi gibi diğer hatalarda başarı gösterilmesin
+    $okumaHatasi = @($olayHatasi | Where-Object { $_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' }) | Select-Object -First 1
+    if ($okumaHatasi) { Uyari "Olay günlüğü doğrulanamadı: $($okumaHatasi.Exception.Message)"; return }
     # Windows'un hemen her bilgisayarda ürettiği zararsız kayıtlar
     $gurultu = @('Microsoft-Windows-DistributedCOM', 'Microsoft-Windows-Windows Firewall With Advanced Security', 'EventLog')
     $onemli = @($olaylar | Where-Object { $gurultu -notcontains $_.ProviderName })
@@ -118,5 +123,5 @@ function Invoke-BaslangicKontrolu {
                Where-Object { $_.Name -and $_.Name -ne 'desktop.ini' } | Sort-Object Name -Unique)
     foreach ($p in $liste) { $script:BaslangicProgramlari.Add([pscustomobject]@{ Ad = $p.Name; Komut = $p.Command }) }
     Bilgi "Açılışta çalışan program sayısı: $($liste.Count)"
-    if ($liste.Count -gt 12) { Bildir "Açılışta $($liste.Count) program çalışıyor. Gereksizleri Ayarlar > Uygulamalar > Başlangıç'tan kapatabilirsiniz." }
+    if ($liste.Count -gt 12) { Bildir "Açılışta $($liste.Count) program çalışıyor. Gereksizleri Uptoday'deki Başlangıç sayfasından kapatabilirsiniz." }
 }

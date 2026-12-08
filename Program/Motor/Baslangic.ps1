@@ -17,6 +17,14 @@ $script:BaslangicOnerileri = @(
         'egui.exe'                  = '^ESET\b'
         'AvastUI.exe'               = '^(Avast|Gen Digital)\b'
         'mbamtray.exe'              = '^Malwarebytes\b'
+        'bdagent.exe'               = '^Bitdefender\b'
+        'seccenter.exe'             = '^Bitdefender\b'
+        'avpui.exe'                 = '^(AO |JSC )?Kaspersky\b'
+        'avp.exe'                   = '^(AO |JSC )?Kaspersky\b'
+        'NortonUI.exe'              = '^(Gen Digital|NortonLifeLock|Symantec|Norton)\b'
+        'AVGUI.exe'                 = '^(AVG|Avast|Gen Digital)\b'
+        'mcuicnt.exe'               = '^McAfee\b'
+        'uiSeAgnt.exe'              = '^Trend Micro\b'
     }}
     @{ Oneri = 'Kapatmayın'; Aciklama = 'Ses, ekran veya dokunmatik yüzey sürücüsüne yardımcı olan bir bileşen.'; Dosyalar = @{
         'RtkAudUService64.exe' = '^Realtek\b'
@@ -25,6 +33,10 @@ $script:BaslangicOnerileri = @(
         'igfxpers.exe'         = '^Intel\b'
         'ETDCtrl.exe'          = '^ELAN\b'
         'SynTPEnh.exe'         = '^Synaptics\b'
+        'nvcontainer.exe'      = '^NVIDIA\b'
+        'NVIDIA Share.exe'     = '^NVIDIA\b'
+        'NVIDIA app.exe'       = '^NVIDIA\b'
+        'RtkNGUI64.exe'        = '^Realtek\b'
     }}
     @{ Oneri = 'İsteğe bağlı'; Aciklama = 'Donanım ayarlarını yönetir. Açılışta kapatılırsa bazı ayarlar, ışıklar veya kısayollar yüklenmeyebilir.'; Dosyalar = @{
         'lghub.exe'          = '^Logitech\b'
@@ -32,9 +44,15 @@ $script:BaslangicOnerileri = @(
         'ArmouryCrate.exe'   = '^ASUS(?:TEK)?\b'
         'iCUE.exe'           = '^Corsair\b'
         'RadeonSoftware.exe' = '^(Advanced Micro Devices|AMD)\b'
+        'RazerCentral.exe'   = '^Razer\b'
+        'RazerAppEngine.exe' = '^Razer\b'
+        'SteelSeriesGG.exe'  = '^SteelSeries\b'
+        'SteelSeriesEngine.exe' = '^SteelSeries\b'
+        'SteelSeriesGGEZ.exe' = '^SteelSeries\b'
     }}
     @{ Oneri = 'İsteğe bağlı'; Aciklama = 'Dosya eşitleme uygulaması. Eşitleme uygulama açıldığında başlar.'; Dosyalar = @{
         'OneDrive.exe'       = '^Microsoft\b'
+        'OneDrive.Sync.Service.exe' = '^Microsoft\b'
         'Dropbox.exe'        = '^Dropbox\b'
         'GoogleDriveFS.exe'  = '^Google\b'
         'iCloudDrive.exe'    = '^Apple\b'
@@ -73,6 +91,18 @@ $script:BaslangicOnerileri = @(
         'chrome.exe' = '^Google\b'
         'opera.exe'  = '^Opera\b'
         'brave.exe'  = '^Brave\b'
+    }}
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Güncelleyici, yardımcı veya indirme aracı. Açılışta gerekmez; program açıldığında çalışır.'; Dosyalar = @{
+        'AdobeCollabSync.exe' = '^Adobe\b'
+        'Creative Cloud.exe'  = '^Adobe\b'
+        'CCXProcess.exe'      = '^Adobe\b'
+        'AdobeARM.exe'        = '^Adobe\b'
+        'CCleaner.exe'        = '^(Piriform|Gen Digital|CCleaner)\b'
+        'CCleaner64.exe'      = '^(Piriform|Gen Digital|CCleaner)\b'
+        'jusched.exe'         = '^Oracle\b'
+        'uTorrent.exe'        = '^BitTorrent\b'
+        'BitTorrent.exe'      = '^BitTorrent\b'
+        'qbittorrent.exe'     = '^(The qBittorrent project|qBittorrent)\b'
     }}
 )
 

@@ -158,7 +158,8 @@ if ($Otomatik) {
     try { Start-Transcript -Path $kayit -Append | Out-Null } catch {}
 
     $ayar = Get-BakimAyarlari
-    try { $sonuc = Invoke-BakimAdimlari -Adimlar $ayar.SeciliAdimlar -RaporSaklamaGun $ayar.RaporSaklamaGun }
+    # Haftalık görev her zaman tam bakımdır; elle seçilen adımlar (ör. yalnızca sağlık) haftalık kapsamı daraltmasın
+    try { $sonuc = Invoke-BakimAdimlari -Adimlar (Get-VarsayilanAdimlar) -RaporSaklamaGun $ayar.RaporSaklamaGun }
     catch {
         # Bakım yarıda kalırsa sessizce kapanmasın: kullanıcıya bildir, hatayı kayda yaz
         Write-Host "Bakım tamamlanamadı: $($_.Exception.Message)" -ForegroundColor Red

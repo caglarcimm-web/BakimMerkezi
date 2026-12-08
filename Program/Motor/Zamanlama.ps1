@@ -6,7 +6,7 @@ function Get-HaftalikBakim {
         $servis = New-Object -ComObject Schedule.Service
         $servis.Connect()
         $gorev = try { $servis.GetFolder('\').GetTask($GorevAdi) } catch { $null }
-        if (-not $gorev) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
+        if (-not $gorev) { return [pscustomobject]@{ Kurulu = $false; Etkin = $false; Sonraki = $null; Gun = $null; Saat = $null } }
         $tetik = $null
         foreach ($x in $gorev.Definition.Triggers) { $tetik = $x; break }
         $saat = $null
@@ -18,10 +18,10 @@ function Get-HaftalikBakim {
         } catch {}
         $sonraki = $gorev.NextRunTime
         if ($sonraki -isnot [datetime] -or $sonraki.Year -lt 2000) { $sonraki = $null }
-        return [pscustomobject]@{ Kurulu = $true; Sonraki = $sonraki; Gun = $gun; Saat = $saat }
+        return [pscustomobject]@{ Kurulu = $true; Etkin = [bool]$gorev.Enabled; Sonraki = $sonraki; Gun = $gun; Saat = $saat }
     } catch {}
     $g = Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue
-    if (-not $g) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
+    if (-not $g) { return [pscustomobject]@{ Kurulu = $false; Etkin = $false; Sonraki = $null; Gun = $null; Saat = $null } }
     $bilgi = $g | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
     $tetik = @($g.Triggers)[0]
     $saat = $null
@@ -31,11 +31,11 @@ function Get-HaftalikBakim {
         $maske = [int]$tetik.DaysOfWeek
         for ($i = 0; $i -lt 7; $i++) { if ($maske -band (1 -shl $i)) { $gun = [System.DayOfWeek]$i; break } }
     } catch {}
-    [pscustomobject]@{ Kurulu = $true; Sonraki = $bilgi.NextRunTime; Gun = $gun; Saat = $saat }
+    [pscustomobject]@{ Kurulu = $true; Etkin = ("$($g.State)" -ne 'Disabled'); Sonraki = $bilgi.NextRunTime; Gun = $gun; Saat = $saat }
 }
 
 function Set-HaftalikBakim {
-    param([Parameter(Mandatory)][System.DayOfWeek]$Gun, [Parameter(Mandatory)][string]$Saat, [Parameter(Mandatory)][string]$BetikYolu)
+    param([Parameter(Mandatory)][System.DayOfWeek]$Gun, [Parameter(Mandatory)][string]$Saat, [Parameter(Mandatory)][string]$BetikYolu, [switch]$DevreDisi)
     $zaman = [datetime]::ParseExact($Saat.Trim().PadLeft(5, '0'), 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
     # Program kuruluysa görev her zaman korumalı kurulum klasöründeki kopyayı çalıştırsın
     $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' -ErrorAction SilentlyContinue).InstallLocation
@@ -46,7 +46,7 @@ function Set-HaftalikBakim {
     $BetikYolu = Join-Path $beklenen 'Program\Uptoday.ps1'
     $eylem = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$BetikYolu`" -Otomatik"
     $tetik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Gun -At $zaman
-    $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+    $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4) -Disable:$DevreDisi   # yükseltmede kullanıcının kapattığı görev yeniden açılmasın
     $kim   = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-544' -RunLevel Highest   # oturum açmış herhangi bir yönetici
     Register-ScheduledTask -TaskName $script:GorevAdi -Action $eylem -Trigger $tetik -Settings $ayar -Principal $kim `
         -Description 'Uptoday - haftalık tam bakım' -Force -ErrorAction Stop | Out-Null

@@ -470,6 +470,7 @@ $script:Sayfalar = [ordered]@{
 $script:SonOzetZamani = [datetime]::MinValue
 
 function Show-Sayfa([string]$Ad) {
+    if ($Ad -ne 'Ayar') { Confirm-AyarKaydi }
     $yeniSayfa = $UI[$script:Sayfalar[$Ad][0]]
     $degisti = $yeniSayfa.Visibility -ne 'Visible'
     foreach ($k in $script:Sayfalar.Keys) {
@@ -589,11 +590,15 @@ function Start-KlasorSilme([string]$Yol, [bool]$Kalici) {
     [void](Start-Is -Baslik 'Klasör siliniyor' -Parametre @{ Yol = $Yol; Arama = $script:SonArama; Tur = $script:SonTaramaTuru; Kalici = $Kalici } `
         -Kod {
             $Sync.SilmeSonucu = Remove-KalintiKlasoru -Yol $P.Yol -Kalici:$P.Kalici
+            $Sync.SilmeMesaji = Get-SonSilmeMesaji
             $Sync.Sonuc = switch ($P.Tur) { 'Gelismis' { @(Find-GelismisKalinti) } 'Disk' { @(Get-GelismisDiskIncelemesi) } default { @(Find-ProgramKalinti -Aranan $P.Arama) } }
         } `
         -Bitince {
-            Set-AramaTablosu $Sync.Sonuc
-            if ($Sync.SilmeSonucu -eq 'Buyuk') {
+            Set-AramaTablosu $Sync.Sonuc -Sessiz
+            # Sonuç yalnızca Bakım sayfasındaki kayda yazılıyordu; kullanıcı Araçlar'da görsün
+            if ($Sync.SilmeSonucu -eq 'Tamam') { Show-Kutu $Sync.SilmeMesaji }
+            elseif ($Sync.SilmeSonucu -eq 'Hata') { Show-Kutu $(if ($Sync.SilmeMesaji) { $Sync.SilmeMesaji } else { 'Klasör silinemedi.' }) 'Warning' }
+            elseif ($Sync.SilmeSonucu -eq 'Buyuk') {
                 $yol = $Sync.SilmeParametresi
                 if (Confirm-Kutu -Tehlikeli "Bu klasör Geri Dönüşüm Kutusu'na sığmayacak kadar büyük:`n`n$yol`n`nSilinirse GERİ ALINAMAZ. Kalıcı olarak silinsin mi?") { Start-KlasorSilme $yol $true }
             }
@@ -677,12 +682,23 @@ $Pencere.Add_StateChanged({
     $UI.KokPanel.Margin = if ($buyuk) { New-Object System.Windows.Thickness(($k.Left + 1), ($k.Top + 1), ($k.Right + 1), ($k.Bottom + 1)) } else { New-Object System.Windows.Thickness(0) }
     $UI.BtnPencereBuyut.Content = if ($buyuk) { [string][char]0xE923 } else { [string][char]0xE922 }
     $UI.BtnPencereBuyut.ToolTip = if ($buyuk) { 'Önceki boyutuna getir' } else { 'Ekranı kapla' }
+    [System.Windows.Automation.AutomationProperties]::SetName($UI.BtnPencereBuyut, $UI.BtnPencereBuyut.ToolTip)
 })
 
-# Klavye kısayolları: F5 yenile, Ctrl+1..8 sayfalar
+# F5 her zaman açık sayfayı yeniler (önceden hangi sayfada olursa olsun Genel Bakış'a atlıyordu)
+function Update-GecerliSayfa {
+    if ($script:Is) { return }
+    if ($UI.MenuGenel.IsChecked) { Start-SistemOzeti }
+    elseif ($UI.MenuUygulama.IsChecked) { if ($UI.SayfaUygulama.SelectedIndex -eq 1) { Start-KuruluTarama } else { Start-UygulamaTarama } }
+    elseif ($UI.MenuBaslangic.IsChecked) { Start-BaslangicTarama }
+    elseif ($UI.MenuDonanim.IsChecked) { Start-DonanimTarama }
+    elseif ($UI.MenuRapor.IsChecked) { Update-RaporListesi }
+    elseif ($UI.MenuAyar.IsChecked -and -not (Test-AyarDegisti)) { Update-AyarSayfasi }   # kaydedilmemiş değişikliği silme
+}
+# Klavye kısayolları: F5 açık sayfayı yenile, Ctrl+1..8 sayfalar
 $Pencere.Add_PreviewKeyDown({
     param($kaynak, $e)
-    if ($e.Key -eq 'F5') { Invoke-Guvenli { Update-Ozet }; $e.Handled = $true; return }
+    if ($e.Key -eq 'F5') { Invoke-Guvenli { Update-GecerliSayfa }; $e.Handled = $true; return }
     if ([System.Windows.Input.Keyboard]::Modifiers -eq 'Control') {
         $sira = @('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8').IndexOf("$($e.Key)")
         if ($sira -ge 0) { $UI[$script:SayfaMenusu[$sira]].IsChecked = $true; $e.Handled = $true }
@@ -701,7 +717,7 @@ function Test-HesapUyumu {
     foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false; $UI[$d].ToolTip = "$oturum hesabında kullanılamaz (program $ben olarak çalışıyor)"; [System.Windows.Controls.ToolTipService]::SetShowOnDisabled($UI[$d], $true) }
     Show-Kutu ("Uptoday $ben hesabıyla çalışıyor, ancak oturum $oturum hesabında açık.`n`n" +
                "Yönetici izni sorulduğunda başka bir hesabın şifresi girildiği için uygulama kaldırma, kalıntı silme, gelişmiş temizlik, başlangıç programlarını değiştirme, kurulu uygulamalar listesi ve haftalık bakım kapatıldı; " +
-               "bunlar yanlış hesaba uygulanırdı. Windows güncellemeleri, sağlık kontrolü ve temizlik kullanılabilir.`n`n" +
+               "bunlar yanlış hesaba uygulanırdı. Bakımda geçici dosya temizliği de atlanır. Windows güncellemeleri ve sağlık kontrolü kullanılabilir.`n`n" +
                "Bu işlemler için yönetici hesabıyla oturum açın.") 'Warning'
 }
 
@@ -727,7 +743,7 @@ $Pencere.Add_Closing({
             $e.Cancel = $true
         }
     }
-    if (-not $e.Cancel) { Save-PencereKonumu $kaynak }
+    if (-not $e.Cancel) { Confirm-AyarKaydi; Save-PencereKonumu $kaynak }
 })
 
 # ------------------------------------------------------------ Başlat ------------

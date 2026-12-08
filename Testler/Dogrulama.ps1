@@ -106,6 +106,14 @@ $modul = Get-Module UptodayMotoru
         @{Yol='C:\Tools\steam.exe';Durum='Mevcut';Yayinci='Diğer Şirket';Oneri='İnceleyin';Aciklama='uyuşmuyor'},
         @{Yol='C:\Windows\SecurityHealthSystray.exe';Durum='Mevcut';Yayinci='Microsoft Corporation';Oneri='Kapatmayın';Aciklama='güvenlik'},
         @{Yol='C:\Tools\OneDrive.exe';Durum='Mevcut';Yayinci='';Oneri='İsteğe bağlı';Aciklama='eşitleme'},
+        @{Yol='C:\Program Files\Bitdefender\seccenter.exe';Durum='Mevcut';Yayinci='Bitdefender SRL';Oneri='Kapatmayın';Aciklama='güvenlik'},
+        @{Yol='C:\Program Files\Kaspersky Lab\avpui.exe';Durum='Mevcut';Yayinci='AO Kaspersky Lab';Oneri='Kapatmayın';Aciklama='güvenlik'},
+        @{Yol='C:\Program Files\Norton\NortonUI.exe';Durum='Mevcut';Yayinci='Gen Digital Inc.';Oneri='Kapatmayın';Aciklama='güvenlik'},
+        @{Yol='C:\Tools\avpui.exe';Durum='Mevcut';Yayinci='Sahte Ltd.';Oneri='İnceleyin';Aciklama='uyuşmuyor'},
+        @{Yol='C:\Program Files\NVIDIA Corporation\NVIDIA app.exe';Durum='Mevcut';Yayinci='NVIDIA Corporation';Oneri='Kapatmayın';Aciklama='sürücü'},
+        @{Yol='C:\Program Files\Razer\RazerAppEngine.exe';Durum='Mevcut';Yayinci='Razer Inc.';Oneri='İsteğe bağlı';Aciklama='Donanım'},
+        @{Yol='C:\Program Files\Adobe\AdobeCollabSync.exe';Durum='Mevcut';Yayinci='Adobe Inc.';Oneri='Kapatılabilir';Aciklama='Güncelleyici'},
+        @{Yol='C:\Program Files\CCleaner\CCleaner64.exe';Durum='Mevcut';Yayinci='Piriform Software Ltd';Oneri='Kapatılabilir';Aciklama='Güncelleyici'},
         @{Yol='C:\Tools\steam.exe';Durum='Bulunamadi';Yayinci='';Oneri='İnceleyin';Aciklama='bulunamadı'},
         @{Yol='powershell.exe';Durum='Belirsiz';Yayinci='';Oneri='İnceleyin';Aciklama='doğrulanamadı'}
     )) {
@@ -432,6 +440,75 @@ Write-Host 'Startup error display and deferred logging passed.'
     }
 }
 Write-Host 'Report path containment passed.'
+# Pil raporu Raporlar listesinde görünmeli ve açılabilmeli
+& (Get-Module UptodayMotoru) {
+    $onceki = $script:Veri
+    $testKoku = Join-Path ([IO.Path]::GetTempPath()) ('UpTest-' + [guid]::NewGuid().ToString('N'))
+    $script:Veri = $testKoku
+    try {
+        $raporlar = Get-RaporKlasoru
+        [void][IO.Directory]::CreateDirectory($raporlar)
+        $pil = Join-Path $raporlar 'Pil_2026-01-01_10-00.html'
+        foreach ($ad in 'Rapor_a.html', 'Pil_2026-01-01_10-00.html', 'Baska.html', 'Bakim_x.log') { [IO.File]::WriteAllText((Join-Path $raporlar $ad), 'x') }
+        $liste = @(Get-RaporListesi | ForEach-Object Dosya | Sort-Object)
+        if (($liste -join ',') -ne 'Pil_2026-01-01_10-00.html,Rapor_a.html') { throw "Rapor listesi hatali: $($liste -join ',')" }
+        if ((Resolve-RaporYolu $pil) -ne $pil) { throw 'Pil raporu acilamiyor.' }
+    } finally {
+        $script:Veri = $onceki
+        if (Test-Path -LiteralPath $testKoku) { [IO.Directory]::Delete($testKoku, $true) }
+    }
+}
+Write-Host 'Battery report listing passed.'
+
+# Olay günlüğü okunamazsa "ciddi sorun yok" denmemeli
+& (Get-Module UptodayMotoru) {
+    $mesajlar = New-Object 'System.Collections.Generic.List[object]'
+    $oncekiCikis = $script:Cikis
+    try {
+        $script:Cikis = { param($o) $mesajlar.Add($o) }
+        function Get-WinEvent { [CmdletBinding()]param($FilterHashtable)
+            $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new([UnauthorizedAccessException]::new('Erisim reddedildi'), 'LogAccessDenied', 'PermissionDenied', $null)) }
+        Invoke-OlayGunluguKontrolu
+        if ($mesajlar | Where-Object { $_.Tur -eq 'OK' }) { throw 'Okunamayan olay gunlugu basarili gosterildi.' }
+        if (-not ($mesajlar | Where-Object { $_.Tur -eq 'UYARI' -and $_.Metin -match 'doğrulanamadı' })) { throw 'Olay gunlugu okuma hatasi bildirilmedi.' }
+        $mesajlar.Clear()
+        function Get-WinEvent { [CmdletBinding()]param($FilterHashtable)
+            $PSCmdlet.WriteError([System.Management.Automation.ErrorRecord]::new([Exception]::new('Yok'), 'NoMatchingEventsFound', 'ObjectNotFound', $null)) }
+        Invoke-OlayGunluguKontrolu
+        if (-not ($mesajlar | Where-Object { $_.Tur -eq 'OK' })) { throw 'Kayit olmayan olay gunlugu temiz gosterilmedi.' }
+    } finally { $script:Cikis = $oncekiCikis; Remove-Item Function:\Get-WinEvent -ErrorAction SilentlyContinue }
+}
+Write-Host 'Event log failure reporting passed.'
+
+# Haftalık görev: devre dışı durumu okunmalı, yükseltmede korunmalı; kapsam elle seçilen adımlara bağlı olmamalı
+$zamanlamaGovde = (Get-Command Get-HaftalikBakim).Definition
+if (([regex]::Matches($zamanlamaGovde, 'Etkin =')).Count -lt 4) { throw 'Haftalik gorev etkinlik durumu okunmuyor.' }
+if ((Get-Command Set-HaftalikBakim).Definition -notmatch '-Disable:\$DevreDisi') { throw 'Haftalik gorev devre disi kaydedilemiyor.' }
+$kurulumMetni = [IO.File]::ReadAllText((Join-Path $kok 'Program\Kurulum.ps1'))
+if ($kurulumMetni -notmatch 'Set-HaftalikBakim [^\r\n]*-DevreDisi:\(\$h\.Kurulu -and -not \$h\.Etkin\)') { throw 'Yukseltme devre disi gorevi yeniden aciyor.' }
+if ($kurulumMetni -notmatch "Show-Mesaj ""Ayarlar ve bakım raporları da silinsin mi\?[^\r\n]*'YesNo' 'No'\)") { throw 'Veri silme sorusunda Hayir varsayilan degil.' }
+$anaBetik = [IO.File]::ReadAllText((Join-Path $kok 'Program\Uptoday.ps1'))
+if ($anaBetik -notmatch 'Invoke-BakimAdimlari -Adimlar \(Get-VarsayilanAdimlar\)' -or $anaBetik -match 'Adimlar \$ayar\.SeciliAdimlar') { throw 'Haftalik bakim elle secilen adimlara bagli.' }
+Write-Host 'Weekly task state and scope passed.'
+# Sürücü adımı işlemci üreticisini okumalı; SFC çıktısı UTF-16 olarak çözülmeli ve kodlama geri alınmalı
+if ((Get-Command Invoke-SurucuKontrolu).Definition -notmatch 'Win32_Processor -Property Name, Manufacturer') { throw 'Islemci ureticisi okunmuyor.' }
+if ((Get-Command Invoke-SaglikKontrolu).Definition -notmatch "sfc\.exe`" @\('/scannow'\) -Utf16") { throw 'SFC ciktisi UTF-16 okunmuyor.' }
+& (Get-Module UptodayMotoru) {
+    $mesajlar = New-Object 'System.Collections.Generic.List[object]'
+    $oncekiCikis = $script:Cikis
+    try {
+        $script:Cikis = { param($o) $mesajlar.Add($o) }
+        $once = try { [Console]::OutputEncoding.WebName } catch { $null }
+        [void](Invoke-Harici "$env:SystemRoot\System32\cmd.exe" @('/u', '/c', 'echo Doğrulama çalıştı') -Utf16)
+        $sonra = try { [Console]::OutputEncoding.WebName } catch { $null }
+        if ($once -ne $sonra) { throw "Konsol kodlamasi geri alinmadi: $once -> $sonra" }
+        if ($once -and -not ($mesajlar | Where-Object { $_.Metin -eq 'Doğrulama çalıştı' })) { throw "UTF-16 cikti bozuk: $(($mesajlar | ForEach-Object Metin) -join ' | ')" }
+    } finally { $script:Cikis = $oncekiCikis }
+}
+# Başka bir etkin antivirüs varken Defender kapalı sayılıp puan düşmemeli
+if ((Get-Command Get-SistemOzeti).Definition -notmatch 'SecurityCenter2') { throw 'Diger antivirus denetlenmiyor.' }
+if (-not (Get-Command Get-SonSilmeMesaji -ErrorAction SilentlyContinue)) { throw 'Klasor silme sonucu arayuze iletilmiyor.' }
+Write-Host 'CPU vendor, SFC encoding, third-party antivirus and folder deletion feedback passed.'
 # Haftalık temizlik de dosyaları yol adıyla değil, doğrulanmış tutamaçla silmeli (gerçek Temp klasörlerine dokunmadan denetlenir)
 $temizlikGovde = (Get-Command Invoke-Temizlik).Definition
 if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$dosya' -or $temizlikGovde -match 'Remove-Item\s+-LiteralPath\s+\$dosya') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }
