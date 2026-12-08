@@ -47,9 +47,42 @@ if (-not (Test-Yonetici)) {
 }
 
 # Aynı anda iki kopya (iki pencere ya da pencere + haftalık görev) çalışmasın
-$script:TekKopya = New-Object System.Threading.Mutex($false, 'Global\Uptoday')
+# Kilit yalnızca yöneticilere açık oluşturulur. Gerçek Uptoday hep yönetici olarak çalıştığından kilidin sahibi
+# yöneticiler/SYSTEM/bu hesap değilse adı başkası önceden almıştır: bakım sessizce atlanmasın, kilitsiz devam edilir.
+function Open-TekKopyaKilidi([string]$Ad) {
+    $izin = New-Object System.Security.AccessControl.MutexSecurity
+    foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
+        $izin.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule ([System.Security.Principal.SecurityIdentifier]$sid), 'FullControl', 'Allow'))
+    }
+    $yeni = $false
+    $m = [System.Threading.Mutex]::new($false, $Ad, [ref]$yeni, $izin)
+    $kimin = $m.GetAccessControl().GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($kimin -notin @('S-1-5-32-544', 'S-1-5-18', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)) { $m.Dispose(); throw 'Kilit başka bir hesaba ait.' }
+    return $m
+}
 $sahip = $false
-try { $sahip = $script:TekKopya.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
+try {
+    $script:TekKopya = Open-TekKopyaKilidi 'Global\Uptoday'
+    try { $sahip = $script:TekKopya.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
+} catch {
+    $script:TekKopya = $null
+    $sahip = $true
+    try { Add-Content -Path (Join-Path $env:ProgramData 'Uptoday\Raporlar\Hata.log') -Value "$(Get-Date -Format 's')  Tek kopya kilidi kullanılamadı, kilitsiz devam edildi: $($_.Exception.Message)" -Encoding UTF8 } catch {}
+}
+# Haftalık bakım zamanı geldiğinde pencere açıksa atlanmaz: kullanıcıya haber verilir ve pencere kapanana kadar beklenir
+if (-not $sahip -and $Otomatik) {
+    $arayuzAcik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -match 'Uptoday\.ps1' -and "$($_.CommandLine)" -notmatch '-Otomatik' }).Count -gt 0
+    if ($arayuzAcik) {
+        $bildir = { param($b, $m) try { Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop; Show-WindowsBildirimi -Baslik $b -Metin $m } catch {} }
+        & $bildir 'Haftalık bakım bekliyor' 'Uptoday açık. Pencereyi kapattığınızda haftalık bakım başlayacak.'
+        try { $sahip = $script:TekKopya.WaitOne([TimeSpan]::FromHours(2)) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
+        if (-not $sahip) {
+            & $bildir 'Haftalık bakım yapılamadı' 'Uptoday 2 saat boyunca açık kaldı. Bakımı Uptoday''deki Bakım sayfasından başlatabilirsiniz.'
+            exit 1
+        }
+    }
+}
 if (-not $sahip) {
     # İkinci kopya açılmaz; açık pencere varsa küçültülmüşse geri açılır ve öne getirilir
     if (-not $Otomatik) {
@@ -110,7 +143,14 @@ if ($Otomatik) {
     try { Start-Transcript -Path $kayit -Append | Out-Null } catch {}
 
     $ayar = Get-BakimAyarlari
-    $sonuc = Invoke-BakimAdimlari -Adimlar $ayar.SeciliAdimlar -RaporSaklamaGun $ayar.RaporSaklamaGun
+    try { $sonuc = Invoke-BakimAdimlari -Adimlar $ayar.SeciliAdimlar -RaporSaklamaGun $ayar.RaporSaklamaGun }
+    catch {
+        # Bakım yarıda kalırsa sessizce kapanmasın: kullanıcıya bildir, hatayı kayda yaz
+        Write-Host "Bakım tamamlanamadı: $($_.Exception.Message)" -ForegroundColor Red
+        Show-WindowsBildirimi -Baslik 'Haftalık bakım tamamlanamadı' -Metin "$($_.Exception.Message) Ayrıntı: $kayit"
+        try { Stop-Transcript | Out-Null } catch {}
+        exit 1
+    }
 
     $mesaj = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=$sonuc.Hata;Uyari=$sonuc.Uyari;BekleyenSayisi=@($sonuc.Bekleyen).Count})
     if ($sonuc.YenidenBaslat) { $mesaj += '. Yeniden başlatma gerekiyor.' }
