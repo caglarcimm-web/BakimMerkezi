@@ -36,8 +36,8 @@ function Show-BakimOnizleme($Sonuc) {
         if ($Sonuc.UygulamaNotu) { $Sonuc.UygulamaNotu }
         elseif (-not $uygulamalar.Count) { 'Uygulama güncellemesi bulunamadı.' }
         if ($Sonuc.TemizlikNotu) { $Sonuc.TemizlikNotu }
+        elseif ($Sonuc.Temizlik.Kismi) { 'Temizlik taraması tamamlanamadı; bazı konumlara erişilemedi veya tarama sınırına ulaşıldı.' }
         elseif (-not $dosyalar.Count) { 'Temizlenecek geçici dosya veya önbellek bulunamadı.' }
-        if ($Sonuc.Temizlik.Kismi) { 'Temizlik taraması kısmi: bazı konumlara erişilemedi.' }
         if ($uygulamalar.Count -or $dosyalar.Count) { 'Uygulamak istediğiniz işlemi işaretleyin veya ayrıntılarından tek tek seçin.' }
     )
     $UI.BakimOnizlemeMetni.Text = $satirlar -join "`n"

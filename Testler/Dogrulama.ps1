@@ -449,6 +449,7 @@ try {
     Remove-Item -LiteralPath $cleanupRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host 'Isolated advanced cleanup passed.'
+& (Join-Path $PSScriptRoot 'TemizlikSenaryolari.ps1')
 
 & (Get-Module UptodayMotoru) {
     $var = $true
