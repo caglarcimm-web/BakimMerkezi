@@ -539,7 +539,7 @@ if ($ozet.Eksik -or $ozet.Bayt -le 0) { throw 'Klasor ozeti hatali.' }
 $sinirli = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program') -AzamiOge 1
 if (-not $sinirli.Eksik) { throw 'Tarama siniri uygulanmadi.' }
 # Guncelleme yalnizca bu programin deposundan (eski veya yeni adiyla) kabul edilir
-foreach ($r in @(@{A='https://github.com/caglarcimm-web/BakimMerkezi/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$true},
+foreach ($r in @(@{A='https://github.com/caglarcimm-web/Uptoday/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$true},
                  @{A='https://github.com/caglarcimm-web/Uptoday/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$true},
                  @{A='https://github.com/baskasi/Uptoday/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$false},
                  @{A='https://example.com/caglarcimm-web/Uptoday/releases/download/v9.9/x.zip';K=$false})) {
@@ -629,8 +629,8 @@ try {
         try {
             $script:Veri=$dir
             [IO.File]::WriteAllText((Join-Path $dir 'GuncellemeDenetimi.json'),'{"Tarih":"invalid"}')
-            $script:MockAssets=@([pscustomobject]@{name='Uptoday-99.0.zip';digest=('sha256:' + ('a'*64));browser_download_url='https://github.com/caglarcimm-web/BakimMerkezi/releases/download/v99.0/Uptoday-99.0.zip'})
-            function Invoke-RestMethod { [CmdletBinding()]param($Uri,$UserAgent,$TimeoutSec) [pscustomobject]@{tag_name='v99.0';assets=$script:MockAssets;html_url='https://github.com/caglarcimm-web/BakimMerkezi/releases/tag/v99.0';body='Test release'} }
+            $script:MockAssets=@([pscustomobject]@{name='Uptoday-99.0.zip';digest=('sha256:' + ('a'*64));browser_download_url='https://github.com/caglarcimm-web/Uptoday/releases/download/v99.0/Uptoday-99.0.zip'})
+            function Invoke-RestMethod { [CmdletBinding()]param($Uri,$UserAgent,$TimeoutSec) if ($Uri -ne 'https://api.github.com/repos/caglarcimm-web/Uptoday/releases/latest') { throw "Beklenmeyen sürüm adresi: $Uri" }; [pscustomobject]@{tag_name='v99.0';assets=$script:MockAssets;html_url='https://github.com/caglarcimm-web/Uptoday/releases/tag/v99.0';body='Test release'} }
             $y=Get-YeniSurum
             if (-not $y -or $y.ZipOzet -ne ('a'*64)) { throw 'Invalid update cache did not recover.' }
             $script:MockAssets=@([pscustomobject]@{name='Uptoday-98.0.zip';digest=('sha256:' + ('a'*64))})
