@@ -137,9 +137,10 @@ function Update-GenelBakis($o) {
     $UI.PuanHalka.StrokeDashArray = $dash
     $UI.PuanMetin.Foreground = Get-Firca $renk
     $UI.PuanBaslik.Text = $baslik
-    $sayi = @($o.Oneriler).Count
+    $sayi = @($o.Oneriler | Where-Object { $_ }).Count
     $eksik = ($null -eq $o.DefenderAcik -and -not $o.DigerAntivirus) -or (-not @($o.FizikselDisk).Count) -or (@($o.FizikselDisk | Where-Object { $_.Saglik -notin 'Healthy','Warning','Unhealthy' }).Count -gt 0)
-    $UI.PuanAciklama.Text = if ($sayi) { "$sayi dikkat edilmesi gereken durum var." } else { 'Denetlenen alanlarda dikkat gerektiren durum görülmedi.' }
+    if ($o.UygulamaTaramaDurumu -in 'WingetYok','Baglanti','Denetlenemedi') { $eksik = $true }
+    $UI.PuanAciklama.Text = if ($sayi) { "$sayi bakım önerisi var." } elseif ($eksik) { 'Denetim tüm alanları doğrulayamadı.' } else { 'Denetlenen alanlarda dikkat gerektiren durum görülmedi.' }
     if ($eksik) { $UI.PuanAciklama.Text += ' Bazı sağlık bilgileri doğrulanamadı.' }
     if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'İncelenecek durumlar var' }
     elseif ($eksik -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'Denetim kısmen tamamlandı' }
@@ -245,57 +246,55 @@ function Update-GenelBakis($o) {
     # Öneriler
     $UI.OneriPanel.Children.Clear()
     $UI.OneriKart.Visibility = if ($sayi) { 'Visible' } else { 'Collapsed' }
-    if (@($o.Oneriler).Count -eq 0) {
-        [void]$UI.OneriPanel.Children.Add((New-DurumSatiri 0xE73E '#16A34A' 'Her şey yolunda, öneri yok.' ''))
-    } else {
-        foreach ($m in $o.Oneriler) {
-            $g = New-Object System.Windows.Controls.DockPanel
-            $g.Margin = '0,0,0,6'
-            $i = New-Ikon 0xE946 '#D97706' 12; $i.Margin = '0,2,8,0'
-            [System.Windows.Controls.DockPanel]::SetDock($i, 'Left')
-            [void]$g.Children.Add($i)
-            $eylem = Get-OneriEylemi $m
-            if ($eylem) {
-                $b = New-Object System.Windows.Controls.Button
-                $b.Content = $eylem[0]; $b.Tag = $eylem[1]; $b.Margin = '8,0,0,0'; $b.Padding = '8,1'; $b.VerticalAlignment = 'Top'
-                $b.IsEnabled = -not $script:Is   # iş sürerken yenilenen özette de kilitli başlasın
-                $b.Style = $Pencere.FindResource('IkincilDugme')
-                $b.Add_Click({ param($k) Invoke-Guvenli { & $k.Tag } })
-                [System.Windows.Controls.DockPanel]::SetDock($b, 'Right'); [void]$g.Children.Add($b)
-            }
-            [void]$g.Children.Add((New-Metin $m '#1A1A1A'))
-            [void]$UI.OneriPanel.Children.Add($g)
+    if (-not $sayi) { return }
+    $ilk = $true
+    foreach ($m in $o.Oneriler) {
+        $satir = New-Object System.Windows.Controls.DockPanel
+        $satir.Margin = '0,0,0,12'
+        $renk = if ($m.Oncelik -lt 30) { '#B91C1C' } elseif ($m.Oncelik -lt 65) { '#92400E' } else { '#475569' }
+        $eylem = Get-OneriEylemi $m.Eylem
+        if ($eylem) {
+            $b = New-Object System.Windows.Controls.Button
+            $b.Content = $eylem[0]; $b.Tag = $eylem[1]; $b.Margin = '12,0,0,0'; $b.VerticalAlignment = 'Top'
+            $b.IsEnabled = -not $script:Is
+            $b.Style = $Pencere.FindResource('IkincilDugme')
+            $b.Add_Click({ param($k) Invoke-Guvenli { & $k.Tag } })
+            [System.Windows.Controls.DockPanel]::SetDock($b, 'Right')
+            [void]$satir.Children.Add($b)
         }
+
+        $metin = New-Object System.Windows.Controls.StackPanel
+        $baslik = if ($ilk) { "Önce: $($m.Baslik)" } else { $m.Baslik }
+        [void]$metin.Children.Add((New-Metin $baslik $renk 14 'SemiBold'))
+        [void]$metin.Children.Add((New-Metin $m.Neden '#475569' 13))
+        [void]$satir.Children.Add($metin)
+        [void]$UI.OneriPanel.Children.Add($satir)
+        $ilk = $false
     }
 }
 
-# Öneri metnine göre tıklanınca yapılacak iş: @(düğme yazısı, scriptblock)
-function Get-OneriEylemi([string]$Metin) {
-    switch -Wildcard ($Metin) {
-        '*Gereksiz Windows uygulamaları*' { return @('Göster', { Show-GereksizBolumu }) }
-        '*otomatik bakım*Ayarlar*'        { return @('Ayarlar', { $UI.MenuAyar.IsChecked = $true }) }
-        '*Tam Bakım*'                     { return @('Başlat', { Start-TamBakim }) }
-        '*Son bakımın üzerinden*'         { return @('Başlat', { Start-TamBakim }) }
-        '*Raporu inceleyin*'              { return @('Raporu aç', { Open-SonRapor }) }
-        '*yeniden başlat*'                { return @('Yeniden başlat', { if (Confirm-Kutu 'Bilgisayar yeniden başlatılsın mı?') { Restart-Bilgisayar } }) }
-        '*Defender*'                      { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
-        '*tanımları*'                     { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
-        '*kritik boş alan*'               { return @('Temizle', { Show-TemizlikAdimi }) }
-        '*yer azalıyor*'                  { return @('Temizle', { Show-TemizlikAdimi }) }
-        '*geçici dosya birikmiş*'         { return @('Temizle', { Show-TemizlikAdimi }) }
-        '*Güvenlik Duvarı kapalı*'        { return @('Windows Güvenliği', { Open-Adres 'windowsdefender://network/' }) }
-        '*uygulamanın güncellemesi var*'  { return @('Göster', { $UI.MenuUygulama.IsChecked = $true }) }
+function Get-OneriEylemi([string]$Eylem) {
+    switch ($Eylem) {
+        'Temizlik' {
+            return @('Temizliği aç', { $UI.MenuArac.IsChecked = $true; $UI.AracSekmeTemizlik.IsSelected = $true })
+        }
+        'Uygulamalar' {
+            return @('Güncellemeleri aç', { $UI.MenuUygulama.IsChecked = $true; $UI.UygulamaSekmeGuncelleme.IsSelected = $true })
+        }
+        'Suruculer' {
+            return @('Sürücüleri aç', { $UI.MenuUygulama.IsChecked = $true; $UI.UygulamaSekmeSurucu.IsSelected = $true })
+        }
+        'SistemDenetimi' {
+            return @('Sistem denetimini aç', { $UI.MenuArac.IsChecked = $true; $UI.AracSekmeSistem.IsSelected = $true })
+        }
+        'Donanim' { return @('Donanımı aç', { $UI.MenuDonanim.IsChecked = $true }) }
+        'Raporlar' { return @('Raporları aç', { $UI.MenuRapor.IsChecked = $true }) }
+        'WindowsUpdate' { return @('Windows Update ayarları', { Open-Adres 'ms-settings:windowsupdate' }) }
+        'Guvenlik' { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
+        'Depolama' { return @('Depolama ayarları', { Open-Adres 'ms-settings:storagesense' }) }
+        'Uac' { return @('UAC ayarlarını aç', { Invoke-Arac 'UserAccountControlSettings.exe' }) }
+        'GorevYoneticisi' { return @('Görev Yöneticisi', { Invoke-Arac 'taskmgr.exe' }) }
     }
-    return $null
-}
-
-# Disk uyarısındaki "Temizle": tam bakım yerine yalnızca Temizlik adımını seçili hazırlar
-function Show-TemizlikAdimi {
-    if (-not $script:Is) {
-        foreach ($k in $script:AdimKutulari.Keys) { $UI[$script:AdimKutulari[$k]].IsChecked = ($k -eq 'Temizlik') }
-        $UI.BakimAdimMetni.Text = 'Yalnızca Temizlik seçildi. Başlatmak için "Seçilenleri Başlat"a basın.'
-    }
-    $UI.MenuBakim.IsChecked = $true
 }
 
 function Get-GunAdi($Gun) {

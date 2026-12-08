@@ -122,7 +122,7 @@ function Get-SaglikTaramasi {
     return $null
 }
 function Save-SaglikTaramasi($Ozet) {
-    [pscustomobject]@{ Tarih = (Get-Date).ToString('o'); Puan = $Ozet.Puan; UygulamaGuncelleme = $Ozet.UygulamaGuncelleme } |
+    [pscustomobject]@{ Tarih = (Get-Date).ToString('o'); Puan = $Ozet.Puan; UygulamaGuncelleme = $Ozet.UygulamaGuncelleme; UygulamaTaramaDurumu = $Ozet.UygulamaTaramaDurumu } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $script:Veri 'Tarama.json') -Encoding UTF8 -ErrorAction Stop
 }
 
@@ -219,17 +219,20 @@ function Get-SistemOzeti {
         Haftalik       = Get-HaftalikBakim
         SonTarama      = Get-SaglikTaramasi
         UygulamaGuncelleme = $null
+        UygulamaTaramaDurumu = $null
         Puan           = 100
         Oneriler       = @()
     }
     foreach ($k in ($ek = Get-EkSaglikDenetimleri $nt $fiziksel).Keys) { $ozet | Add-Member -NotePropertyName $k -NotePropertyValue $ek[$k] }
     if ($Tarama) {
         $u = Get-UygulamaTaramaSonucu
+        $ozet.UygulamaTaramaDurumu = $u.Durum
         if ($u.Durum -eq 'Tamam') { $ozet.UygulamaGuncelleme = @($u.Liste).Count }
     } elseif ($ozet.SonTarama -and [datetime]$ozet.SonTarama.Tarih -gt (Get-Date).AddDays(-7) -and
               -not ($ozet.SonBakim.Tarih -as [datetime] -and [datetime]$ozet.SonBakim.Tarih -gt [datetime]$ozet.SonTarama.Tarih)) {
         # shortcut: Uygulamalar sekmesinden yapılan güncellemeler bu sayıyı düşürmez; bir sonraki taramaya ya da bakıma kadar (en çok 7 gün) eski sayı kullanılır
         $ozet.UygulamaGuncelleme = $ozet.SonTarama.UygulamaGuncelleme
+        $ozet.UygulamaTaramaDurumu = $ozet.SonTarama.UygulamaTaramaDurumu
     }
     Set-SaglikPuani $ozet
     if ($Tarama) { Save-SaglikTaramasi $ozet; $ozet.SonTarama = Get-SaglikTaramasi }
@@ -238,47 +241,120 @@ function Get-SistemOzeti {
 
 function Set-SaglikPuani($o) {
     $puan = 100
-    $oneri = New-Object System.Collections.Generic.List[string]
+    $oneriler = New-Object 'System.Collections.Generic.List[object]'
+    function Add-Oneri([int]$Oncelik, [string]$Baslik, [string]$Neden, [string]$Eylem) {
+        $oneriler.Add([pscustomobject]@{ Oncelik=$Oncelik; Baslik=$Baslik; Neden=$Neden; Eylem=$Eylem })
+    }
 
     foreach ($d in $o.FizikselDisk) {
-        # 'Unknown' (RAID, USB köprüsü, sanal disk) arıza değildir
-        if ("$($d.Saglik)" -in 'Warning', 'Unhealthy') { $puan -= 40; $oneri.Add("Disk sorunlu görünüyor: $($d.Ad). Hemen yedek alın.") }
-        if ($d.Sicaklik -ge 70) { $puan -= 10; $oneri.Add("$($d.Ad) çok sıcak ($($d.Sicaklik)°C). Kasa havalandırmasını kontrol edin.") }
-        if ($d.Tur -eq 'SSD' -and $null -ne $d.Asinma -and $d.Asinma -ge 80 -and $d.Asinma -le 100) { $puan -= 15; $oneri.Add("$($d.Ad) ömrünün sonuna yaklaşıyor (%$($d.Asinma) aşınma).") }
+        if ($d.Saglik -in 'Warning', 'Unhealthy') {
+            $puan -= 40
+            Add-Oneri 10 'Önemli dosyalarınızı yedekleyin' "$($d.Ad) diskinde sağlık uyarısı var. Dosya kaybı riskine karşı diğer bakım işlemlerinden önce yedek alın." 'Donanim'
+        }
+        if ($d.Sicaklik -ge 70) {
+            $puan -= 10
+            Add-Oneri 25 'Diskin soğutmasını kontrol edin' "$($d.Ad) $($d.Sicaklik)°C ölçüldü. Havalandırmayı kontrol edin." 'SistemDenetimi'
+        }
+        if ($d.Tur -eq 'SSD' -and $d.Asinma -ge 80 -and $d.Asinma -le 100) {
+            $puan -= 15
+            Add-Oneri 28 'SSD aşınmasını inceleyin' "$($d.Ad) için %$($d.Asinma) aşınma bildirildi. Yedeğinizi kontrol edip disk değişimini planlayın." 'Donanim'
+        }
     }
+
+    $sistemDiskiAz = $false
     foreach ($d in $o.Diskler) {
         $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
-        if ($alan -eq 'Kritik') { $puan -= 15; $oneri.Add("$($d.Harf) sürücüsünde kritik boş alan: $($d.BosGB) GB.") }
-        elseif ($alan -eq 'Az') { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor ($($d.BosGB) GB boş).") }
+        if ($alan -notin 'Kritik','Az') { continue }
+        $sistemDiski = $d.Harf -eq $env:SystemDrive
+        $eylem = if ($sistemDiski) { $sistemDiskiAz = $true; 'Temizlik' } else { 'Depolama' }
+        $neden = "$($d.Harf) sürücüsünde $($d.BosGB) GB boş alan kaldı."
+        if ($sistemDiski) {
+            $neden += ' Windows güncellemeleri ve bakım işlemleri boş alana ihtiyaç duyar.'
+            if ($o.GeciciGB -ge 1) { $neden += " Geçici dosyalar yaklaşık $($o.GeciciGB) GB yer kaplıyor." }
+        }
+        if ($alan -eq 'Kritik') {
+            $puan -= 15
+            Add-Oneri $(if($sistemDiski){15}else{29}) "$($d.Harf) sürücüsünde yer açın" $neden $eylem
+        } else {
+            $puan -= 5
+            Add-Oneri 60 "$($d.Harf) sürücüsündeki alanı inceleyin" $neden $eylem
+        }
     }
-    if ($o.DefenderAcik -eq $false -and -not $o.DigerAntivirus) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
-    if ($o.DefenderImzaGun -gt 30) { $puan -= 15; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş. Bilgisayar yeni tehditlere karşı korunmuyor olabilir.") }
-    elseif ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
-    # Uzun süre güncellenmeyen Windows'ta bilinen güvenlik açıkları kapanmamıştır
-    if ($o.SonGuncellemeGun -gt 120) { $puan -= 25; $oneri.Add("Windows $($o.SonGuncellemeGun) gündür güncellenmemiş. Bilinen güvenlik açıkları kapanmamış olabilir; bakımı başlatın.") }
-    elseif ($o.SonGuncellemeGun -gt 45) { $puan -= 10; $oneri.Add("Windows $($o.SonGuncellemeGun) gündür güncellenmemiş. Bakımı başlatarak güncelleyin.") }
-    if ($o.GeciciGB -ge 5) { $puan -= 10; $oneri.Add("Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Bakım ya da Araçlar > Temizlik ile yer açabilirsiniz.") }
-    elseif ($o.GeciciGB -ge 1) { $puan -= 5; $oneri.Add("Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Bakım ya da Araçlar > Temizlik ile yer açabilirsiniz.") }
-    if ($o.DestekBitti -eq $true) { $puan -= 20; $oneri.Add('Windows 10 için Microsoft desteği 14 Ekim 2025''te sona erdi; artık güvenlik güncellemesi gelmiyor. Windows 11''e geçin ya da Genişletilmiş Güvenlik Güncellemeleri''ne (ESU) kaydolun.') }
-    if ($o.GuvenlikDuvariKapali -eq $true) { $puan -= 15; $oneri.Add('Windows Güvenlik Duvarı kapalı. Bilgisayar ağdan gelen saldırılara açık olabilir.') }
-    if ($o.UacKapali -eq $true) { $puan -= 10; $oneri.Add('Kullanıcı Hesabı Denetimi (UAC) kapalı. Programlar izin sormadan sistemde değişiklik yapabilir.') }
-    if ($o.CokmeSayisi -ge 3) { $puan -= 15; $oneri.Add("Son 7 günde $($o.CokmeSayisi) kez mavi ekran ya da beklenmedik kapanma oldu. Sürücüleri güncelleyin; sürerse disk, bellek ve ısınmayı kontrol edin.") }
-    elseif ($o.CokmeSayisi -ge 1) { $puan -= 5; $oneri.Add("Son 7 günde $($o.CokmeSayisi) kez mavi ekran ya da beklenmedik kapanma oldu (elektrik kesintisi de sayılır).") }
-    if ($o.SorunluAygit -gt 0) { $puan -= 5; $oneri.Add("$($o.SorunluAygit) aygıt düzgün çalışmıyor (sürücü eksik ya da hatalı). Bakımdaki sürücü kontrolü ayrıntıyı gösterir.") }
-    if ($o.UygulamaGuncelleme -ge 10) { $puan -= 10; $oneri.Add("$($o.UygulamaGuncelleme) uygulamanın güncellemesi var. Eski uygulamalar güvenlik açığı taşıyabilir.") }
-    elseif ($o.UygulamaGuncelleme -ge 1) { $puan -= 5; $oneri.Add("$($o.UygulamaGuncelleme) uygulamanın güncellemesi var.") }
-    if ($o.PilSagligi -gt 0 -and $o.PilSagligi -lt 50) { $puan -= 10; $oneri.Add("Pil kapasitesi ilk haline göre %$($o.PilSagligi) seviyesine düşmüş. Pili değiştirmeyi düşünün.") }
-    elseif ($o.PilSagligi -gt 0 -and $o.PilSagligi -lt 70) { $oneri.Add("Pil kapasitesi ilk haline göre %$($o.PilSagligi) seviyesinde; şarj süresi kısalmış olabilir.") }
-    # Donanım önerileri: arıza değil, puanı düşürmez
-    if ($o.SistemDiskiHDD -eq $true) { $oneri.Add('Windows sabit diskte (HDD) kurulu. SSD''ye geçmek bilgisayarı belirgin biçimde hızlandırır.') }
-    if ($o.RamGB -gt 0 -and $o.RamGB -lt 4) { $oneri.Add("Bellek (RAM) az: $($o.RamGB) GB. Günümüz Windows'u için en az 8 GB önerilir.") }
-    if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
-    if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) { $oneri.Add('Anlık bellek kullanımı yüksek. Görev Yöneticisi üzerinden kullanılan uygulamaları kontrol edin.') }
-    # Bakım tarihi ve çalışma süresi tek başına sistem arızası değildir.
-    if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) { $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
+
+    if ($o.DefenderAcik -eq $false -and -not $o.DigerAntivirus) {
+        $puan -= 25
+        Add-Oneri 20 'Gerçek zamanlı korumayı kontrol edin' 'Defender gerçek zamanlı koruması kapalı ve etkin başka bir antivirüs saptanmadı.' 'Guvenlik'
+    }
+    if ($o.DefenderImzaGun -gt 7) {
+        $puan -= $(if($o.DefenderImzaGun -gt 30){15}else{5})
+        Add-Oneri 42 'Virüs tanımlarını güncelleyin' "Tanımlar $($o.DefenderImzaGun) gündür güncellenmemiş. Yeni tehditlerin tanınması için güncellemeleri kontrol edin." 'Guvenlik'
+    }
+    if ($o.SonGuncellemeGun -gt 45) {
+        $puan -= $(if($o.SonGuncellemeGun -gt 120){25}else{10})
+        $neden = "Son Windows güncellemesinin üzerinden $($o.SonGuncellemeGun) gün geçti."
+        if ($o.YenidenBaslat) { $neden += ' Yeni güncellemeleri denetlemeden önce bekleyen yeniden başlatmayı tamamlayın.' }
+        Add-Oneri 45 'Windows güncellemelerini denetleyin' $neden 'WindowsUpdate'
+    }
+    if ($o.GeciciGB -ge 1) {
+        $puan -= $(if($o.GeciciGB -ge 5){10}else{5})
+        if (-not $sistemDiskiAz) {
+            Add-Oneri 70 'Geçici dosyaları gözden geçirin' "Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Temizlik taraması silinebilecek kategorileri gösterir." 'Temizlik'
+        }
+    }
+    if ($o.DestekBitti -eq $true) {
+        $puan -= 20
+        Add-Oneri 36 'Windows güvenlik güncellemesi seçeneklerini inceleyin' 'Bu Windows sürümü standart desteğin dışında görünüyor. Windows Update üzerinden yükseltme veya genişletilmiş güvenlik güncellemesi seçeneklerini kontrol edin.' 'WindowsUpdate'
+    }
+    if ($o.GuvenlikDuvariKapali -eq $true) {
+        $puan -= 15
+        Add-Oneri 22 'Güvenlik duvarını kontrol edin' 'Güvenlik duvarı kapalı görünüyor. Ağdan gelen bağlantılara karşı korumayı inceleyin.' 'Guvenlik'
+    }
+    if ($o.UacKapali -eq $true) {
+        $puan -= 10
+        Add-Oneri 52 'Kullanıcı Hesabı Denetimi ayarını inceleyin' 'UAC kapalı. Programlar yönetici izni için onay istemeden değişiklik yapabilir.' 'Uac'
+    }
+    if ($o.CokmeSayisi -ge 1) {
+        $puan -= $(if($o.CokmeSayisi -ge 3){15}else{5})
+        Add-Oneri $(if($o.CokmeSayisi -ge 3){33}else{58}) 'Beklenmedik kapanmaları inceleyin' "Son 7 günde $($o.CokmeSayisi) çökme veya beklenmedik kapanma kaydedildi. Sistem denetiminde olay kayıtlarına bakın." 'SistemDenetimi'
+    }
+    if ($o.SorunluAygit -gt 0) {
+        $puan -= 5
+        Add-Oneri 55 'Sorunlu aygıtları inceleyin' "Windows $($o.SorunluAygit) aygıt için sorun bildirdi. Sürücüler sayfasından ilgili aygıtların durumunu inceleyin." 'Suruculer'
+    }
+    if ($o.UygulamaGuncelleme -ge 1) {
+        $puan -= $(if($o.UygulamaGuncelleme -ge 10){10}else{5})
+        Add-Oneri 62 'Uygulama güncellemelerini gözden geçirin' "Son taramada $($o.UygulamaGuncelleme) uygulama için güncelleme bulundu. Uygulamadan önce güncel sürümleri yeniden tarayın." 'Uygulamalar'
+    } elseif ($o.UygulamaTaramaDurumu -in 'WingetYok','Baglanti','Denetlenemedi') {
+        $neden = switch ($o.UygulamaTaramaDurumu) {
+            'WingetYok' { 'WinGet bulunamadığı için uygulama güncellemeleri doğrulanamadı. Windows uygulama yükleyicisini kontrol edin.' }
+            'Baglanti' { 'Bağlantı nedeniyle uygulama güncellemeleri doğrulanamadı. Bağlantıyı kontrol edip yeniden tarayın.' }
+            default { 'Uygulama güncellemeleri doğrulanamadı. Güncellemeler ekranından yeniden tarayın.' }
+        }
+        Add-Oneri 65 'Uygulama taramasını tamamlayın' $neden 'Uygulamalar'
+    }
+    if ($o.PilSagligi -gt 0 -and $o.PilSagligi -lt 70) {
+        if ($o.PilSagligi -lt 50) { $puan -= 10 }
+        Add-Oneri 78 'Pil durumunu inceleyin' "Pil kapasitesi ilk kapasitesinin %$($o.PilSagligi) seviyesinde. Şarj süresi kısalmış olabilir." 'Donanim'
+    }
+    if ($o.SistemDiskiHDD -eq $true) {
+        Add-Oneri 90 'Sistem diskinin türünü inceleyin' 'Windows mekanik diskte kurulu. SSD ile yükseltme açılış ve dosya erişimini hızlandırabilir.' 'Donanim'
+    }
+    if ($o.RamGB -gt 0 -and $o.RamGB -lt 4) {
+        Add-Oneri 91 'Bellek kapasitesini inceleyin' "Bilgisayarda $($o.RamGB) GB RAM var. Birden fazla uygulama açıkken bellek yetersiz kalabilir." 'Donanim'
+    }
+    if ($o.YenidenBaslat) {
+        $puan -= 5
+        Add-Oneri 32 'Bekleyen yeniden başlatmayı tamamlayın' 'Windows güncellemeleri yeniden başlatma bekliyor. Açık çalışmalarınızı kaydedip Windows Update ekranındaki durumu kontrol edin.' 'WindowsUpdate'
+    }
+    if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) {
+        Add-Oneri 74 'Bellek kullanan uygulamaları inceleyin' "RAM kullanımı tarama sırasında %$($o.RamKullanim) ölçüldü. Hangi uygulamaların bellek kullandığını kontrol edin." 'GorevYoneticisi'
+    }
+    if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) {
+        Add-Oneri 57 'Son bakım raporunu inceleyin' "Son bakımda $($o.SonBakim.Hata) hata kaydedildi. Başarısız adımları ve nedenlerini raporda kontrol edin." 'Raporlar'
+    }
 
     $o.Puan = [math]::Max(0, [math]::Min(100, $puan))
-    $o.Oneriler = @($oneri)
+    $o.Oneriler = @($oneriler | Sort-Object Oncelik, Baslik)
 }
 
 # Donanim ozeti ayrintilari istege bagli okunur; kimlik ve seri numaralari kaydedilmez.
