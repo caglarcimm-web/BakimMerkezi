@@ -259,7 +259,8 @@ try {
 Write-Host 'Isolated advanced cleanup passed.'
 $adlar = @($xaml.SelectNodes("//*[not(ancestor::*[local-name()='ControlTemplate'])]") | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
-$arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8
+$uiScripts = Get-ChildItem -LiteralPath (Join-Path $kok 'Program\Arayuz') -Filter '*.ps1' -File
+$arayuz = (Get-Content -LiteralPath $uiScripts.FullName -Raw -Encoding UTF8) -join "`n"
 foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
     if ($ref.Groups[1].Value -notin $adlar) { throw "Baglantisi olmayan arayuz kontrolu: $($ref.Groups[1].Value)" }
 }

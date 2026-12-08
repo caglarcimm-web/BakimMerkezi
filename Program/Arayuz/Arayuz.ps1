@@ -802,69 +802,7 @@ Devam edilsin mi?')) { return }
         -Bitince { Complete-Bakim })
 }
 
-function Show-BakimSonucKarti($Sonuc, [ValidateSet('Tamam','Durduruldu','Hata')][string]$Durum = 'Tamam') {
-    $bekleyen = @($Sonuc.Bekleyen | Where-Object { $_ }).Count
-    $yenidenBaslat = $Durum -eq 'Tamam' -and $Sonuc.YenidenBaslat
-    $rapor = if ($Sonuc.RaporYolu -and (Test-Path -LiteralPath $Sonuc.RaporYolu -PathType Leaf)) { $Sonuc.RaporYolu }
-    $satirlar = @()
-    if ($Durum -eq 'Tamam') {
-        if ($Sonuc.KurulanWindows -gt 0) { $satirlar += "$($Sonuc.KurulanWindows) Windows güncellemesi kuruldu." }
-        if ($Sonuc.AcilanMB -gt 0) { $satirlar += "Yaklaşık $($Sonuc.AcilanMB) MB yer açıldı." }
-        if ($bekleyen) { $satirlar += "$bekleyen uygulama güncellemesi bekliyor." }
-        if ($Sonuc.Hata) { $satirlar += "$($Sonuc.Hata) hata bildirildi." }
-        if ($Sonuc.Uyari) { $satirlar += "$($Sonuc.Uyari) uyarı bildirildi." }
-        if ($yenidenBaslat) { $satirlar += 'Değişikliklerin tamamlanması için yeniden başlatma gerekiyor.' }
-    }
-
-    $baslik = 'Bakım tamamlandı'
-    $zemin = '#ECFDF5'; $kenarlik = '#A7F3D0'
-    if ($Durum -eq 'Durduruldu') {
-        $baslik = 'Bakım durduruldu'
-        $zemin = '#FFFBEB'; $kenarlik = '#FDE68A'
-        $satirlar = @('Uygulanan adımları aşağıdaki işlem kaydında görebilirsin.')
-    } elseif ($Durum -eq 'Hata') {
-        $baslik = 'Bakım tamamlanamadı'
-        $zemin = '#FEF2F2'; $kenarlik = '#FECACA'
-        $satirlar = @('Ayrıntılar için aşağıdaki işlem kaydına bak.')
-    } elseif ($Sonuc.Hata -or $Sonuc.Uyari -or $yenidenBaslat -or $bekleyen) {
-        $baslik = 'Bakım tamamlandı · kontrol gerekenler var'
-        $zemin = '#FFFBEB'; $kenarlik = '#FDE68A'
-    }
-    if ($Sonuc.Sure) { $baslik += " · $($Sonuc.Sure)" }
-    if (-not $satirlar.Count) { $satirlar = @('Bakımda bildirilen sorun yok.') }
-
-    $UI.SonucBaslik.Text = $baslik
-    $UI.SonucMetin.Text = $satirlar -join "`n"
-    $UI.SonucBant.Background = Get-Firca $zemin
-    $UI.SonucBant.BorderBrush = Get-Firca $kenarlik
-    $UI.BtnSonucUygulamalar.Visibility = if ($Durum -eq 'Tamam' -and $bekleyen) { 'Visible' } else { 'Collapsed' }
-    $UI.BtnSonucRapor.Tag = $rapor
-    $UI.BtnSonucRapor.Visibility = if ($rapor) { 'Visible' } else { 'Collapsed' }
-    $UI.BtnYenidenBaslat.Visibility = if ($yenidenBaslat) { 'Visible' } else { 'Collapsed' }
-    $UI.BtnYenidenBaslatSonra.Visibility = $UI.BtnYenidenBaslat.Visibility
-    $UI.BakimIlerleme.IsIndeterminate = $false
-    $UI.BakimIlerlemeAlani.Visibility = 'Collapsed'
-    $UI.SonucBant.Visibility = 'Visible'
-}
-
-function Complete-Bakim {
-    $s = $Sync.Sonuc
-    if (-not $s) { Show-BakimSonucKarti $null Hata; return }
-    $UI.BakimIlerleme.Value = 100
-    $script:SonRapor = $s.RaporYolu
-
-    if (@($s.Bekleyen | Where-Object { $_ }).Count) { $Sync.Denetlenemedi = $false; Set-UygulamaTablosu $s.Bekleyen }
-    elseif ($s.Adimlar -contains 'Uygulama') {
-        $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
-        $UI.UygulamaOzet.Text = 'Bakım sonrası güncelleme durumunu görmek için yeniden tarayın.'
-    }
-    Show-BakimSonucKarti $s
-
-    $ayar = Get-BakimAyarlari
-    if ($ayar.RaporuOtomatikAc -and $UI.BtnSonucRapor.Tag) { Update-RaporListesi; Show-RaporIcinde $UI.BtnSonucRapor.Tag }
-    $script:SonOzetZamani = [datetime]::MinValue
-    Start-SistemOzeti
-}
+. (Join-Path $PSScriptRoot 'BakimSonuclari.ps1')
 
 # ------------------------------------------------------------ Uygulamalar -------
 $script:UygulamaTablosu = $null
@@ -1340,52 +1278,7 @@ function Start-GuncellemeKurulumu($Yeni) {
         })
 }
 
-# ------------------------------------------------------------ Raporlar ----------
-function Update-RaporListesi {
-    $secili = if ($UI.RaporGrid.SelectedItem) { "$($UI.RaporGrid.SelectedItem.Row['Yol'])" } else { '' }
-    $t = New-Object System.Data.DataTable
-    foreach ($k in 'Tarih', 'Dosya', 'BoyutKB', 'Yol') { [void]$t.Columns.Add($k, [string]) }
-    foreach ($r in Get-RaporListesi) {
-        $s = $t.NewRow(); $s['Tarih'] = $r.Tarih; $s['Dosya'] = $r.Dosya; $s['BoyutKB'] = "$($r.BoyutKB)"; $s['Yol'] = $r.Yol
-        $t.Rows.Add($s)
-    }
-    $UI.RaporGrid.ItemsSource = $t.DefaultView
-    if ($t.Rows.Count) {
-        $eski = @($UI.RaporGrid.Items | Where-Object { $_.Row['Yol'] -eq $secili } | Select-Object -First 1)
-        if ($eski.Count) { $UI.RaporGrid.SelectedItem = $eski[0] } else { $UI.RaporGrid.SelectedIndex = 0 }
-    } else { Show-RaporOnizleme $null }
-}
-
-# Raporu programın içinde gösterir (Windows'un yerleşik tarayıcı bileşeniyle)
-$script:GosterilenRapor = $null
-function Show-RaporOnizleme([string]$Yol) {
-    $var = $Yol -and (Test-Path -LiteralPath $Yol -PathType Leaf)
-    $UI.RaporCerceve.Visibility = if ($var) { 'Visible' } else { 'Collapsed' }
-    $UI.RaporBos.Visibility     = if ($var) { 'Collapsed' } else { 'Visible' }
-    $UI.BtnRaporAc.IsEnabled    = [bool]$var
-    if (-not $var) { $UI.RaporBaslik.Text = 'Rapor'; $script:GosterilenRapor = $null; return }
-    if ($script:GosterilenRapor -eq $Yol) { return }
-    $script:GosterilenRapor = $Yol
-    $UI.RaporBaslik.Text = 'Rapor: ' + (Get-Item -LiteralPath $Yol).LastWriteTime.ToString('dd.MM.yyyy HH:mm')
-    $html = [IO.File]::ReadAllText($Yol, [Text.Encoding]::UTF8)
-    # Eski raporlarda yoksa modern görüntüleme modunu iste (yoksa bileşen IE7 gibi çizer)
-    if ($html -notmatch 'X-UA-Compatible') { $html = $html -replace '(?i)<head>', '<head><meta http-equiv="X-UA-Compatible" content="IE=edge">' }
-    $UI.RaporGorunum.NavigateToString($html)
-}
-function Show-RaporIcinde([string]$Yol) {
-    $UI.MenuRapor.IsChecked = $true
-    foreach ($satir in @($UI.RaporGrid.Items)) {
-        if ($satir.Row['Yol'] -eq $Yol) { $UI.RaporGrid.SelectedItem = $satir; $UI.RaporGrid.ScrollIntoView($satir); break }
-    }
-    Show-RaporOnizleme $Yol
-}
-
-function Open-SeciliRapor {
-    $s = $UI.RaporGrid.SelectedItem
-    if (-not $s) { Show-Kutu 'Henüz rapor yok. Bir bakım yaptığınızda burada listelenir.'; return }
-    Open-Adres $s.Row['Yol']
-}
-$UI.RaporGrid.Add_SelectionChanged({ Invoke-Guvenli { $s = $UI.RaporGrid.SelectedItem; if ($s) { Show-RaporOnizleme $s.Row['Yol'] } } })
+. (Join-Path $PSScriptRoot 'Raporlar.ps1')
 
 # ------------------------------------------------------------ Ayarlar -----------
 function Update-AyarSayfasi {
@@ -1464,30 +1357,14 @@ function Restart-Bilgisayar {
     if ($c -eq [System.Windows.MessageBoxResult]::Cancel) {        Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/a' -WindowStyle Hidden
     }
 }
-function Open-SonRapor {
-    if ($script:SonRapor -and (Test-Path $script:SonRapor)) { Show-RaporIcinde $script:SonRapor } else { Show-Kutu 'Henüz rapor yok. Bir bakım yaptığınızda oluşturulur.' }
-}
 
 $UI.BtnTamBakim.Add_Click({ Invoke-Guvenli { Start-TamBakim } })
 $UI.BtnDonanimTara.Add_Click({ Invoke-Guvenli { Start-DonanimTarama } })
-$UI.BtnSonRaporGenel.Add_Click({ Invoke-Guvenli { Open-SonRapor } })
 $UI.BtnBakimBaslat.Add_Click({ Invoke-Guvenli { Start-Bakim } })
 $UI.BtnDurdur.Add_Click({
     Invoke-Guvenli {
         if (Confirm-Kutu "'$($script:Is.Baslik)' durdurulsun mu?") { Stop-Is }
     }
-})
-$UI.BtnSonucRapor.Add_Click({
-    Invoke-Guvenli {
-        $yol = $UI.BtnSonucRapor.Tag
-        if ($yol -and (Test-Path -LiteralPath $yol -PathType Leaf)) { Show-RaporIcinde $yol }
-        else { $UI.BtnSonucRapor.Visibility = 'Collapsed'; Show-Kutu 'Bu bakımın raporu artık bulunamıyor.' }
-    }
-})
-$UI.BtnSonucUygulamalar.Add_Click({ Invoke-Guvenli { $UI.SayfaUygulama.SelectedIndex = 0; $UI.MenuUygulama.IsChecked = $true } })
-$UI.BtnYenidenBaslatSonra.Add_Click({ Invoke-Guvenli { $UI.BtnYenidenBaslatSonra.Visibility = 'Collapsed'; $UI.SonucMetin.Text += "`nYeniden başlatma ertelendi." } })
-$UI.BtnYenidenBaslat.Add_Click({
-    Invoke-Guvenli { if (Confirm-Kutu 'Bilgisayar 30 saniye içinde yeniden başlatılsın mı? Açık dosyalarınızı kaydedin.') { Restart-Bilgisayar } }
 })
 $UI.AyrintiGoster.Add_Click({
     Invoke-Guvenli {
@@ -1557,11 +1434,7 @@ foreach ($dugme in $UI.AracPanel.Children) {
     $dugme.Add_Click({ param($kaynak, $e) Invoke-Guvenli { Invoke-Arac "$($kaynak.Tag)" } })
 }
 
-$UI.BtnRaporAc.Add_Click({      Invoke-Guvenli { Open-SeciliRapor } })
-$UI.RaporGrid.Add_MouseDoubleClick({ Invoke-Guvenli { Open-SeciliRapor } })
-$UI.BtnRaporKlasoru.Add_Click({ Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-RaporKlasoru)`"" } })
 $UI.BtnOzetYenile.Add_Click({  Invoke-Guvenli { Update-Ozet } })
-$UI.BtnRaporYenile.Add_Click({  Invoke-Guvenli { Update-RaporListesi } })
 
 $UI.BtnHaftalikKur.Add_Click({ Invoke-Guvenli { Save-HaftalikAyar } })
 $UI.BtnHaftalikKaldir.Add_Click({
