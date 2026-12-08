@@ -13,6 +13,8 @@ function Invoke-BakimAdimlari {
                 Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
     $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
     if (-not $sira.Count) { throw 'Geçerli bir bakım adımı seçilmedi.' }
+    $script:BaslangicProgramlari.Clear()
+    $kayitlar = @{}
     $baslangic = Get-Date
 
     for ($i = 0; $i -lt $sira.Count; $i++) {
@@ -40,8 +42,14 @@ function Invoke-BakimAdimlari {
                  elseif ($adimSonuc | Where-Object Tur -eq 'HATA') { 'Hata bildirildi' }
                  elseif ($adimSonuc | Where-Object Tur -eq 'UYARI') { 'Uyarıyla tamamlandı' }
                  else { 'Tamamlandı' }
+        $nedenler = @($adimSonuc | Where-Object { $_.Tur -in 'UYARI','HATA' } | ForEach-Object { $_.Metin })
+        $kayitlar[$sira[$i]] = [pscustomobject]@{
+            Ad = $adlar[$sira[$i]]
+            Durum = $durum
+            Neden = if ($engel) { $engel } else { $nedenler -join ' ' }
+        }
         Yaz 'ADIMSONUC' "$($adlar[$sira[$i]]): $durum"
-        Yaz 'ILERLEME' "$($i + 1)/$($sira.Count) adım tamamlandı" ([math]::Round(($i + 1) / $sira.Count * 100))
+        Yaz 'ILERLEME' "$($i + 1)/$($sira.Count) adım değerlendirildi" ([math]::Round(($i + 1) / $sira.Count * 100))
     }
     Yaz 'ILERLEME' 'Rapor hazırlanıyor...' -1
 
@@ -50,6 +58,10 @@ function Invoke-BakimAdimlari {
         # PS 5.1 hatası: @($List[object]) her yerde "Bağımsız değişken türleri eşleşmiyor" fırlatır; her zaman .ToArray() kullan
         Ozet          = $script:Ozet.ToArray()
         Adimlar       = $sira
+        AdimSonuclari = @(foreach ($adim in Get-VarsayilanAdimlar) {
+            if ($kayitlar.ContainsKey($adim)) { $kayitlar[$adim] }
+            else { [pscustomobject]@{ Ad=$adlar[$adim]; Durum='Atlandı'; Neden='Bu bakım için seçilmedi.' } }
+        })
         Bekleyen      = $script:BekleyenUygulamalar.ToArray()
         KurulanWindows = $script:BakimKurulanWindows
         AcilanMB       = $script:BakimAcilanMB

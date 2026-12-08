@@ -32,7 +32,7 @@ function Invoke-WindowsUpdate {
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl
         $istegeBagliSurucu = 0
         foreach ($g in $sonuc.Updates) {
-            if ($g.BrowseOnly) { if ($g.Type -eq 2) { $istegeBagliSurucu++ }; Bilgi "Atlandı (isteğe bağlı/önizleme): $($g.Title)"; continue }
+            if ($g.BrowseOnly) { if ($g.Type -eq 2) { $istegeBagliSurucu++ }; Bildir "Atlandı (isteğe bağlı/önizleme): $($g.Title)"; continue }
             if (-not $g.EulaAccepted) { try { $g.AcceptEula() } catch {} }
             $tur = if ($g.Type -eq 2) { 'Sürücü' } else { 'Güncelleme' }
             Bilgi "[$tur] $($g.Title)"
