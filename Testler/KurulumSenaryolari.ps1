@@ -25,10 +25,13 @@ function Invoke-TestSetup {
     }
     $kayit=Get-ItemProperty -LiteralPath $anahtar
     if ($kayit.DisplayVersion -ne $surum -or $kayit.InstallLocation -ine $hedef) { throw 'Uninstall registration incorrect.' }
-    foreach ($ad in 'Uptoday.exe','Program\Kurulum.ps1','Program\BakimAraci.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1','Program\Arayuz\BakimSonuclari.ps1','Program\Arayuz\Raporlar.ps1') {
+    foreach ($ad in 'Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1','Program\Arayuz\BakimSonuclari.ps1','Program\Arayuz\Raporlar.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $hedef $ad) -PathType Leaf)) { throw "Installed file missing: $ad" }
     }
     $v=[version]$surum
+    foreach ($eskiOge in 'Program\BakimAraci.ps1','Program\Motor\BakimMotoru.psm1') {
+        if (Test-Path -LiteralPath (Join-Path $hedef $eskiOge)) { throw "Legacy update marker installed: $eskiOge" }
+    }
     $beklenen='{0}.{1}.{2}.0' -f $v.Major,$v.Minor,[math]::Max(0,$v.Build)
     if ((Get-Item -LiteralPath (Join-Path $hedef 'Uptoday.exe')).VersionInfo.FileVersion -ne $beklenen) { throw 'Installed EXE version mismatch.' }
     $shell=New-Object -ComObject WScript.Shell

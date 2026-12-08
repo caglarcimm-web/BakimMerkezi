@@ -1,14 +1,14 @@
 ﻿# Uptoday - Arayüz
-# BakimAraci.ps1 tarafından çağrılır ($Kok, $BetikYolu, $MotorYolu hazır ve motor yüklü olmalı).
+# Uptoday.ps1 tarafından çağrılır ($Kok, $BetikYolu, $MotorYolu hazır ve motor yüklü olmalı).
 # Uzun işlemler arka planda ayrı bir PowerShell çalışma alanında yürür; pencere donmaz.
 
 try {
-    if (-not ('BakimMerkezi.DpiNative' -as [type])) {
-        Add-Type -Namespace BakimMerkezi -Name DpiNative -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);' -ErrorAction Stop
+    if (-not ('Uptoday.DpiNative' -as [type])) {
+        Add-Type -Namespace Uptoday -Name DpiNative -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);' -ErrorAction Stop
     }
     [AppContext]::SetSwitch('Switch.System.Windows.DoNotScaleForDpiChanges', $false)
-    if (-not [BakimMerkezi.DpiNative]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
-        [void][BakimMerkezi.DpiNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
+    if (-not [Uptoday.DpiNative]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
+        [void][Uptoday.DpiNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
     }
 } catch {} # Older Windows keeps its default DPI behavior.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
@@ -20,8 +20,8 @@ $Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReade
 
 # Görev çubuğunda PowerShell yerine programın kendi adı ve simgesi görünsün
 try {
-    Add-Type -Namespace BakimMerkezi -Name Kabuk -MemberDefinition '[DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);' -ErrorAction Stop
-    [void][BakimMerkezi.Kabuk]::SetCurrentProcessExplicitAppUserModelID('Uptoday.Uygulama')
+    Add-Type -Namespace Uptoday -Name Kabuk -MemberDefinition '[DllImport("shell32.dll")] public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);' -ErrorAction Stop
+    [void][Uptoday.Kabuk]::SetCurrentProcessExplicitAppUserModelID('Uptoday.Uygulama')
 } catch {}
 $SimgeYolu = Join-Path $Kok 'Uptoday.ico'
 if (Test-Path $SimgeYolu) { try { $Pencere.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri]$SimgeYolu) } catch {} }
@@ -45,13 +45,13 @@ function Get-Firca([string]$Renk) {
 
 function Set-YuvarlakPencere([System.Windows.Window]$Pencere) {
     try {
-        if (-not ('BakimMerkezi.PencereDwm' -as [type])) {
-            Add-Type -Namespace BakimMerkezi -Name PencereDwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);' -ErrorAction Stop
+        if (-not ('Uptoday.PencereDwm' -as [type])) {
+            Add-Type -Namespace Uptoday -Name PencereDwm -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);' -ErrorAction Stop
         }
         $hwnd = ([System.Windows.Interop.WindowInteropHelper]::new($Pencere)).Handle
         if ($hwnd -ne [IntPtr]::Zero) {
             $tercih = 2 # DWMWCP_ROUND; Windows 11 applies the appropriate radius.
-            [void][BakimMerkezi.PencereDwm]::DwmSetWindowAttribute($hwnd, 33, [ref]$tercih, 4)
+            [void][Uptoday.PencereDwm]::DwmSetWindowAttribute($hwnd, 33, [ref]$tercih, 4)
         }
     } catch {} # Native frame remains usable on older Windows.
 }

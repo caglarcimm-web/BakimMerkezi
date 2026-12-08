@@ -49,7 +49,7 @@ try { $sahip = $script:TekKopya.WaitOne(0) } catch [System.Threading.AbandonedMu
 if (-not $sahip) {
     # İkinci kopya açılmaz; açık pencere varsa küçültülmüşse geri açılır ve öne getirilir
     if (-not $Otomatik) {
-        Add-Type -Namespace BakimMerkezi -Name Pencere -MemberDefinition @'
+        Add-Type -Namespace Uptoday -Name Pencere -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string sinif, string baslik);
 [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr p);
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr p, int k);
@@ -57,10 +57,10 @@ if (-not $sahip) {
 '@
         # Pencere henüz açılıyor olabilir: birkaç saniye bekle
         for ($i = 0; $i -lt 20; $i++) {
-            $p = [BakimMerkezi.Pencere]::FindWindow($null, 'Uptoday')
+            $p = [Uptoday.Pencere]::FindWindow($null, 'Uptoday')
             if ($p -ne [IntPtr]::Zero) {
-                [void][BakimMerkezi.Pencere]::ShowWindow($p, $(if ([BakimMerkezi.Pencere]::IsIconic($p)) { 9 } else { 5 }))
-                [void][BakimMerkezi.Pencere]::SetForegroundWindow($p)
+                [void][Uptoday.Pencere]::ShowWindow($p, $(if ([Uptoday.Pencere]::IsIconic($p)) { 9 } else { 5 }))
+                [void][Uptoday.Pencere]::SetForegroundWindow($p)
                 break
             }
             Start-Sleep -Milliseconds 300

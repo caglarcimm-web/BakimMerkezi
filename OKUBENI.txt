@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.6.4   (eski adı: Bilgisayar Bakım Merkezi)
+﻿UPTODAY - Sürüm 5.6.4
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -29,7 +29,7 @@ KLASÖR YAPISI
   Kur.cmd                     Programı bilgisayara kurar
   OKUBENI.txt                 Bu dosya
   Program\                    Program dosyaları (değiştirmeyin)
-    BakimAraci.ps1              Başlatıcı betik
+    Uptoday.ps1              Başlatıcı betik
     Kurulum.ps1                 Kurulum / kaldırma
     Motor\UptodayMotoru.psm1      Tüm bakım işlemleri
     Arayuz\                     Pencere tasarımı ve arayüz kodu

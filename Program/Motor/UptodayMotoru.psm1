@@ -2,7 +2,7 @@
 <#
     Uptoday - Bakım Motoru
     ---------------------------------------
-    Tüm bakım işlemleri burada. Arayüz (Arayuz.ps1) ve otomatik/konsol modu (BakimAraci.ps1)
+    Tüm bakım işlemleri burada. Arayüz (Arayuz.ps1) ve otomatik/konsol modu (Uptoday.ps1)
     bu modülü kullanır. Modül ekrana doğrudan yazmaz; her mesajı Initialize-Bakim ile verilen
     "Cikis" fonksiyonuna gönderir. Mesaj türleri:
         ADIM      yeni bir bakım adımı başladı
@@ -255,7 +255,7 @@ function New-BakimOzeti {
                   if ($d.Size) { "%$([math]::Round(100 - $d.FreeSpace / $d.Size * 100)) dolu, $([math]::Round($d.FreeSpace / 1GB)) GB boş" } else { '' } } catch { '' }
     $event = @{
         event_id=$id; timestamp=$zaman; platform='other'; level='info'; release="Uptoday@$script:Surum"
-        message="Bakım: $env:COMPUTERNAME — $($Sonuc.Hata) hata, $($Sonuc.Uyari) uyarı"
+        message="Uptoday bakım: $env:COMPUTERNAME — $($Sonuc.Hata) hata, $($Sonuc.Uyari) uyarı"
         tags=@{ tur='bakim'; bilgisayar=$env:COMPUTERNAME; hata="$($Sonuc.Hata)"; uyari="$($Sonuc.Uyari)"; yeniden_baslat="$([bool]$Sonuc.YenidenBaslat)" }
         fingerprint=@('Uptoday','bakim',$env:COMPUTERNAME)
         extra=@{ adimlar=($Sonuc.Adimlar -join ', '); sure="$($Sonuc.Sure)"; disk=$disk; sonuclar=($satirlar -join "`n") }
@@ -1421,14 +1421,14 @@ function Find-TemizlikDosyalari {
 function Remove-TemizlikDosyalari {
     param([Parameter(Mandatory)]$Secilen)
     # Delete by a locked handle, not by a path that can change after validation.
-    if (-not ('BakimMerkezi.SafeTempFile' -as [type])) {
+    if (-not ('Uptoday.SafeTempFile' -as [type])) {
         Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.IO;
 using System.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
-namespace BakimMerkezi {
+namespace Uptoday {
     public static class SafeTempFile {
         [StructLayout(LayoutKind.Sequential)]
         struct Info {
@@ -1475,7 +1475,7 @@ namespace BakimMerkezi {
         $f = Get-TemizlikDosya $kayit.Konum
         if (-not $f -or $f.Bayt -ne $kayit.Bayt -or $f.SonYazma -ne $kayit.SonYazma -or $f.Olusturma -ne $kayit.Olusturma) { $atlanan++; continue }
         try {
-            if (-not [BakimMerkezi.SafeTempFile]::Remove($f.Konum,$f.Bayt,$f.SonYazma,$f.Olusturma)) { $atlanan++; continue }
+            if (-not [Uptoday.SafeTempFile]::Remove($f.Konum,$f.Bayt,$f.SonYazma,$f.Olusturma)) { $atlanan++; continue }
             $silinen++; $bayt += $f.Bayt
         } catch { $atlanan++ }
     }
@@ -1663,10 +1663,10 @@ function Set-HaftalikBakim {
     # Program kuruluysa görev her zaman korumalı kurulum klasöründeki kopyayı çalıştırsın
     $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' -ErrorAction SilentlyContinue).InstallLocation
     $beklenen = Join-Path $env:ProgramFiles 'Uptoday'
-    if (-not $kurulu -or $kurulu.TrimEnd('\') -ine $beklenen -or -not (Test-Path -LiteralPath (Join-Path $beklenen 'Program\BakimAraci.ps1') -PathType Leaf)) {
+    if (-not $kurulu -or $kurulu.TrimEnd('\') -ine $beklenen -or -not (Test-Path -LiteralPath (Join-Path $beklenen 'Program\Uptoday.ps1') -PathType Leaf)) {
         throw 'Haftalık bakım için Uptoday önce Program Files klasörüne kurulmalıdır.'
     }
-    $BetikYolu = Join-Path $beklenen 'Program\BakimAraci.ps1'
+    $BetikYolu = Join-Path $beklenen 'Program\Uptoday.ps1'
     $eylem = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$BetikYolu`" -Otomatik"
     $tetik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Gun -At $zaman
     $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4)
@@ -1931,7 +1931,7 @@ function Get-GuncellemePaketi {
 
     $acik = Join-Path $klasor 'dosyalar'
     Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force -ErrorAction Stop
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\Uptoday.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
         if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw "Güncelleme paketi eksik: $gerekli" }
     }
     $surum = ConvertTo-UcParcaliSurum $Yeni.Surum

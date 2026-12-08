@@ -54,7 +54,10 @@ function Close-AcikProgram {
     if ($BekleId) { try { Wait-Process -Id $BekleId -Timeout 60 -ErrorAction Stop } catch {} }
     $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
         Where-Object { $k = $_.CommandLine; $_.ProcessId -ne $PID -and $k -and
-                       ($Hedef, $EskiHedef | Where-Object { $k.IndexOf("$_\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 }) })
+                       ($Hedef, $EskiHedef | Where-Object {
+                           $k.IndexOf("$_\Program\Uptoday.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                           $k.IndexOf("$_\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0
+                       }) })
     if (-not $acik.Count) { return $true }
     if ($Sessiz) { throw 'Uptoday henüz kapanmadı; güncelleme ertelendi.' }
     if ($Sihirbaz) { throw 'Uptoday şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
@@ -78,6 +81,11 @@ function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
     $yedek=Join-Path $Hedef ('OncekiSurum-' + $kod)
     New-Item -ItemType Directory -Path $hazirlik,$yedek -ErrorAction Stop | Out-Null
     foreach ($d in $ogeler) { Copy-Item -LiteralPath (Join-Path $Kaynak $d) -Destination $hazirlik -Recurse -Force -ErrorAction Stop }
+    # Eski güncelleyicinin aradığı dosyalar yalnızca indirme paketinde bulunur.
+    foreach ($eskiOge in 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1') {
+        $yol = Join-Path $hazirlik $eskiOge
+        if (Test-Path -LiteralPath $yol -PathType Leaf) { Remove-Item -LiteralPath $yol -Force -ErrorAction Stop }
+    }
     $eskiTasindi=New-Object 'System.Collections.Generic.List[string]'
     $yeniTasindi=New-Object 'System.Collections.Generic.List[string]'
     try {
@@ -129,7 +137,7 @@ try {
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\BakimAraci.ps1', 'Program\Kurulum.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\BakimSonuclari.ps1', 'Program\Arayuz\Raporlar.ps1') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\BakimSonuclari.ps1', 'Program\Arayuz\Raporlar.ps1') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
     }
     if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
@@ -199,7 +207,7 @@ try {
         Initialize-Bakim -Kok (Join-Path $Hedef 'Program')
         $h = Get-HaftalikBakim -GorevAdi $(if ($eskiGorev) { $EskiGorevAdi } else { $GorevAdi })
         if ($null -ne $h.Gun -and $h.Saat) {
-            Set-HaftalikBakim -Gun $h.Gun -Saat $h.Saat -BetikYolu (Join-Path $Hedef 'Program\BakimAraci.ps1')
+            Set-HaftalikBakim -Gun $h.Gun -Saat $h.Saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1')
             if ($eskiGorev) { Unregister-ScheduledTask -TaskName $EskiGorevAdi -Confirm:$false -ErrorAction SilentlyContinue }
         }
     }
