@@ -685,6 +685,7 @@
                                     <TextBlock x:Name="PuanBaslik" Text="Bilgiler okunuyor..." TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold" Margin="0,4,0,4"/>
                                     <TextBlock x:Name="PuanAciklama" Text="" Style="{StaticResource Soluk}"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <Button x:Name="BtnSaglikTara" Content="Yeniden tara" Style="{StaticResource IkincilDugme}" ToolTip="Güvenlik, güncellik, kararlılık ve donanım durumunu denetler; hiçbir şeyi değiştirmez" Margin="0,0,8,0" Visibility="Collapsed"/>
                                         <TextBlock x:Name="OzetZamani" Text="" Foreground="#475569" FontSize="13" VerticalAlignment="Center"/>
                                         <Button x:Name="BtnOzetYenile" Content="Yenile" Style="{StaticResource IkincilDugme}" ToolTip="Sistem bilgilerini yeniden oku (F5)" Margin="8,0,0,0" MinHeight="22" Padding="8,0"/>
                                     </StackPanel>
@@ -1189,8 +1190,9 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                             <WrapPanel Grid.Row="5" Margin="0,8,0,0">
-                                <Button x:Name="BtnBaslangicKalintiSil" Content="Seçili onay kalıntısını kaldır" IsEnabled="False" Style="{StaticResource IkincilDugme}"/>
-                                <TextBlock Text="Dosyalar silinmez; kayıt yedeklenir." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="270" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <Button x:Name="BtnBaslangicKalintiSil" Content="Seçili kalıntıyı kaldır" IsEnabled="False" Style="{StaticResource IkincilDugme}"/>
+                                <Button x:Name="BtnBaslangicKalintiTumu" Content="Tümünü kaldır" IsEnabled="False" Style="{StaticResource IkincilDugme}" Margin="8,0,0,0"/>
+                                <TextBlock Text="Programlara dokunulmaz; yalnızca boşa çıkmış başlangıç kayıtları silinir." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="270" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </WrapPanel>
                         </Grid>
                     </Border>

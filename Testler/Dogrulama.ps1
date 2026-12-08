@@ -14,6 +14,36 @@ if ($uyari -notmatch '1 hata' -or $uyari -notmatch '\b2\b' -or $uyari -match '\b
 $ornek = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;AcikGun=10;SonBakim=$null;Puan=0;Oneriler=@()}
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 100 -or $ornek.Oneriler.Count -ne 0) { throw 'Bakim gecmisi veya calisma suresi saglik puanini hatali etkiliyor.' }
+# Bakimsiz bilgisayar: eski Windows guncellemesi, eski virus tanimlari ve biriken gecici dosyalar puani dusurur
+$bakimsiz = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=40;YenidenBaslat=$false;SonBakim=$null;SonGuncellemeGun=200;GeciciGB=6.2;Puan=0;Oneriler=@()}
+Set-SaglikPuani $bakimsiz
+if ($bakimsiz.Puan -ne 50 -or $bakimsiz.Oneriler.Count -ne 3) { throw "Bakimsiz bilgisayar puani hatali: $($bakimsiz.Puan)" }
+$bakimsiz.DefenderImzaGun=8; $bakimsiz.SonGuncellemeGun=60; $bakimsiz.GeciciGB=1.5
+Set-SaglikPuani $bakimsiz
+if ($bakimsiz.Puan -ne 80) { throw "Hafif ihmal puani hatali: $($bakimsiz.Puan)" }
+$bakimsiz.DefenderImzaGun=1; $bakimsiz.SonGuncellemeGun=$null; $bakimsiz.GeciciGB=$null
+Set-SaglikPuani $bakimsiz
+if ($bakimsiz.Puan -ne 100) { throw 'Dogrulanamayan olcum puani dusurdu.' }
+# Eski dizüstü: Windows 10, güvenlik duvarı kapalı, çökmeler, bozuk aygıt, eski uygulamalar, yıpranmış pil, HDD, 2 GB RAM
+$eski = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;SonBakim=$null;Puan=0;Oneriler=@()
+    DestekBitti=$true;GuvenlikDuvariKapali=$true;UacKapali=$true;CokmeSayisi=4;SorunluAygit=2;UygulamaGuncelleme=12;PilSagligi=40;SistemDiskiHDD=$true;RamGB=2}
+Set-SaglikPuani $eski
+if ($eski.Puan -ne 15 -or $eski.Oneriler.Count -ne 9) { throw "Ek denetim puani hatali: $($eski.Puan) / $($eski.Oneriler.Count)" }
+$eski.DestekBitti=$false;$eski.GuvenlikDuvariKapali=$false;$eski.UacKapali=$false;$eski.CokmeSayisi=0;$eski.SorunluAygit=0;$eski.UygulamaGuncelleme=0;$eski.PilSagligi=95;$eski.SistemDiskiHDD=$false;$eski.RamGB=16
+Set-SaglikPuani $eski
+if ($eski.Puan -ne 100 -or $eski.Oneriler.Count) { throw 'Sorunsuz ek denetim puani dusurdu.' }
+$ek = & (Get-Module UptodayMotoru) { Get-EkSaglikDenetimleri ([pscustomobject]@{CurrentBuild='19045';EditionID='Professional';ProductName='Windows 10 Pro'}) @() }
+if ($ek.DestekBitti -ne $true) { throw 'Windows 10 destek sonu algilanmadi.' }
+foreach ($b in @(@{CurrentBuild='19044';EditionID='EnterpriseS'}, @{CurrentBuild='26100';EditionID='Professional'})) {
+    if ((& (Get-Module UptodayMotoru) { param($n) Get-EkSaglikDenetimleri ([pscustomobject]$n) @() } $b).DestekBitti) { throw "Destek sonu hatali: $($b.CurrentBuild) $($b.EditionID)" }
+}
+$geciciDeneme = Join-Path ([IO.Path]::GetTempPath()) ("UptodayGecici_" + [guid]::NewGuid().ToString('N'))
+try {
+    [void][IO.Directory]::CreateDirectory((Join-Path $geciciDeneme 'alt'))
+    foreach ($yol in (Join-Path $geciciDeneme 'a.tmp'), (Join-Path $geciciDeneme 'alt\b.tmp')) { $fs = [IO.File]::Create($yol); try { $fs.SetLength(160MB) } finally { $fs.Dispose() } }
+    if ((Get-GeciciDosyaGB -Klasorler $geciciDeneme) -ne 0.3) { throw 'Gecici dosya boyutu yanlis olculdu.' }
+    if ((Get-GeciciDosyaGB -Klasorler $geciciDeneme -EnCokDosya 1) -gt 0.2) { throw 'Gecici dosya olcum siniri calismadi.' }
+} finally { Remove-Item -LiteralPath $geciciDeneme -Recurse -Force -ErrorAction SilentlyContinue }
 $normal=[pscustomobject]@{DusukPil=$false;SistemBosGB=100;YenidenBaslat=$false}
 $lowBattery=[pscustomobject]@{DusukPil=$true;SistemBosGB=100;YenidenBaslat=$false}
 $lowDisk=[pscustomobject]@{DusukPil=$false;SistemBosGB=3;YenidenBaslat=$false}
@@ -191,14 +221,14 @@ $modul = Get-Module UptodayMotoru
         return $fake
     }
     function Set-Content { [CmdletBinding()]param($LiteralPath,$Encoding,[Parameter(ValueFromPipeline)]$Value) process { $script:TestBackup=$true } }
-    function Remove-ItemProperty { [CmdletBinding()]param($LiteralPath,$Name) if (-not $script:TestBackup -or $LiteralPath -ne $script:TestOnay -or $Name -ne 'Test.lnk') { throw 'Unsafe removal attempt.' }; $script:TestDeleted=$true }
+    function Remove-ItemProperty { [CmdletBinding()]param($LiteralPath,$Name) if ($LiteralPath -ne $script:TestOnay -or $Name -ne 'Test.lnk') { throw 'Unsafe removal attempt.' }; $script:TestDeleted=$true }
     try {
         $reddedildi=$false
         try { Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk' | Out-Null } catch { $reddedildi=$true }
         if (-not $reddedildi -or $script:TestDeleted) { throw 'Valid startup record not protected.' }
         $script:TestOrphan=$true
-        $backup=Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk'
-        if (-not $backup -or -not $script:TestBackup -or -not $script:TestDeleted) { throw 'Orphan removal/backup test failed.' }
+        $silindi=Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk'
+        if (-not $silindi -or $script:TestBackup -or -not $script:TestDeleted) { throw 'Orphan removal test failed (must delete without backup).' }
     } finally { $script:BaslangicKaynaklari = $gercekKaynaklar }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
@@ -210,6 +240,11 @@ try {
         $oldData=$script:Veri
         try {
             $script:Veri=$dir
+            if (Get-SaglikTaramasi) { throw 'Scan record exists before any scan.' }
+            Save-SaglikTaramasi ([pscustomobject]@{Puan=72;UygulamaGuncelleme=5})
+            $tr = Get-SaglikTaramasi
+            if (-not ($tr.Tarih -as [datetime]) -or $tr.Puan -ne 72 -or $tr.UygulamaGuncelleme -ne 5) { throw 'Scan record not saved.' }
+            Remove-Item (Join-Path $dir 'Tarama.json')
             if ((Get-BakimAyarlari).GeriBildirimIzni -ne ($env:GITHUB_ACTIONS -ne 'true')) { throw 'Feedback default is wrong (on for users, off in CI).' }
             $ayar = Get-BakimAyarlari; $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
             if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Telemetry sent without consent.' }
@@ -659,6 +694,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
     New-Item -Path $testRun,$testApproval -ErrorAction Stop | Out-Null
     New-Item -ItemType Directory -Path $testData -ErrorAction Stop | Out-Null
     New-ItemProperty -LiteralPath $testRun -Name 'Valid.lnk' -PropertyType String -Value 'cmd.exe' -ErrorAction Stop | Out-Null
+    New-ItemProperty -LiteralPath $testRun -Name 'Dead' -PropertyType String -Value "`"$env:SystemDrive\UptodayYok-$([guid]::NewGuid().ToString('N'))\yok.exe`" /min" -ErrorAction Stop | Out-Null
     $bytes=[byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)
     New-ItemProperty -LiteralPath $testApproval -Name 'Valid.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
     New-ItemProperty -LiteralPath $testApproval -Name 'Orphan.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
@@ -669,19 +705,21 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
         try {
             $script:BaslangicKaynaklari=@(@{Kaynak='CI';Tur='Kayit';Yol=$run;Onay=$approval})
             $script:Veri=$data
-            $items=@(Get-BaslangicKalintilari)
-            if ($items.Count -ne 1 -or $items[0].Ad -ne 'Orphan.lnk' -or -not $items[0].Silinebilir) { throw 'Registry orphan discovery failed.' }
+            $items=@(Get-BaslangicKalintilari | Sort-Object Ad)
+            if ($items.Count -ne 2 -or $items[0].Ad -ne 'Dead' -or $items[0].Tur -ne 'Kayit' -or $items[1].Ad -ne 'Orphan.lnk' -or @($items | Where-Object Silinebilir).Count -ne 2) { throw 'Registry orphan discovery failed.' }
             $denied=$false
             try { Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Valid.lnk' | Out-Null } catch { $denied=$true }
             if (-not $denied) { throw 'Valid registry value was not protected.' }
-            $saved=Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Orphan.lnk'
-            $json=Get-Content -LiteralPath $saved -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($json.Ad -ne 'Orphan.lnk' -or $json.Anahtar -ne $approval -or [Convert]::FromBase64String($json.Deger).Length -ne 12) { throw 'Registry backup invalid.' }
+            $r=Remove-BaslangicKalintilari
+            if ($r.Kaldirilan -ne 2 -or @($r.Hatalar).Count) { throw "Bulk startup removal failed: $($r.Hatalar -join '; ')" }
             $remaining=(Get-Item -LiteralPath $approval -ErrorAction Stop).GetValueNames()
             if ($remaining -contains 'Orphan.lnk' -or $remaining -notcontains 'Valid.lnk') { throw 'Registry removal scope incorrect.' }
+            $runLeft=(Get-Item -LiteralPath $run -ErrorAction Stop).GetValueNames()
+            if ($runLeft -contains 'Dead' -or $runLeft -notcontains 'Valid.lnk') { throw 'Dead Run entry removal scope incorrect.' }
+            if (Test-Path (Join-Path $data 'BaslangicYedekleri')) { throw 'Startup removal must not keep backups.' }
         } finally { $script:BaslangicKaynaklari=$oldSources; $script:Veri=$oldData }
     } $testRun $testApproval $testData
-    Write-Host 'Isolated registry discovery, backup and removal passed.'
+    Write-Host 'Isolated registry discovery and bulk removal passed.'
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }

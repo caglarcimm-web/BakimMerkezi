@@ -2,6 +2,9 @@
 function Start-SistemOzeti {
     [void](Start-Is -Baslik 'Sistem bilgileri okunuyor' -Kod { $Sync.Sonuc = Get-SistemOzeti } -Bitince { Update-GenelBakis $Sync.Sonuc })
 }
+function Start-SaglikTaramasi {
+    [void](Start-Is -Baslik 'Bilgisayar taranıyor' -Kod { $Sync.Sonuc = Get-SistemOzeti -Tarama } -Bitince { Update-GenelBakis $Sync.Sonuc })
+}
 
 # Günlük sürüm denetimi ayrı bir arka plan işinde: özet internet yanıtını beklemez, işlem yuvasını da tutmaz
 $script:SurumDenetimi = $null
@@ -140,6 +143,17 @@ function Update-GenelBakis($o) {
     if ($eksik) { $UI.PuanAciklama.Text += ' Bazı sağlık bilgileri doğrulanamadı.' }
     if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'İncelenecek durumlar var' }
     elseif ($eksik -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'Denetim kısmen tamamlandı' }
+    # Hiç tarama ya da bakım yapılmadıysa puan gösterilmez; ilk açılışta "iyi durumda" demek yanıltıcı olur
+    $taranmadi = -not ($o.SonTarama -or ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])))
+    $UI.BtnSaglikTara.Visibility = 'Visible'
+    $UI.BtnSaglikTara.Content = if ($taranmadi) { 'Taramayı başlat' } else { 'Yeniden tara' }
+    $UI.BtnSaglikTara.Style = $Pencere.FindResource($(if ($taranmadi) { 'AnaDugme' } else { 'IkincilDugme' }))
+    if ($taranmadi) {
+        $UI.PuanMetin.Text = '?'; $UI.PuanMetin.Foreground = Get-Firca '#6B7280'; $UI.PuanHalka.Visibility = 'Collapsed'
+        $UI.PuanBaslik.Text = 'Sağlık puanı için tarama yapın'
+        $UI.PuanAciklama.Text = 'Bu bilgisayar henüz taranmadı. Tarama güvenlik, Windows ve uygulama güncellemeleri, çökmeler, aygıtlar ve diskleri denetler; 1-2 dakika sürer ve hiçbir şeyi değiştirmez.'
+        $sayi = 0   # öneriler de taramadan sonra gösterilir
+    }
 
     # Son bakım
     if ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])) {
@@ -268,6 +282,9 @@ function Get-OneriEylemi([string]$Metin) {
         '*tanımları*'                     { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
         '*kritik boş alan*'               { return @('Temizle', { Show-TemizlikAdimi }) }
         '*yer azalıyor*'                  { return @('Temizle', { Show-TemizlikAdimi }) }
+        '*geçici dosya birikmiş*'         { return @('Temizle', { Show-TemizlikAdimi }) }
+        '*Güvenlik Duvarı kapalı*'        { return @('Windows Güvenliği', { Open-Adres 'windowsdefender://network/' }) }
+        '*uygulamanın güncellemesi var*'  { return @('Göster', { $UI.MenuUygulama.IsChecked = $true }) }
     }
     return $null
 }

@@ -336,7 +336,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnBakimTara', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -610,6 +610,7 @@ foreach ($dugme in $UI.AracPanel.Children) {
 }
 
 $UI.BtnOzetYenile.Add_Click({  Invoke-Guvenli { Update-Ozet } })
+$UI.BtnSaglikTara.Add_Click({  Invoke-Guvenli { Start-SaglikTaramasi } })
 
 $UI.BtnHaftalikKur.Add_Click({ Invoke-Guvenli { Save-HaftalikAyar } })
 $UI.BtnHaftalikKaldir.Add_Click({
@@ -626,6 +627,7 @@ $UI.BtnBaslangicTara.Add_Click({   Invoke-Guvenli { Start-BaslangicTarama } })
 $UI.BtnSistemDenetimi.Add_Click({ Invoke-Guvenli { Start-SistemDenetimi } })
 $UI.KalintiBaslangicGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KalintiSilDugmesi } })
 $UI.BtnBaslangicKalintiSil.Add_Click({ Invoke-Guvenli { Start-BaslangicKalintiSilme } })
+$UI.BtnBaslangicKalintiTumu.Add_Click({ Invoke-Guvenli { Start-BaslangicKalintiTumu } })
 $UI.BtnBaslangicKapat.Add_Click({  Invoke-Guvenli { Set-SeciliBaslangic $false } })
 $UI.BtnBaslangicAc.Add_Click({     Invoke-Guvenli { Set-SeciliBaslangic $true } })
 $UI.BtnBaslangicGorev.Add_Click({  Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\System32\Taskmgr.exe" -ArgumentList '/0 /startup' } })

@@ -43,7 +43,91 @@ function Get-DiskAlanDurumu($Harf,$ToplamGB,$BosGB) {
     return 'Normal'
 }
 
+# Son Windows (işletim sistemi) güncellemesinden bu yana geçen gün. Get-HotFix yalnızca sistem güncellemelerini listeler;
+# her gün gelen Defender tanım güncellemeleri sayılmaz. Doğrulanamazsa boş döner (bilinmeyen, iyi sayılmaz ama cezalandırılmaz).
+function Get-SonWindowsGuncellemeGunu {
+    $tarih = try { @(Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | ForEach-Object { [datetime]$_.InstalledOn }) | Sort-Object -Descending | Select-Object -First 1 } catch { $null }
+    if (-not $tarih -or $tarih -gt (Get-Date).AddDays(1)) { return $null }
+    [int]((Get-Date) - $tarih).TotalDays
+}
+
+# Geçici dosya klasörlerinin yaklaşık boyutu (GB). Hızlı tahmin: süre ve dosya sayısı sınırlı; sınıra ulaşılırsa gerçek boyut daha büyüktür.
+function Get-GeciciDosyaGB {
+    param([string[]]$Klasorler = @($env:TEMP, (Join-Path $env:SystemRoot 'Temp')), [int]$EnCokDosya = 100000, [int]$EnCokMs = 4000)
+    $bayt = 0L; $sayi = 0; $sure = [Diagnostics.Stopwatch]::StartNew()
+    $yigin = New-Object System.Collections.Generic.Stack[string]
+    foreach ($k in @($Klasorler | Where-Object { $_ } | Select-Object -Unique)) { if ([IO.Directory]::Exists($k)) { $yigin.Push($k) } }
+    while ($yigin.Count -and $sayi -lt $EnCokDosya -and $sure.ElapsedMilliseconds -lt $EnCokMs) {
+        $d = New-Object IO.DirectoryInfo ($yigin.Pop())
+        try {
+            foreach ($o in $d.EnumerateFileSystemInfos()) {
+                # Bağlantı noktalarına (junction) girilmez; başka diske ya da döngüye gidebilir
+                if ($o.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if ($o -is [IO.DirectoryInfo]) { $yigin.Push($o.FullName) } else { $bayt += $o.Length; $sayi++ }
+            }
+        } catch {}   # erişilemeyen klasör atlanır
+    }
+    [math]::Round($bayt / 1GB, 1)
+}
+
+# Hızlı ek denetimler (birkaç saniye). Okunamayan değer $null kalır ve puanı etkilemez.
+function Get-EkSaglikDenetimleri($Nt, $FizikselDisk) {
+    $s = @{ DestekBitti = $null; GuvenlikDuvariKapali = $null; UacKapali = $null; CokmeSayisi = $null; SorunluAygit = $null; PilSagligi = $null; SistemDiskiHDD = $null }
+
+    # Windows 10 ve öncesi 14.10.2025'ten beri güvenlik güncellemesi almıyor (LTSC/IoT ve sunucu sürümleri hariç)
+    if ("$($Nt.CurrentBuild)" -as [int]) { $s.DestekBitti = ([int]$Nt.CurrentBuild -lt 22000) -and "$($Nt.EditionID)" -notmatch 'EnterpriseS|IoT|Server' -and "$($Nt.ProductName)" -notmatch 'Server' }
+
+    try {
+        $kapali = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { "$($_.Enabled)" -eq 'False' })
+        $baska = $false
+        if ($kapali.Count) {
+            # Başka bir güvenlik duvarı etkinse Windows Güvenlik Duvarı'nın kapalı olması normaldir
+            $baska = [bool]@(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct -ErrorAction SilentlyContinue |
+                Where-Object { ((([int]$_.productState) -shr 12) -band 0xF) -eq 1 }).Count
+        }
+        $s.GuvenlikDuvariKapali = $kapali.Count -gt 0 -and -not $baska
+    } catch {}
+
+    $lua = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA
+    if ($null -ne $lua) { $s.UacKapali = [int]$lua -eq 0 }
+
+    # Son 7 günde mavi ekran (BugCheck 1001) ya da beklenmedik kapanma (Kernel-Power 41)
+    try {
+        $s.CokmeSayisi = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 1001; StartTime = (Get-Date).AddDays(-7)
+            ProviderName = 'Microsoft-Windows-Kernel-Power', 'Microsoft-Windows-WER-SystemErrorReporting' } -ErrorAction Stop).Count
+    } catch { if ($_.FullyQualifiedErrorId -match 'NoMatchingEventsFound') { $s.CokmeSayisi = 0 } }
+
+    # 22 = kullanıcının kapattığı aygıt; sorun sayılmaz
+    try { $s.SorunluAygit = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22' -ErrorAction Stop).Count } catch {}
+
+    try {
+        $tasarim = (@(Get-CimInstance -Namespace root/wmi -ClassName BatteryStaticData -ErrorAction Stop) | Measure-Object DesignedCapacity -Sum).Sum
+        $dolu = (@(Get-CimInstance -Namespace root/wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop) | Measure-Object FullChargedCapacity -Sum).Sum
+        if ($tasarim -gt 0 -and $dolu -gt 0) { $s.PilSagligi = [int][math]::Min(100, [math]::Round($dolu * 100 / $tasarim)) }
+    } catch {}
+
+    try {
+        $no = (Get-Partition -DriveLetter $env:SystemDrive[0] -ErrorAction Stop | Select-Object -First 1).DiskNumber
+        $pd = Get-PhysicalDisk -ErrorAction Stop | Where-Object { "$($_.DeviceId)" -eq "$no" } | Select-Object -First 1
+        if ($pd -and "$($pd.MediaType)" -in 'HDD', 'SSD') { $s.SistemDiskiHDD = "$($pd.MediaType)" -eq 'HDD' }
+    } catch {}
+    return $s
+}
+
+# Sağlık puanı ancak kullanıcı tarattıktan (ya da bakım yaptıktan) sonra gösterilir
+function Get-SaglikTaramasi {
+    $yol = Join-Path $script:Veri 'Tarama.json'
+    if (-not (Test-Path $yol)) { return $null }
+    try { $t = Get-Content $yol -Raw -Encoding UTF8 | ConvertFrom-Json; if ($t.Tarih -as [datetime]) { return $t } } catch {}
+    return $null
+}
+function Save-SaglikTaramasi($Ozet) {
+    [pscustomobject]@{ Tarih = (Get-Date).ToString('o'); Puan = $Ozet.Puan; UygulamaGuncelleme = $Ozet.UygulamaGuncelleme } |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $script:Veri 'Tarama.json') -Encoding UTF8 -ErrorAction Stop
+}
+
 function Get-SistemOzeti {
+    param([switch]$Tarama)   # Tarama: uygulama güncellemelerini de sayar (winget, 10-60 sn) ve sonucu kaydeder
     $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
     $cpu = Get-CimInstance Win32_Processor -Property Name, Manufacturer -ErrorAction Stop | Select-Object -First 1   # özellik listesi olmadan ~1 sn sürer
     $cs  = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
@@ -130,11 +214,25 @@ function Get-SistemOzeti {
         DefenderImzaGun = $defImzaGun
         YenidenBaslat  = Test-YenidenBaslatmaBekliyor
         SonBakim       = Get-SonBakimDurumu
+        SonGuncellemeGun = Get-SonWindowsGuncellemeGunu
+        GeciciGB       = $(try { Get-GeciciDosyaGB } catch { $null })
         Haftalik       = Get-HaftalikBakim
+        SonTarama      = Get-SaglikTaramasi
+        UygulamaGuncelleme = $null
         Puan           = 100
         Oneriler       = @()
     }
+    foreach ($k in ($ek = Get-EkSaglikDenetimleri $nt $fiziksel).Keys) { $ozet | Add-Member -NotePropertyName $k -NotePropertyValue $ek[$k] }
+    if ($Tarama) {
+        $u = Get-UygulamaTaramaSonucu
+        if ($u.Durum -eq 'Tamam') { $ozet.UygulamaGuncelleme = @($u.Liste).Count }
+    } elseif ($ozet.SonTarama -and [datetime]$ozet.SonTarama.Tarih -gt (Get-Date).AddDays(-7) -and
+              -not ($ozet.SonBakim.Tarih -as [datetime] -and [datetime]$ozet.SonBakim.Tarih -gt [datetime]$ozet.SonTarama.Tarih)) {
+        # shortcut: Uygulamalar sekmesinden yapılan güncellemeler bu sayıyı düşürmez; bir sonraki taramaya ya da bakıma kadar (en çok 7 gün) eski sayı kullanılır
+        $ozet.UygulamaGuncelleme = $ozet.SonTarama.UygulamaGuncelleme
+    }
     Set-SaglikPuani $ozet
+    if ($Tarama) { Save-SaglikTaramasi $ozet; $ozet.SonTarama = Get-SaglikTaramasi }
     return $ozet
 }
 
@@ -154,7 +252,26 @@ function Set-SaglikPuani($o) {
         elseif ($alan -eq 'Az') { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor ($($d.BosGB) GB boş).") }
     }
     if ($o.DefenderAcik -eq $false -and -not $o.DigerAntivirus) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
-    if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
+    if ($o.DefenderImzaGun -gt 30) { $puan -= 15; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş. Bilgisayar yeni tehditlere karşı korunmuyor olabilir.") }
+    elseif ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
+    # Uzun süre güncellenmeyen Windows'ta bilinen güvenlik açıkları kapanmamıştır
+    if ($o.SonGuncellemeGun -gt 120) { $puan -= 25; $oneri.Add("Windows $($o.SonGuncellemeGun) gündür güncellenmemiş. Bilinen güvenlik açıkları kapanmamış olabilir; bakımı başlatın.") }
+    elseif ($o.SonGuncellemeGun -gt 45) { $puan -= 10; $oneri.Add("Windows $($o.SonGuncellemeGun) gündür güncellenmemiş. Bakımı başlatarak güncelleyin.") }
+    if ($o.GeciciGB -ge 5) { $puan -= 10; $oneri.Add("Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Bakım ya da Araçlar > Temizlik ile yer açabilirsiniz.") }
+    elseif ($o.GeciciGB -ge 1) { $puan -= 5; $oneri.Add("Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Bakım ya da Araçlar > Temizlik ile yer açabilirsiniz.") }
+    if ($o.DestekBitti -eq $true) { $puan -= 20; $oneri.Add('Windows 10 için Microsoft desteği 14 Ekim 2025''te sona erdi; artık güvenlik güncellemesi gelmiyor. Windows 11''e geçin ya da Genişletilmiş Güvenlik Güncellemeleri''ne (ESU) kaydolun.') }
+    if ($o.GuvenlikDuvariKapali -eq $true) { $puan -= 15; $oneri.Add('Windows Güvenlik Duvarı kapalı. Bilgisayar ağdan gelen saldırılara açık olabilir.') }
+    if ($o.UacKapali -eq $true) { $puan -= 10; $oneri.Add('Kullanıcı Hesabı Denetimi (UAC) kapalı. Programlar izin sormadan sistemde değişiklik yapabilir.') }
+    if ($o.CokmeSayisi -ge 3) { $puan -= 15; $oneri.Add("Son 7 günde $($o.CokmeSayisi) kez mavi ekran ya da beklenmedik kapanma oldu. Sürücüleri güncelleyin; sürerse disk, bellek ve ısınmayı kontrol edin.") }
+    elseif ($o.CokmeSayisi -ge 1) { $puan -= 5; $oneri.Add("Son 7 günde $($o.CokmeSayisi) kez mavi ekran ya da beklenmedik kapanma oldu (elektrik kesintisi de sayılır).") }
+    if ($o.SorunluAygit -gt 0) { $puan -= 5; $oneri.Add("$($o.SorunluAygit) aygıt düzgün çalışmıyor (sürücü eksik ya da hatalı). Bakımdaki sürücü kontrolü ayrıntıyı gösterir.") }
+    if ($o.UygulamaGuncelleme -ge 10) { $puan -= 10; $oneri.Add("$($o.UygulamaGuncelleme) uygulamanın güncellemesi var. Eski uygulamalar güvenlik açığı taşıyabilir.") }
+    elseif ($o.UygulamaGuncelleme -ge 1) { $puan -= 5; $oneri.Add("$($o.UygulamaGuncelleme) uygulamanın güncellemesi var.") }
+    if ($o.PilSagligi -gt 0 -and $o.PilSagligi -lt 50) { $puan -= 10; $oneri.Add("Pil kapasitesi ilk haline göre %$($o.PilSagligi) seviyesine düşmüş. Pili değiştirmeyi düşünün.") }
+    elseif ($o.PilSagligi -gt 0 -and $o.PilSagligi -lt 70) { $oneri.Add("Pil kapasitesi ilk haline göre %$($o.PilSagligi) seviyesinde; şarj süresi kısalmış olabilir.") }
+    # Donanım önerileri: arıza değil, puanı düşürmez
+    if ($o.SistemDiskiHDD -eq $true) { $oneri.Add('Windows sabit diskte (HDD) kurulu. SSD''ye geçmek bilgisayarı belirgin biçimde hızlandırır.') }
+    if ($o.RamGB -gt 0 -and $o.RamGB -lt 4) { $oneri.Add("Bellek (RAM) az: $($o.RamGB) GB. Günümüz Windows'u için en az 8 GB önerilir.") }
     if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
     if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) { $oneri.Add('Anlık bellek kullanımı yüksek. Görev Yöneticisi üzerinden kullanılan uygulamaları kontrol edin.') }
     # Bakım tarihi ve çalışma süresi tek başına sistem arızası değildir.
