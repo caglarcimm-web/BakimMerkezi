@@ -12,7 +12,9 @@ function Show-BakimSonucKarti($Sonuc, [ValidateSet('Tamam','Durduruldu','Hata')]
     $rapor = if ($Sonuc.RaporYolu -and (Test-Path -LiteralPath $Sonuc.RaporYolu -PathType Leaf)) { $Sonuc.RaporYolu }
     $satirlar = @()
     if ($Durum -eq 'Tamam') {
+        if (@($Sonuc.AdimSonuclari | Where-Object { $_.Durum -eq 'Tarama tamamlanamadı' }).Count) { $satirlar += 'Windows Update taraması tamamlanamadı; güncellemeler kontrol edilmedi.' }
         if ($Sonuc.KurulanWindows -gt 0) { $satirlar += "$($Sonuc.KurulanWindows) Windows güncellemesi kuruldu." }
+        if ($Sonuc.IstegeBagliSurucu -gt 0) { $satirlar += "İsteğe bağlı $($Sonuc.IstegeBagliSurucu) sürücü güncellemesi Sürücüler sekmesinde incelenebilir." }
         if ($Sonuc.AcilanMB -gt 0) { $satirlar += "Yaklaşık $($Sonuc.AcilanMB) MB yer açıldı." }
         if ($bekleyen) { $satirlar += "$bekleyen uygulama güncellemesi bekliyor." }
         if ($Sonuc.Hata) { $satirlar += "$($Sonuc.Hata) hata bildirildi." }

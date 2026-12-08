@@ -9,6 +9,7 @@ function Invoke-BakimAdimlari {
     $script:BakimKurulanWindows = $null
     $script:BakimAcilanMB = $null
     $script:BakimAtlananlar = @()
+    $script:BakimIstegeBagliSurucu = 0
     $adlar = @{ GeriYukleme = 'Geri yükleme noktası'; WindowsUpdate = 'Windows Update'; Surucu = 'Sürücüler';
                 Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
     $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
@@ -21,6 +22,7 @@ function Invoke-BakimAdimlari {
         $once = $script:Ozet.Count
         Yaz 'ILERLEME' "Adım $($i + 1)/$($sira.Count): $($adlar[$sira[$i]])" ([math]::Round($i / $sira.Count * 100))
         $engel = $null
+        $script:AdimDurumu = $null   # adım kendi durumunu bildirebilir (ör. Windows Update taraması yarım kaldı)
         if ($sira[$i] -in 'WindowsUpdate','Uygulama','GeriYukleme') { $engel = Get-BakimAdimiEngeli $sira[$i] (Get-BakimDurumu) }
         try {
             if ($engel) { Uyari "$($adlar[$sira[$i]]) ertelendi: $engel" } else {
@@ -40,6 +42,7 @@ function Invoke-BakimAdimlari {
         $adimSonuc = @($script:Ozet.ToArray() | Select-Object -Skip $once)
         $durum = if ($engel) { 'Ertelendi' }
                  elseif ($adimSonuc | Where-Object Tur -eq 'HATA') { 'Hata bildirildi' }
+                 elseif ($script:AdimDurumu) { $script:AdimDurumu }
                  elseif ($adimSonuc | Where-Object Tur -eq 'UYARI') { 'Uyarıyla tamamlandı' }
                  else { 'Tamamlandı' }
         $nedenler = @($adimSonuc | Where-Object { $_.Tur -in 'UYARI','HATA' } | ForEach-Object { $_.Metin })
@@ -64,6 +67,7 @@ function Invoke-BakimAdimlari {
         })
         Bekleyen      = $script:BekleyenUygulamalar.ToArray()
         KurulanWindows = $script:BakimKurulanWindows
+        IstegeBagliSurucu = $script:BakimIstegeBagliSurucu
         AcilanMB       = $script:BakimAcilanMB
         Atlananlar     = $script:BakimAtlananlar
         Hata          = @($script:Ozet | Where-Object { $_.Tur -eq 'HATA' }).Count

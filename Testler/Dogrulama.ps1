@@ -269,6 +269,32 @@ $modul = Get-Module UptodayMotoru
         if (-not ($sonuc.AdimSonuclari | Where-Object { $_.Durum -eq 'Uyarıyla tamamlandı' -and $_.Neden -eq 'Test uyarisi' }) -or
             -not ($sonuc.AdimSonuclari | Where-Object Durum -eq 'Tamamlandı')) { throw 'Adım sonuçları birbirine karıştı.' }
         if ($ertelenen.Hata -ne 0 -or $ertelenen.Uyari -lt 1 -or -not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ADIMSONUC' -and $_.Metin -match 'Ertelendi' })) { throw 'Deferred step did not preserve truthful results.' }
+        # Gerçek Invoke-WindowsUpdate, taklit Windows Update COM nesneleriyle: yarım tarama ve yalnızca isteğe bağlı sürücü
+        Remove-Item function:\Invoke-WindowsUpdate
+        $script:TestLowBattery = $false
+        function New-Object {
+            param([string]$ComObject)
+            switch ($ComObject) {
+                'Microsoft.Update.Session' {
+                    $arayici = [pscustomobject]@{}; $arayici | Add-Member ScriptMethod Search { param($q) $script:TestWuSonuc }
+                    $oturum = [pscustomobject]@{ ClientApplicationID = ''; Arayici = $arayici }
+                    $oturum | Add-Member ScriptMethod CreateUpdateSearcher { $this.Arayici }; $oturum
+                }
+                'Microsoft.Update.UpdateColl' { ,([System.Collections.ArrayList]::new()) }
+                default { throw "Unexpected COM object: $ComObject" }
+            }
+        }
+        try {
+            $script:TestWuSonuc = [pscustomobject]@{ ResultCode = 4; Updates = @() }
+            $yarim = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
+            $wu = $yarim.AdimSonuclari | Where-Object Ad -eq 'Windows Update'
+            if ($wu.Durum -ne 'Tarama tamamlanamadı' -or $wu.Neden -notmatch 'kontrol edilmedi') { throw "Incomplete Windows Update scan reported as: $($wu.Durum)" }
+            $script:TestWuSonuc = [pscustomobject]@{ ResultCode = 2; Updates = @([pscustomobject]@{ BrowseOnly = $true; Type = 2; Title = 'Test sürücü' }) }
+            $istege = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
+            $metinler = @($istege.Ozet | ForEach-Object Metin) -join ' | '
+            if (($istege.AdimSonuclari | Where-Object Ad -eq 'Windows Update').Durum -ne 'Tamamlandı' -or $istege.IstegeBagliSurucu -ne 1 -or
+                $metinler -match 'yüklenecek güncelleme yok' -or $metinler -notmatch 'Zorunlu Windows güncellemeleri tamam') { throw "Optional driver messages contradictory: $metinler" }
+        } finally { Remove-Item function:\New-Object }
     } finally { $script:Cikis = $oncekiCikis }
     # Use a nonexistent test provider/key and mocks: no real registry operation.
     $gercekKaynaklar = $script:BaslangicKaynaklari
@@ -830,6 +856,16 @@ Write-Host 'Startup error display and deferred logging passed.'
             $html -notmatch 'Ertelendi</td><td>Pil &lt; 20' -or $html -match 'ek işlem gerekmiyor') {
             throw 'Bakım raporunda sonraki eylem veya ertelenme nedeni hatalı.'
         }
+        $ornek2 = @{
+            AdimSonuclari = @(@{ Ad='Windows Update'; Durum='Tarama tamamlanamadı'; Neden='kod 4' })
+            IstegeBagliSurucu=1; YenidenBaslat=$false; Hata=0; Uyari=1; Sure='1 dk'; Bekleyen=@(); Atlananlar=@(); Ozet=@()
+        }
+        $ilk = Write-BakimRaporu $ornek2; $ikinci = Write-BakimRaporu $ornek2
+        $html = [IO.File]::ReadAllText($ikinci)
+        if ($ilk -eq $ikinci -or -not [IO.File]::Exists($ilk) -or $html -notmatch 'taraması tamamlanamadı' -or $html -notmatch 'İsteğe bağlı 1 s' -or $html -match 'ek işlem gerekmiyor') {
+            throw 'Rapor çakışması veya yarım tarama / isteğe bağlı sürücü önerisi hatalı.'
+        }
+        [IO.File]::Delete($ilk); [IO.File]::Delete($ikinci)
         $iyi = Join-Path $raporlar 'Rapor_test.html'
         $dis = Join-Path $testKoku 'Rapor_dis.html'
         $metin = Join-Path $raporlar 'Rapor_not.txt'

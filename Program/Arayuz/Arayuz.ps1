@@ -383,7 +383,7 @@ function Add-LogSatiri($o) {
     $stil = $script:TurStili[$o.Tur]
     if (-not $stil) { $stil = $script:TurStili['BILGI'] }
     if ($o.Tur -eq 'ADIMSONUC') {
-        $stil = if ($o.Metin -like '*Hata bildirildi') { @(0xEA39,'#DC2626') } elseif ($o.Metin -like '*Uyarıyla tamamlandı' -or $o.Metin -like '*Ertelendi') { @(0xE7BA,'#D97706') } else { @(0xE73E,'#16A34A') }
+        $stil = if ($o.Metin -like '*Hata bildirildi') { @(0xEA39,'#DC2626') } elseif ($o.Metin -like '*Uyarıyla tamamlandı' -or $o.Metin -like '*Ertelendi' -or $o.Metin -like '*Tarama tamamlanamadı') { @(0xE7BA,'#D97706') } else { @(0xE73E,'#16A34A') }
     }
 
     $izgara = New-Object System.Windows.Controls.Grid
