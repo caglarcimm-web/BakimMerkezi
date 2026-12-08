@@ -6,8 +6,8 @@ $script:DiskGecerli = $null
 $script:DiskKlasorNotlari = @{
     'Windows' = 'Windows sistem dosyaları; elle silmeyin. Temizlik sekmesini kullanın.'
     'WinSxS' = 'Windows bileşen deposu; sabit bağlantılar nedeniyle olduğundan büyük görünür.'
-    'Program Files' = 'Kurulu programlar; Kurulu uygulamalar sekmesinden kaldırın.'
-    'Program Files (x86)' = 'Kurulu programlar; Kurulu uygulamalar sekmesinden kaldırın.'
+    'Program Files' = 'Kurulu programlar; Windows Ayarları > Uygulamalar''dan kaldırın.'
+    'Program Files (x86)' = 'Kurulu programlar; Windows Ayarları > Uygulamalar''dan kaldırın.'
     'ProgramData' = 'Programların ortak verisi; elle silmeyin.'
     'AppData' = 'Uygulama verisi ve önbellekler; Temizlik ve kalıntı araçlarını kullanın.'
     '$Recycle.Bin' = 'Geri Dönüşüm Kutusu; Temizlik sekmesinden boşaltın.'
@@ -41,7 +41,7 @@ function Set-DiskSonucu($Sonuc) {
     if ($surucu) {
         $kullanilan = $surucu.Toplam - $surucu.Bos
         $metin += " Sürücüde $(Format-Boyut $kullanilan) dolu, $(Format-Boyut $surucu.Bos) boş."
-        $UI.DiskDoluluk.Value = 100.0 * $kullanilan / [math]::Max(1, $surucu.Toplam)
+        $UI.DiskDoluluk.Value = 100.0 * $kullanilan / [math]::Max([long]1, [long]$surucu.Toplam)
         $UI.DiskDoluluk.Visibility = 'Visible'
     }
     if ($Sonuc.Durduruldu) { $metin += ' Çözümleme durduruldu; boyutlar eksik.' }
@@ -60,7 +60,7 @@ function Set-DiskDosyaTablosu {
 function Show-DiskKlasoru($Dugum) {
     if (-not $Dugum) { return }
     $script:DiskGecerli = $Dugum
-    $toplam = [math]::Max(1, $Dugum.Bayt)
+    $toplam = [math]::Max([long]1, [long]$Dugum.Bayt)   # 1 ile int sürümü seçilir; 2 GB üstünde taşar
     $satir = {
         param([string]$Ad, [string]$Yol, [long]$Bayt, $Sayi, [datetime]$Tarih, [string]$Not, $Alt)
         [pscustomobject]@{
