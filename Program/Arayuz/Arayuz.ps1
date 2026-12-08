@@ -293,7 +293,7 @@ $script:IsOzetleri = @{
     'Başlangıç programları okunuyor' = 'BaslangicOzet'; 'Sistem denetimi' = 'SistemDenetimOzet'
 }
 # Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
-$script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Bakım önizlemesi uygulanıyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Klasör siliniyor', 'Başlangıç kalıntısı kaldırılıyor')
+$script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Bakım önizlemesi uygulanıyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor', 'Başlangıç kalıntısı kaldırılıyor')
 
 function Complete-Is {
     $is = $script:Is
@@ -335,12 +335,13 @@ function Complete-Is {
     if (-not $script:Is -and $UI.SayfaGenel.IsVisible -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti }
 }
 
-$script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnBakimTara', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnBakimTara', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
                            'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
     Update-KalintiSilDugmesi
+    Update-KalintiTasimaSecimi
     Update-TemizlikSecim
     Update-KuruluSecim
     Update-GereksizSecim
@@ -576,36 +577,8 @@ $UI.BtnTemizlikTekrar.Add_Click({ Invoke-Guvenli { Set-TemizlikKategoriSecimi -T
 $UI.BtnTemizlikSecimYok.Add_Click({ Invoke-Guvenli { $UI.TemizlikGrid.UnselectAll() } })
 $UI.BtnTemizlikUygula.Add_Click({ Invoke-Guvenli { Start-SeciliTemizlik } })
 $UI.TemizlikGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-TemizlikSecim } })
-$UI.BtnKlasorSil.Add_Click({
-    Invoke-Guvenli {
-        $r = Get-SeciliArama
-        if (-not $r) { return }
-        if ($r['Tur'] -eq 'Korunuyor') { Show-Kutu "Bu klasör silinemez: $($r['Bilgi'])." 'Warning'; return }
-        if ($r['Tur'] -ne 'Klasör') { Show-Kutu 'Yalnızca "Klasör" türündeki kalıntılar silinebilir. Programları "Programı Kaldır" ile kaldırın.' 'Warning'; return }
-        $yol = "$($r['Konum'])"
-        if (-not (Confirm-Kutu "Bu klasör Geri Dönüşüm Kutusu'na taşınacak:`n`n$yol`n`nYanlışlıkla silerseniz Geri Dönüşüm Kutusu'ndan geri alabilirsiniz. Devam edilsin mi?")) { return }
-        Start-KlasorSilme $yol $false
-    }
-})
-function Start-KlasorSilme([string]$Yol, [bool]$Kalici) {
-    [void](Start-Is -Baslik 'Klasör siliniyor' -Parametre @{ Yol = $Yol; Arama = $script:SonArama; Tur = $script:SonTaramaTuru; Kalici = $Kalici } `
-        -Kod {
-            $Sync.SilmeSonucu = Remove-KalintiKlasoru -Yol $P.Yol -Kalici:$P.Kalici
-            $Sync.SilmeMesaji = Get-SonSilmeMesaji
-            $Sync.Sonuc = switch ($P.Tur) { 'Gelismis' { @(Find-GelismisKalinti) } 'Disk' { @(Get-GelismisDiskIncelemesi) } default { @(Find-ProgramKalinti -Aranan $P.Arama) } }
-        } `
-        -Bitince {
-            Set-AramaTablosu $Sync.Sonuc -Sessiz
-            # Sonuç yalnızca Bakım sayfasındaki kayda yazılıyordu; kullanıcı Araçlar'da görsün
-            if ($Sync.SilmeSonucu -eq 'Tamam') { Show-Kutu $Sync.SilmeMesaji }
-            elseif ($Sync.SilmeSonucu -eq 'Hata') { Show-Kutu $(if ($Sync.SilmeMesaji) { $Sync.SilmeMesaji } else { 'Klasör silinemedi.' }) 'Warning' }
-            elseif ($Sync.SilmeSonucu -eq 'Buyuk') {
-                $yol = $Sync.SilmeParametresi
-                if (Confirm-Kutu -Tehlikeli "Bu klasör Geri Dönüşüm Kutusu'na sığmayacak kadar büyük:`n`n$yol`n`nSilinirse GERİ ALINAMAZ. Kalıcı olarak silinsin mi?") { Start-KlasorSilme $yol $true }
-            }
-        })
-    $Sync.SilmeParametresi = $Yol
-}
+$UI.AramaGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KalintiTasimaSecimi } })
+$UI.BtnKlasorSil.Add_Click({ Invoke-Guvenli { Start-KalintiTasima } })
 foreach ($dugme in $UI.AracPanel.Children) {
     $dugme.Add_Click({ param($kaynak, $e) Invoke-Guvenli { Invoke-Arac "$($kaynak.Tag)" } })
 }

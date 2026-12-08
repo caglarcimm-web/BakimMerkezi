@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Get-OnizlemeTemizligi','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Get-OnizlemeTemizligi','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -340,6 +340,30 @@ try {
     $UI.AramaKutusu.Text = 'Test [x64]'
     Start-ProgramArama
     Assert-Test ($UI.AramaGrid.Items.Count -eq 0 -and -not $UI.AramaGrid.SelectedItem) 'Rejected search left the previous residue selectable.'
+    $script:TestMoved=0
+    function Remove-KalintiKlasoru($Aday) {
+        if ($Aday.Konum -ne 'Test:\Candidate' -or $Aday.Bayt -ne 2048 -or $Aday.ProgramAdayi -ne 'Fixture') { throw 'Unexpected residue move target.' }
+        $script:TestMoved++
+        'Tamam'
+    }
+    function Get-SonSilmeMesaji { 'Moved in test.' }
+    Set-AramaTablosu @(
+        [pscustomobject]@{Tur='Klasör';Ad='Fixture';Konum='Test:\Candidate';Bayt=2048;Program='Fixture (ad benzerliği)';ProgramAdayi='Fixture';Bilgi='Adı eşleşiyor';KutuyaUygun=$true;Olusturma=(Get-Date);SonDegisiklik=(Get-Date).AddDays(-100)}
+        [pscustomobject]@{Tur='İnceleme adayı';Ad='Unknown';Konum='Test:\Unknown';Bayt=1024;Kismi=$true;Bilgi='Eski klasör'}
+    )
+    $UI.AramaGrid.SelectedIndex=1
+    Update-KalintiTasimaSecimi
+    Assert-Test (-not $UI.BtnKlasorSil.IsEnabled -and $UI.AramaGrid.SelectedItem['Boyut'] -match '^En az' -and $UI.AramaGrid.SelectedItem['Program'] -match 'saptanamadı') 'Ambiguous candidate lacked evidence or enabled recycle.'
+    $UI.AramaGrid.SelectedIndex=0
+    Update-KalintiTasimaSecimi
+    Assert-Test ($UI.BtnKlasorSil.IsEnabled -and $UI.AramaGrid.SelectedItem['Boyut'] -match 'KB' -and $UI.AramaGrid.SelectedItem['Bilgi'] -match 'eşleşiyor') 'Eligible candidate lacked size or reason.'
+    $script:TestConfirm=$false
+    Start-KalintiTasima
+    Assert-Test ($script:TestMoved -eq 0) 'Recycle operation started without consent.'
+    $script:TestConfirm=$true
+    $script:SonArama='Fixture'
+    Start-KalintiTasima
+    Assert-Test ($script:TestMoved -eq 1) 'Approved recycle operation did not pass the selected candidate.'
     $UI.BtnDiskIncele.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1 -and $UI.AramaGrid.Items[0].Tur -eq 'İnceleme') 'Disk inspection button failed.'
     $UI.BtnTemizlikTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
