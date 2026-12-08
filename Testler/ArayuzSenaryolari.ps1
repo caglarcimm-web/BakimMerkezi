@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari'
+$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -35,7 +35,7 @@ function Start-SistemOzeti {}
 function Start-BaslangicTarama {}
 function Update-AyarSayfasi {}
 function Update-RaporListesi {}
-function Show-RaporIcinde { param($Yol) }
+function Show-RaporIcinde { param($Yol) $script:TestAcilanRapor = $Yol }
 function Get-BakimAyarlari { [pscustomobject]@{RaporuOtomatikAc=$false} }
 function Show-Kutu { param($Metin,$Ikon) }
 function Confirm-Kutu { param($Metin, [switch]$Tehlikeli) return [bool]$script:TestConfirm }
@@ -70,6 +70,7 @@ function Remove-TemizlikDosyalari($Secilen) { $script:TestCleanCount++; [pscusto
 $script:TestPreviewUpdates = 0
 $script:TestPreviewVersion = '2'
 function Test-Winget { $true }
+function Get-UygulamaTaramaSonucu { $script:TestUygulamaTaramasi }
 function Get-UygulamaGuncellemeleri { [pscustomobject]@{Id='test.preview';Ad='Preview fixture';Kurulu='1';Yeni=$script:TestPreviewVersion;Kaynak='winget';Tur='Other'} }
 function Update-Uygulama($Id,$Ad) { if ($Id -ne 'test.preview') { throw 'Unexpected update requested.' }; $script:TestPreviewUpdates++; $true }
 function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.lnk' -or $Onay -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return 'TestBackup.json' }
@@ -80,7 +81,7 @@ $source = Get-Content -LiteralPath $uiScripts.FullName -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti|BtnUygulamaTara)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     Assert-Test ($UI.BtnBakimTara.Content -eq 'Tara') 'Unexpected scan button label.'
@@ -262,6 +263,20 @@ try {
     Assert-Test ($UI.UygulamaGrid.Items.Count -eq 0) 'Empty update list not empty.'
     Set-UygulamaTablosu @([pscustomobject]@{Id='test.id';Ad='Test';Kurulu='1';Yeni='2';Tur='Temel'})
     Assert-Test ($UI.UygulamaGrid.Items.Count -eq 1 -and $UI.UygulamaOzet.Text -notmatch '\b0\b') 'Update list or summary failed.'
+
+    $script:TestUygulamaTaramasi = [pscustomobject]@{Durum='Tamam';Liste=@([pscustomobject]@{Id='test.id';Ad='Test';Kurulu='1';Yeni='2';Tur='Temel'})}
+    $UI.BtnUygulamaTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    $ilkTarama = $script:SonUygulamaTaramaTarihi
+    $ilkTablo = $script:UygulamaTablosu
+    Assert-Test ($ilkTarama -and $UI.UygulamaOzet.Text -match 'Son başarılı tarama') 'Successful scan timestamp missing.'
+    $script:TestUygulamaTaramasi = [pscustomobject]@{Durum='Baglanti';Liste=@()}
+    $UI.BtnUygulamaTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.UygulamaGrid.Items.Count -eq 1 -and [object]::ReferenceEquals($ilkTablo,$script:UygulamaTablosu) -and
+        $script:SonUygulamaTaramaTarihi -eq $ilkTarama -and -not $Sync.Hata -and
+        $UI.UygulamaOzet.Text -match 'İnternet bağlantınızı.*Son başarılı tarama') 'Offline scan did not retain the last successful results.'
+    $script:TestUygulamaTaramasi = [pscustomobject]@{Durum='Tamam';Liste=@()}
+    $UI.BtnUygulamaTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.UygulamaGrid.Items.Count -eq 0 -and $UI.UygulamaOzet.Text -match 'yeni sürüm bulunmadı') 'Successful rescan did not replace old results.'
     $UI.BtnKuruluTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.KuruluGrid.Items.Count -eq 2 -and -not $UI.BtnKuruluKaldir.IsEnabled) 'Installed app preview failed.'
     $UI.KuruluGrid.SelectedIndex=0
@@ -350,6 +365,27 @@ try {
     $UI.DonanimPanel.Children.Clear()
     Show-Sayfa 'Genel'; Show-Sayfa 'Donanim'
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 1 -and $script:TestScanCount -eq 1) 'Stored inventory not restored without scan.'
+    $raporTest = Join-Path ([IO.Path]::GetTempPath()) ('UpTest-' + [guid]::NewGuid().ToString('N'))
+    $oncekiVeri = Get-VeriKlasoru
+    try {
+        Initialize-Bakim -Kok $program -Veri $raporTest -KorumaAtla
+        $rapor = Join-Path (Get-RaporKlasoru) 'Rapor_test.html'
+        [IO.File]::WriteAllText($rapor, '<html></html>')
+        $script:SonRapor = $rapor
+        Open-SonRapor
+        Assert-Test ($script:TestAcilanRapor -eq $rapor) 'Valid last report was not opened.'
+        $script:SonRapor = Join-Path (Get-RaporKlasoru) '..\Rapor_dis.html'
+        [IO.File]::WriteAllText((Join-Path $raporTest 'Rapor_dis.html'), '<html></html>')
+        $script:TestAcilanRapor = $null
+        $script:TestConfirm = $true
+        $UI.MenuGenel.IsChecked = $true
+        Open-SonRapor
+        Assert-Test (-not $script:TestAcilanRapor -and $UI.MenuRapor.IsChecked -eq $true) 'Invalid last report did not lead to the report list.'
+    } finally {
+        & (Get-Module UptodayMotoru) { param($onceki) $script:Veri = $onceki } $oncekiVeri
+        [IO.Directory]::Delete($raporTest, $true)
+        $script:TestConfirm = $false
+    }
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }
 

@@ -304,6 +304,32 @@ try {
     [IO.Directory]::Delete($cleanupRoot)
 }
 Write-Host 'Isolated advanced cleanup passed.'
+
+& (Get-Module UptodayMotoru) {
+    $var = $true
+    $ag = $false
+    $kip = 'Bos'
+    function Test-Winget { $var }
+    function Test-UygulamaAgBaglantisi { $ag }
+    function Get-UygulamaGuncellemeleri {
+        if (-not $ag) { throw 'Unexpected WinGet invocation without a network interface.' }
+        switch ($kip) {
+            'Dns' { throw [ComponentModel.Win32Exception]::new([int]0x80072EE7, 'Test: DNS') }
+            'Kaynak' { throw 'Test: kaynak okunamadi.' }
+        }
+    }
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'Baglanti') { throw 'Offline scan attempted WinGet.' }
+    $var = $false
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'WingetYok') { throw 'Missing WinGet status lost.' }
+    $var = $true; $ag = $true; $kip = 'Dns'
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'Baglanti') { throw 'DNS failure misclassified.' }
+    $kip = 'Kaynak'
+    if ((Get-UygulamaTaramaSonucu).Durum -ne 'Denetlenemedi') { throw 'Other scan failure misclassified.' }
+    $kip = 'Bos'
+    $sonuc = Get-UygulamaTaramaSonucu
+    if ($sonuc.Durum -ne 'Tamam' -or $sonuc.Liste.Count -ne 0) { throw 'Empty successful scan was treated as a failure.' }
+}
+Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinGet, other failures and successful empty result.'
 # Tek kopya kilidi: yonetici izinleriyle acilir, baska is parcacigi ayni kilidi alamaz (sistemde kalici bir sey olusturmaz)
 $baslaticiAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $kok 'Program\Uptoday.ps1'), [ref]$null, [ref]$null)
 $kilitFn = $baslaticiAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Open-TekKopyaKilidi' }, $true)
@@ -318,6 +344,78 @@ try {
     $kilit.ReleaseMutex()
 } finally { $kilit.Dispose() }
 Write-Host 'Single instance lock passed.'
+
+# Başlatıcıdan yalnızca günlük ve mesaj işlevlerini yükle; EXE veya yönetici istemi açılmaz.
+& {
+    foreach ($ad in 'Write-BaslangicGunlugu','Show-BaslangicHatasi') {
+        $islev = $baslaticiAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $ad }, $true)
+        . ([scriptblock]::Create($islev.Extent.Text))
+    }
+    $testKoku = Join-Path ([IO.Path]::GetTempPath()) ('UpTest-' + [guid]::NewGuid().ToString('N'))
+    $raporlar = Join-Path $testKoku 'Raporlar'
+    $gunluk = Join-Path $raporlar 'Hata.log'
+    $script:BaslangicRaporKlasoru = $null
+    function Add-Type { throw 'Test: iletişim kutusu yerine konsol bildirimi' }
+    function Write-Host($Object, $ForegroundColor) { $script:TestBaslangicMesaji = $Object }
+    try {
+        Show-BaslangicHatasi 'Erken başlangıç hatası'
+        if ($script:TestBaslangicMesaji -ne 'Erken başlangıç hatası' -or (Test-Path -LiteralPath $testKoku)) {
+            throw 'Başlangıç hatası gösterilmedi veya doğrulamadan önce günlük yazıldı.'
+        }
+        [void][IO.Directory]::CreateDirectory($raporlar)
+        $script:BaslangicRaporKlasoru = $raporlar
+        Show-BaslangicHatasi 'Doğrulama sonrası başlangıç hatası'
+        if ((Get-Content -LiteralPath $gunluk -Raw -Encoding UTF8) -notmatch 'Doğrulama sonrası başlangıç hatası') {
+            throw 'Doğrulama sonrası günlük yazılmadı.'
+        }
+    } finally {
+        $script:BaslangicRaporKlasoru = $null
+        $script:TestBaslangicMesaji = $null
+        if (Test-Path -LiteralPath $testKoku) { [IO.Directory]::Delete($testKoku, $true) }
+    }
+}
+$baslatma = $baslaticiAst.Extent.Text
+if ($baslatma -notmatch 'Initialize-Bakim -Kok \$Kok\s+\$script:BaslangicRaporKlasoru = Get-RaporKlasoru\s+Write-BaslangicGunlugu \$kilitUyarisi') {
+    throw 'Başlangıç günlüğü veri koruması tamamlandıktan sonra etkinleşmeli.'
+}
+Write-Host 'Startup error display and deferred logging passed.'
+
+& (Get-Module UptodayMotoru) {
+    $onceki = $script:Veri
+    $testKoku = Join-Path ([IO.Path]::GetTempPath()) ('UpTest-' + [guid]::NewGuid().ToString('N'))
+    $script:Veri = $testKoku
+    $raporlar = Get-RaporKlasoru
+    $bag = Join-Path $raporlar 'Rapor_bag.html'
+    $klasorBag = Join-Path $testKoku 'Raporlar'
+    try {
+        [void][IO.Directory]::CreateDirectory($raporlar)
+        $iyi = Join-Path $raporlar 'Rapor_test.html'
+        $dis = Join-Path $testKoku 'Rapor_dis.html'
+        $metin = Join-Path $raporlar 'Rapor_not.txt'
+        [IO.File]::WriteAllText($iyi, '<html></html>')
+        [IO.File]::WriteAllText($dis, '<html></html>')
+        [IO.File]::WriteAllText($metin, 'test')
+        if ((Resolve-RaporYolu $iyi) -ne $iyi) { throw 'Geçerli rapor yolu reddedildi.' }
+        foreach ($yol in $dis, $metin, (Join-Path $raporlar '..\Rapor_dis.html'), (Join-Path $raporlar 'Rapor_yok.html'), 'Rapor_test.html') {
+            if (Resolve-RaporYolu $yol) { throw "Geçersiz rapor yolu kabul edildi: $yol" }
+        }
+        if ($env:GITHUB_ACTIONS -eq 'true') {
+            New-Item -ItemType SymbolicLink -Path $bag -Target $dis -ErrorAction Stop | Out-Null
+            try { if (Resolve-RaporYolu $bag) { throw 'Rapor dosyası bağlantısı kabul edildi.' } }
+            finally { [IO.File]::Delete($bag) }
+
+            $disKlasor = Join-Path $testKoku 'DisKlasor'
+            Move-Item -LiteralPath $raporlar -Destination $disKlasor
+            New-Item -ItemType Junction -Path $klasorBag -Target $disKlasor -ErrorAction Stop | Out-Null
+            try { if (Resolve-RaporYolu $iyi) { throw 'Rapor klasörü bağlantısı kabul edildi.' } }
+            finally { [IO.Directory]::Delete($klasorBag) }
+        }
+    } finally {
+        $script:Veri = $onceki
+        if (Test-Path -LiteralPath $testKoku) { [IO.Directory]::Delete($testKoku, $true) }
+    }
+}
+Write-Host 'Report path containment passed.'
 # Haftalık temizlik de dosyaları yol adıyla değil, doğrulanmış tutamaçla silmeli (gerçek Temp klasörlerine dokunmadan denetlenir)
 $temizlikGovde = (Get-Command Invoke-Temizlik).Definition
 if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$dosya' -or $temizlikGovde -match 'Remove-Item\s+-LiteralPath\s+\$dosya') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }

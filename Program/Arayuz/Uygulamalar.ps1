@@ -1,5 +1,6 @@
 ﻿# ------------------------------------------------------------ Uygulamalar -------
 $script:UygulamaTablosu = $null
+$script:SonUygulamaTaramaTarihi = $null
 
 function Set-UygulamaTablosu($Liste) {
     $t = New-Object System.Data.DataTable
@@ -22,21 +23,32 @@ function Set-UygulamaTablosu($Liste) {
     $turler = @()
     if ($temel) { $turler += "$temel temel" }
     if ($toplam -gt $temel) { $turler += "$($toplam - $temel) diğer" }
-    $UI.UygulamaOzet.Text = if ($Sync.WingetYok) { 'Uygulama güncelleme aracı (winget / Uygulama Yükleyicisi) bulunamadı. Microsoft Store''dan "Uygulama Yükleyicisi"ni güncelleyip tekrar deneyin.' }
-                             elseif ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi. İşlem kaydını kontrol edin ve tekrar deneyin.' }
-                             elseif ($toplam -eq 0) { 'Taranan uygulamalarda yeni sürüm bulunmadı.' } else { "$toplam uygulamanın yeni sürümü var ($($turler -join ', '))." }
+    $UI.UygulamaOzet.Text = if ($toplam -eq 0) { 'Taranan uygulamalarda yeni sürüm bulunmadı.' } else { "$toplam uygulamanın yeni sürümü var ($($turler -join ', '))." }
+}
+
+function Complete-UygulamaTarama($Sonuc) {
+    if ($Sonuc.Durum -eq 'Tamam') {
+        $script:SonUygulamaTaramaTarihi = Get-Date
+        Set-UygulamaTablosu $Sonuc.Liste
+    } else {
+        $UI.UygulamaOzet.Text = switch ($Sonuc.Durum) {
+            'WingetYok' { 'Uygulama güncelleme aracı (winget / Uygulama Yükleyicisi) bulunamadı. Microsoft Store''dan "Uygulama Yükleyicisi"ni güncelleyip tekrar deneyin.' }
+            'Baglanti'  { 'Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edip yeniden tarayın.' }
+            default    { 'Uygulama güncellemeleri denetlenemedi. Bağlantınızı ve Bakım sayfasındaki işlem kaydını kontrol edip yeniden deneyin.' }
+        }
+    }
+    if ($script:SonUygulamaTaramaTarihi) {
+        $tarih = $script:SonUygulamaTaramaTarihi.ToString('dd.MM.yyyy HH:mm')
+        $UI.UygulamaOzet.Text += " Son başarılı tarama: $tarih."
+    }
 }
 
 function Start-UygulamaTarama {
     if ($script:Is) { return }
-    $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
     $UI.UygulamaOzet.Text = 'Uygulamalar taranıyor...'
     [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod {
-        $Sync.Denetlenemedi = $true; $Sync.WingetYok = $false
-        if (-not (Test-Winget)) { $Sync.WingetYok = $true; return }
-        try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
-        catch { $Sync.Hata = ($_ | Out-String) }
-    } -Bitince { Set-UygulamaTablosu $Sync.Sonuc })
+        $Sync.UygulamaTaramaSonucu = Get-UygulamaTaramaSonucu
+    } -Bitince { Complete-UygulamaTarama $Sync.UygulamaTaramaSonucu })
 }
 
 function Start-SeciliGuncelleme {
@@ -48,20 +60,15 @@ function Start-SeciliGuncelleme {
     if ($secili.Count -eq 0) { Show-Kutu 'Güncellenecek uygulama seçmediniz.' 'Warning'; return }
     $adlar = ($secili | ForEach-Object { "• $($_.Ad)" }) -join "`n"
     if (-not (Confirm-Kutu "Şu uygulamalar güncellenecek:`n`n$adlar`n`nAçık olanları kapatmanız önerilir. Devam edilsin mi?")) { return }
-    $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
     $UI.UygulamaOzet.Text = 'Seçilen uygulamalar güncelleniyor...'
     [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili `
         -Kod {
             $Sync.Toplam = @($P).Count
             $Sync.Basarili = @(foreach ($p in $P) { if (Update-Uygulama -Id $p.Id -Ad $p.Ad) { $p.Ad } }).Count
-            $Sync.Denetlenemedi = $true; $Sync.WingetYok = -not (Test-Winget)
-            if (-not $Sync.WingetYok) {
-                try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
-                catch { $Sync.Hata = ($_ | Out-String) }
-            }
+            $Sync.UygulamaTaramaSonucu = Get-UygulamaTaramaSonucu
         } `
         -Bitince {
-            Set-UygulamaTablosu $Sync.Sonuc
+            Complete-UygulamaTarama $Sync.UygulamaTaramaSonucu
             $hatali = $Sync.Toplam - $Sync.Basarili
             if ($hatali -gt 0) { Show-Kutu "$($Sync.Basarili) / $($Sync.Toplam) uygulama güncellendi. $hatali uygulama güncellenemedi (program açık olabilir; kapatıp tekrar deneyin).`n`nAyrıntılar Bakım sayfasındaki işlem kaydında." 'Warning' }
             else { Show-Kutu "$($Sync.Toplam) uygulamanın tümü güncellendi." }

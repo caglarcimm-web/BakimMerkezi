@@ -62,8 +62,29 @@ code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
     return $yol
 }
 
+# Durum kaydı ve arayüz yalnızca Raporlar klasörünün doğrudan içindeki HTML raporlarını açabilir.
+function Resolve-RaporYolu([string]$Yol) {
+    if (-not $script:Veri -or $Yol -notmatch '^[A-Za-z]:[\\/]') { return }
+    try {
+        $raporKoku = [IO.Path]::GetFullPath((Get-RaporKlasoru))
+        $tamYol = [IO.Path]::GetFullPath($Yol)
+        if ([IO.Path]::GetDirectoryName($tamYol) -ine $raporKoku -or
+            [IO.Path]::GetFileName($tamYol) -notlike 'Rapor_*.html') { return }
+
+        $veri = Get-Item -LiteralPath $script:Veri -Force -ErrorAction Stop
+        $raporlar = Get-Item -LiteralPath $raporKoku -Force -ErrorAction Stop
+        $dosya = Get-Item -LiteralPath $tamYol -Force -ErrorAction Stop
+        if ($veri.PSIsContainer -and $raporlar.PSIsContainer -and -not $dosya.PSIsContainer -and
+            $dosya.FullName -ieq $tamYol -and
+            -not (($veri.Attributes -bor $raporlar.Attributes -bor $dosya.Attributes) -band [IO.FileAttributes]::ReparsePoint)) {
+            return $dosya.FullName
+        }
+    } catch { return }
+}
+
 function Get-RaporListesi {
-    @(Get-ChildItem (Get-RaporKlasoru) -Filter 'Rapor_*.html' -File -ErrorAction SilentlyContinue |
+    @(Get-ChildItem -LiteralPath (Get-RaporKlasoru) -Filter 'Rapor_*.html' -File -ErrorAction SilentlyContinue |
+      Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
       Sort-Object LastWriteTime -Descending | ForEach-Object {
         [pscustomobject]@{ Tarih = $_.LastWriteTime.ToString('dd.MM.yyyy HH:mm'); Dosya = $_.Name; Yol = $_.FullName; BoyutKB = [math]::Round($_.Length / 1KB) }
     })

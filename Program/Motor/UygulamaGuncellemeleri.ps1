@@ -32,7 +32,7 @@ function Get-WingetTablosu {
     $satirlar = @(& (Get-WingetYolu) upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { "$_" })
     $kod = $LASTEXITCODE
     if ($kod -eq $script:WingetGuncelYok) { return @() }
-    if ($kod -ne 0) { throw "winget taraması başarısız (kod $kod)." }
+    if ($kod -ne 0) { throw [ComponentModel.Win32Exception]::new($kod, "winget taraması başarısız (kod $kod).") }
     # İlerleme göstergesi satırın başına \r ile yazılır; yalnızca son \r'den sonrası gerçek satırdır
     $satirlar = @($satirlar | ForEach-Object { $_.Substring($_.LastIndexOf("`r") + 1) })
     # Başlık, altında "-----" çizgisi olan satırdır (dilden bağımsız: Name/Id/Version/Available/Source)
@@ -49,6 +49,27 @@ function Get-WingetTablosu {
         if (-not $id -or $id.Contains(' ') -or $id.EndsWith([string][char]0x2026)) { continue }
         $yeni = if ($pSrc -gt 0 -and $s.Length -gt $pSrc) { $s.Substring($pAv, $pSrc - $pAv).Trim() } else { $s.Substring($pAv).Trim() }
         [pscustomobject]@{ Id = $id; Ad = $s.Substring($pAd, $pId - $pAd).Trim(); Kurulu = $s.Substring($pVer, $pAv - $pVer).Trim(); Yeni = $yeni; Kaynak = 'winget' }
+    }
+}
+
+# Bağdaştırıcı yoksa winget çağrılmaz. Bağdaştırıcı varsa, erişimi winget'in kendi isteği sınar.
+function Test-UygulamaAgBaglantisi {
+    [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable()
+}
+
+function Get-UygulamaTaramaSonucu {
+    if (-not (Test-Winget)) { return [pscustomobject]@{ Durum = 'WingetYok'; Liste = @() } }
+    if (-not (Test-UygulamaAgBaglantisi)) { return [pscustomobject]@{ Durum = 'Baglanti'; Liste = @() } }
+
+    try {
+        return [pscustomobject]@{ Durum = 'Tamam'; Liste = @(Get-UygulamaGuncellemeleri) }
+    } catch {
+        Uyari "Uygulama taraması tamamlanamadı: $($_.Exception.Message)"
+        $hata = $_.Exception
+        # WinHTTP zaman aşımı, ad çözümleme, bağlantı kurma ve bağlantının kesilmesi.
+        $durum = if ($hata -is [ComponentModel.Win32Exception] -and
+            ('{0:X8}' -f $hata.NativeErrorCode) -in @('80072EE2','80072EE7','80072EFD','80072EFE')) { 'Baglanti' } else { 'Denetlenemedi' }
+        return [pscustomobject]@{ Durum = $durum; Liste = @() }
     }
 }
 
