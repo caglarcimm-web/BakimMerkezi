@@ -476,6 +476,16 @@
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="6,0"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <!-- Varsayılan şablon Padding ve dikey hizayı yok sayar; metinler satırın üstüne yapışır -->
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
                 <Trigger Property="IsSelected" Value="True">
                     <Setter Property="Background" Value="#C6F3ED"/>
@@ -1104,7 +1114,7 @@
                                 <DataGridTextColumn Header="Öneri" Binding="{Binding Oneri}" Width="100" IsReadOnly="True"/>
                                 <DataGridTextColumn Header="Açıklama" Binding="{Binding Aciklama}" Width="3*" IsReadOnly="True">
                                     <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                                        <Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding Aciklama}"/></Style>
                                     </DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
                             </DataGrid.Columns>
@@ -1270,7 +1280,7 @@
                                     <DataGridTextColumn Header="Neden listelendi?" Binding="{Binding Bilgi}" Width="3*">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
-                                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
                                                 <Setter Property="ToolTip" Value="{Binding Bilgi}"/>
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
