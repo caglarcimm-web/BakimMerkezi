@@ -347,6 +347,8 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     Update-BakimOnizlemeSecim
     # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
     foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
+    # Genel Bakış öneri düğmeleri (Başlat, Temizle, Yeniden başlat...) iş sürerken basılamasın
+    foreach ($g in $UI.OneriPanel.Children) { if ($g -is [System.Windows.Controls.DockPanel]) { foreach ($c in $g.Children) { if ($c -is [System.Windows.Controls.Button]) { $c.IsEnabled = -not $Mesgul } } } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
     $UI.BtnDurdur.IsEnabled = $true
     # Süren işlem kutusu başlık bandında; boştayken gizli
@@ -518,6 +520,8 @@ function Start-TamBakim {
 }
 # Uygulamaların kaydetme sorabilmesi için zorla kapatmadan, 30 sn sonra yeniden başlat
 function Restart-Bilgisayar {
+    # Güncelleme veya onarım yarıda kesilmesin; düğme kilidine ek son savunma
+    if ($script:Is) { Show-Kutu "Bir işlem sürüyor ($($script:Is.Baslik)). Yeniden başlatmadan önce bitmesini bekleyin veya durdurun." 'Warning'; return }
     Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/r /t 30 /c "Uptoday: bilgisayar 30 saniye içinde yeniden başlatılacak."' -WindowStyle Hidden
     $c = [System.Windows.MessageBox]::Show($Pencere, "Bilgisayar 30 saniye içinde yeniden başlatılacak. Açık dosyalarınızı kaydedin.`n`nVazgeçmek için İptal'e basın.", 'Uptoday', 'OKCancel', 'Information')
     if ($c -eq [System.Windows.MessageBoxResult]::Cancel) {        Start-Process -FilePath "$env:SystemRoot\System32\shutdown.exe" -ArgumentList '/a' -WindowStyle Hidden
