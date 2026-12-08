@@ -24,6 +24,19 @@ if ($bakimsiz.Puan -ne 80) { throw "Hafif ihmal puani hatali: $($bakimsiz.Puan)"
 $bakimsiz.DefenderImzaGun=1; $bakimsiz.SonGuncellemeGun=$null; $bakimsiz.GeciciGB=$null
 Set-SaglikPuani $bakimsiz
 if ($bakimsiz.Puan -ne 100) { throw 'Dogrulanamayan olcum puani dusurdu.' }
+# Eski dizüstü: Windows 10, güvenlik duvarı kapalı, çökmeler, bozuk aygıt, eski uygulamalar, yıpranmış pil, HDD, 2 GB RAM
+$eski = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;SonBakim=$null;Puan=0;Oneriler=@()
+    DestekBitti=$true;GuvenlikDuvariKapali=$true;UacKapali=$true;CokmeSayisi=4;SorunluAygit=2;UygulamaGuncelleme=12;PilSagligi=40;SistemDiskiHDD=$true;RamGB=2}
+Set-SaglikPuani $eski
+if ($eski.Puan -ne 15 -or $eski.Oneriler.Count -ne 9) { throw "Ek denetim puani hatali: $($eski.Puan) / $($eski.Oneriler.Count)" }
+$eski.DestekBitti=$false;$eski.GuvenlikDuvariKapali=$false;$eski.UacKapali=$false;$eski.CokmeSayisi=0;$eski.SorunluAygit=0;$eski.UygulamaGuncelleme=0;$eski.PilSagligi=95;$eski.SistemDiskiHDD=$false;$eski.RamGB=16
+Set-SaglikPuani $eski
+if ($eski.Puan -ne 100 -or $eski.Oneriler.Count) { throw 'Sorunsuz ek denetim puani dusurdu.' }
+$ek = & (Get-Module UptodayMotoru) { Get-EkSaglikDenetimleri ([pscustomobject]@{CurrentBuild='19045';EditionID='Professional';ProductName='Windows 10 Pro'}) @() }
+if ($ek.DestekBitti -ne $true) { throw 'Windows 10 destek sonu algilanmadi.' }
+foreach ($b in @(@{CurrentBuild='19044';EditionID='EnterpriseS'}, @{CurrentBuild='26100';EditionID='Professional'})) {
+    if ((& (Get-Module UptodayMotoru) { param($n) Get-EkSaglikDenetimleri ([pscustomobject]$n) @() } $b).DestekBitti) { throw "Destek sonu hatali: $($b.CurrentBuild) $($b.EditionID)" }
+}
 $geciciDeneme = Join-Path ([IO.Path]::GetTempPath()) ("UptodayGecici_" + [guid]::NewGuid().ToString('N'))
 try {
     [void][IO.Directory]::CreateDirectory((Join-Path $geciciDeneme 'alt'))
@@ -227,6 +240,11 @@ try {
         $oldData=$script:Veri
         try {
             $script:Veri=$dir
+            if (Get-SaglikTaramasi) { throw 'Scan record exists before any scan.' }
+            Save-SaglikTaramasi ([pscustomobject]@{Puan=72;UygulamaGuncelleme=5})
+            $tr = Get-SaglikTaramasi
+            if (-not ($tr.Tarih -as [datetime]) -or $tr.Puan -ne 72 -or $tr.UygulamaGuncelleme -ne 5) { throw 'Scan record not saved.' }
+            Remove-Item (Join-Path $dir 'Tarama.json')
             if ((Get-BakimAyarlari).GeriBildirimIzni -ne ($env:GITHUB_ACTIONS -ne 'true')) { throw 'Feedback default is wrong (on for users, off in CI).' }
             $ayar = Get-BakimAyarlari; $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
             if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Telemetry sent without consent.' }

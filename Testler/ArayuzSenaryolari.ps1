@@ -233,7 +233,13 @@ try {
     $o.Puan=0; $o.SonBakim=$null; Update-GenelBakis $o
     Assert-Test ($UI.PuanHalka.Visibility -eq 'Collapsed') 'Zero score ring visible.'
     $o.Puan=100; $o.Oneriler=@(); $o.SonBakim=$null; Update-GenelBakis $o
-    Assert-Test ($UI.PuanBaslik.Text -eq 'Henüz bakım yapılmadı' -and $UI.PuanAciklama.Text -match 'ilk bakımda') 'Never-maintained system shown as healthy.'
+    Assert-Test ($UI.PuanMetin.Text -eq '?' -and $UI.PuanHalka.Visibility -eq 'Collapsed' -and $UI.PuanBaslik.Text -match 'tarama yapın') 'Score shown before any scan.'
+    Assert-Test ($UI.BtnSaglikTara.Visibility -eq 'Visible' -and $UI.BtnSaglikTara.Content -eq 'Taramayı başlat') 'Scan button missing before first scan.'
+    $o.Oneriler=@('Test warning'); Update-GenelBakis $o
+    Assert-Test ($UI.OneriKart.Visibility -eq 'Collapsed') 'Recommendations shown before any scan.'
+    $o | Add-Member -NotePropertyName SonTarama -NotePropertyValue ([pscustomobject]@{Tarih=(Get-Date).ToString('o')}) -Force; $o.Puan=72; Update-GenelBakis $o
+    Assert-Test ($UI.PuanMetin.Text -eq '72' -and $UI.OneriKart.Visibility -eq 'Visible' -and $UI.BtnSaglikTara.Content -eq 'Yeniden tara') 'Score hidden after scan.'
+    $o.SonTarama=$null; $o.Oneriler=@()
     Assert-Test ($UI.BtnSonRaporGenel.Visibility -eq 'Collapsed') 'Report button visible without record.'
     Show-Sayfa 'Bakim'
     $UI.LogListe.Items.Clear()
