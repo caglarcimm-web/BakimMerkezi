@@ -12,17 +12,21 @@ foreach ($node in $xaml.SelectNodes('//*')) {
     $name = $node.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml')
     if ($name) { $control = $Pencere.FindName($name); if ($control) { $UI[$name] = $control } }
 }
-$tokens=$null; $errors=$null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
-if ($errors.Count) { throw 'UI parser failed.' }
+$uiScripts = Get-ChildItem -LiteralPath (Join-Path $program 'Arayuz') -Filter '*.ps1' -File
+$asts = foreach ($file in $uiScripts) {
+    $tokens=$null; $errors=$null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$errors)
+    if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
+    $ast
+}
 $functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
 foreach ($name in $functions) {
-    $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
 foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri') {
-    $assignment = $ast.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $name},$true)
+    $assignment = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $assignment) { throw "Assignment missing: $name" }
     . ([scriptblock]::Create($assignment.Extent.Text))
 }
@@ -67,7 +71,7 @@ function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.ln
 function Start-SistemDenetimi { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
 # Attach production navigation event handlers, not destructive operation handlers.
-$source = Get-Content (Join-Path $program 'Arayuz\Arayuz.ps1') -Encoding UTF8
+$source = Get-Content -LiteralPath $uiScripts.FullName -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }

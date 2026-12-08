@@ -1,6 +1,5 @@
 # Uptoday
 
-*Eski adı: Bilgisayar Bakım Merkezi.*
 
 Windows için tek tıkla bilgisayar bakımı: Windows güncellemeleri, sistem sağlığı (DISM, SFC, disk, Defender),
 geçici dosya temizliği, uygulama güncellemeleri (winget), gereksiz Windows uygulamaları ve başlangıç programları.

@@ -1,4 +1,4 @@
-﻿// Uptoday başlatıcısı: Program\BakimAraci.ps1'i konsol penceresi göstermeden çalıştırır.
+﻿// Uptoday başlatıcısı: Program\Uptoday.ps1'i konsol penceresi göstermeden çalıştırır.
 // 1) Program zaten açıksa yeni kopya açmaz, açık pencereyi öne getirir (yönetici izni sormadan).
 // 2) Değilse kendini yönetici olarak yeniden başlatır (UAC penceresinde programın adı ve simgesi görünür)
 //    ve yönetici kopyası betiği çalıştırır.
@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Uptoday")]
 [assembly: AssemblyDescription("Uptoday")]
 [assembly: AssemblyCompany("Uptoday")]
-[assembly: AssemblyVersion("5.6.4.0")]
-[assembly: AssemblyFileVersion("5.6.4.0")]
+[assembly: AssemblyVersion("5.6.5.0")]
+[assembly: AssemblyFileVersion("5.6.5.0")]
 
 static class Baslatici
 {
@@ -41,7 +41,7 @@ static class Baslatici
         if (!otomatik && AcikPencereyiGoster()) return 0;
 
         string kok = AppDomain.CurrentDomain.BaseDirectory;
-        string betik = Path.Combine(kok, @"Program\BakimAraci.ps1");
+        string betik = Path.Combine(kok, @"Program\Uptoday.ps1");
         if (!File.Exists(betik))
         {
             MessageBox.Show("Program dosyaları bulunamadı:\n" + betik +

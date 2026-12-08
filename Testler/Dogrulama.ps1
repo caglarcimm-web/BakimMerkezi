@@ -165,6 +165,13 @@ try {
             $event = $envelope[2] | ConvertFrom-Json
             if ($header.event_id -ne $event.event_id -or $item.length -ne [Text.Encoding]::UTF8.GetByteCount($envelope[2]) -or $event.tags.hata_kodu -ne '123' -or $event.user.ip_address) { throw 'Invalid telemetry envelope.' }
             if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
+            if ($event.message -ne 'Uptoday: Test (123)' -or $event.release -ne "Uptoday@$script:Surum") { throw 'Unexpected Uptoday error event identity.' }
+            $summaryEnvelope = (New-BakimOzeti ([pscustomobject]@{Hata=0;Uyari=0;Ozet=@();Adimlar=@();Sure='0 dk';YenidenBaslat=$false})) -split "`n"
+            $summaryHeader = $summaryEnvelope[0] | ConvertFrom-Json
+            $summaryEvent = $summaryEnvelope[2] | ConvertFrom-Json
+            if ($summaryHeader.dsn -cne $header.dsn -or $summaryEvent.message -notlike 'Uptoday bakım:*' -or $summaryEvent.release -cne $event.release) {
+                throw 'Maintenance and error events do not share the Uptoday reporting identity.'
+            }
             # Bakim ozeti: varsayilan acik, kapatilinca gonderilmez, zarf gecerli ve IP icermez
             $ayar = Get-BakimAyarlari
             if (-not $ayar.BakimOzetiIzni) { throw 'Bakim ozeti varsayilanlari hatali.' }
@@ -259,7 +266,8 @@ try {
 Write-Host 'Isolated advanced cleanup passed.'
 $adlar = @($xaml.SelectNodes("//*[not(ancestor::*[local-name()='ControlTemplate'])]") | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
-$arayuz = Get-Content (Join-Path $kok 'Program\Arayuz\Arayuz.ps1') -Raw -Encoding UTF8
+$uiScripts = Get-ChildItem -LiteralPath (Join-Path $kok 'Program\Arayuz') -Filter '*.ps1' -File
+$arayuz = (Get-Content -LiteralPath $uiScripts.FullName -Raw -Encoding UTF8) -join "`n"
 foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
     if ($ref.Groups[1].Value -notin $adlar) { throw "Baglantisi olmayan arayuz kontrolu: $($ref.Groups[1].Value)" }
 }
