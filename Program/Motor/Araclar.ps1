@@ -274,9 +274,8 @@ function Find-TemizlikDosyalari {
     [pscustomobject]@{ Dosyalar=$liste.ToArray(); Kismi=($atlananlar.Count -gt 0); Atlananlar=$atlananlar.ToArray() }
 }
 
-function Remove-TemizlikDosyalari {
-    param([Parameter(Mandatory)]$Secilen)
-    # Delete by a locked handle, not by a path that can change after validation.
+# Delete by a locked handle, not by a path that can change after validation.
+function Initialize-GuvenliSilme {
     if (-not ('Uptoday.SafeTempFile' -as [type])) {
         Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
@@ -326,6 +325,11 @@ namespace Uptoday {
 }
 '@
     }
+}
+
+function Remove-TemizlikDosyalari {
+    param([Parameter(Mandatory)]$Secilen)
+    Initialize-GuvenliSilme
     $silinen=0; $atlanan=0; $bayt=[int64]0
     $atlananlar = New-Object 'System.Collections.Generic.List[object]'
     foreach ($kayit in @($Secilen | Select-Object -First 1000)) {

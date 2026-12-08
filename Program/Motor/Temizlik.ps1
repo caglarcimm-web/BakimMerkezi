@@ -27,6 +27,7 @@ function Invoke-Temizlik {
     else { Bilgi 'Windows Update indirme önbelleği Windows tarafından yönetilir; elle silinmedi.' }
     $atlanan = 0
     $atlananlar = New-Object 'System.Collections.Generic.List[object]'
+    Initialize-GuvenliSilme
     foreach ($k in $klasorler) {
         if (-not $k) { continue }
         try {
@@ -34,8 +35,12 @@ function Invoke-Temizlik {
             if (-not $kok.PSIsContainer -or ($kok.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
             foreach ($dosya in @(Get-ChildItem -LiteralPath $kok.FullName -File -Force -ErrorAction Stop)) {
                 if ($dosya.LastWriteTime -ge (Get-Date).AddDays(-2) -or ($dosya.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-                try { Remove-Item -LiteralPath $dosya.FullName -Force -ErrorAction Stop }
-                catch { $atlanan++; Add-AtlananKayit $atlananlar $dosya.FullName (Get-AtlamaNedeni $_ 'Dosya silinemedi.') }
+                # Tarama ile silme arasında dosya bağlantıya çevrilirse veya değişirse silinmez
+                try {
+                    if (-not [Uptoday.SafeTempFile]::Remove($dosya.FullName, $dosya.Length, $dosya.LastWriteTimeUtc.Ticks, $dosya.CreationTimeUtc.Ticks)) {
+                        $atlanan++; Add-AtlananKayit $atlananlar $dosya.FullName 'Dosya kullanımda, korumalı veya incelemeden sonra değişti.'
+                    }
+                } catch { $atlanan++; Add-AtlananKayit $atlananlar $dosya.FullName (Get-AtlamaNedeni $_ 'Dosya silinemedi.') }
             }
         } catch { $atlanan++; Add-AtlananKayit $atlananlar $k (Get-AtlamaNedeni $_ 'Klasör okunamadı.') }
     }
