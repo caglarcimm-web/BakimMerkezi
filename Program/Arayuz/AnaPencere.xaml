@@ -1332,7 +1332,7 @@
                             </StackPanel>
                             <TextBlock Text="Geri bildirim" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
                             <CheckBox x:Name="AyarGeriBildirim" Content="Geri bildirim gönder"/>
-                            <TextBlock Text="Bir şeyler ters giderse ya da bir bakım bittiğinde bize kısa bir geri bildirim gelir; Uptoday'i bunlarla geliştiriyoruz. Dosyalarınız ve kullanıcı adınız gönderilmez. Desteğiniz için teşekkürler!" Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <TextBlock Text="Bir şeyler ters giderse ya da bir bakım bittiğinde bize kısa bir geri bildirim gelir; Uptoday'i bunlarla geliştiriyoruz. Dosyalarınızın içeriği gönderilmez. Desteğiniz için teşekkürler!" Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <Button x:Name="BtnAyarKaydet" Content="Ayarları kaydet" Style="{StaticResource AnaDugme}" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                         </StackPanel>
                     </Border>

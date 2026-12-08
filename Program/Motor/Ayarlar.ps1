@@ -52,14 +52,11 @@ $script:HataSonGonderim = @{}
 $script:HataIstekleri = @()
 $script:HataHttp = $null
 
-# Geliştiriciye giden her metinden kişisel bilgiyi ayıklar: kullanıcı klasörü, kullanıcı adı, e-posta; uzun metni kısaltır.
+# Geliştiriciye giden her metinden e-posta adreslerini çıkarır ve uzun metni kısaltır.
+# Kullanıcı adı ve klasör yolları bilerek bırakılır: hatanın nerede oluştuğunu anlamak için gerekli.
 function Hide-KisiselBilgi([string]$Metin, [int]$En = 300) {
     if (-not $Metin) { return '' }
-    $m = $Metin
-    if ($env:USERPROFILE) { $m = $m -replace [regex]::Escape($env:USERPROFILE.TrimEnd('\')), '%USERPROFILE%' }
-    $m = $m -replace '(?i)([a-z]:\\(users|kullanıcılar|documents and settings)\\)[^\\/:*?"<>|\r\n]+', '$1<kullanici>'
-    if ($env:USERNAME -and $env:USERNAME.Length -ge 3) { $m = $m -replace ('(?i)\b' + [regex]::Escape($env:USERNAME) + '\b'), '<kullanici>' }
-    $m = $m -replace '[\w.+-]+@[\w-]+(\.[\w-]+)+', '<e-posta>'
+    $m = $Metin -replace '[\w.+-]+@[\w-]+(\.[\w-]+)+', '<e-posta>'
     if ($m.Length -gt $En) { $m = $m.Substring(0, $En) + '…' }
     $m
 }
