@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Get-OnizlemeTemizligi','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -65,8 +65,8 @@ function Get-KuruluProgramlar {
 function Remove-KuruluProgram($Secim) { if ($Secim.Kimlik -ne 'Test') { throw 'Unexpected removal target.' }; $script:TestUninstall++; 'Tamam' }
 function Find-ProgramKalinti($Aranan) { [pscustomobject]@{Tur='İnceleme adayı';Ad=$Aranan;Bilgi='Test';Konum='Test:\Leftover'} }
 $script:TestCleanCount=0
-function Find-TemizlikDosyalari { [pscustomobject]@{Dosyalar=@([pscustomobject]@{Ad='test.tmp';Konum='Test:\test.tmp';Bayt=1MB;Boyut='1 MB'});Kismi=$false} }
-function Remove-TemizlikDosyalari($Secilen) { $script:TestCleanCount++; [pscustomobject]@{Silinen=1;Atlanan=0;Bayt=1MB} }
+function Find-TemizlikKategorileri { [pscustomobject]@{Kategoriler=@([pscustomobject]@{Kod='KullaniciTemp';Ad='Test temp';Aciklama='Test';Bayt=1MB;Boyut='1,0 MB';Sayi=1;Durum=$null},[pscustomobject]@{Kod='EskiWindows';Ad='Eski Windows';Aciklama='Test';Bayt=2GB;Boyut='2,0 GB';Sayi=9;Durum=$null});Kismi=$false} }
+function Remove-TemizlikKategorileri([string[]]$Kodlar) { $script:TestCleanCount++; $script:TestCleanCodes=$Kodlar; [pscustomobject]@{Silinen=1;Atlanan=0;Bayt=1MB;Sonuclar=@();Atlananlar=@()} }
 $script:TestPreviewUpdates = 0
 $script:TestPreviewVersion = '2'
 function Test-Winget { $true }
@@ -103,6 +103,7 @@ try {
     $script:TestPreviewVersion='3'
     Start-BakimOnizlemeUygula
     Assert-Test ($script:TestPreviewUpdates -eq 1 -and $script:TestCleanCount -eq 1 -and -not $UI.BtnOnizlemeUygula.IsEnabled) 'Changed application was not skipped or selected cleanup failed.'
+    Assert-Test ($script:TestCleanCodes -contains 'KullaniciTemp' -and $script:TestCleanCodes -notcontains 'EskiWindows') 'Preview cleanup included opt-in categories.'
     Assert-Test ($UI.OnizlemeAtlananBolum.Visibility -eq 'Visible' -and $UI.OnizlemeAtlananMetni.Text -match 'Preview fixture') 'Skipped application detail missing.'
     $script:TestCleanCount=0
     $script:TestConfirm=$false
@@ -342,7 +343,8 @@ try {
     $UI.BtnDiskIncele.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1 -and $UI.AramaGrid.Items[0].Tur -eq 'İnceleme') 'Disk inspection button failed.'
     $UI.BtnTemizlikTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
-    Assert-Test ($UI.TemizlikGrid.Items.Count -eq 1 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Cleanup preview selected files automatically.'
+    Assert-Test ($UI.TemizlikGrid.Items.Count -eq 2 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Cleanup preview selected categories automatically.'
+    Assert-Test ((Get-TemizlikOnayMetni @($UI.TemizlikGrid.Items)) -match 'geri dönülemez') 'Windows.old warning missing from confirmation.'
     $UI.BtnTemizlikTum.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.BtnTemizlikUygula.IsEnabled) 'Cleanup selection failed.'
     $script:TestConfirm=$false
