@@ -3,7 +3,6 @@ $script:UygulamaTablosu = $null
 $script:SonUygulamaTaramaTarihi = $null
 
 $script:UygulamaTaramaGuncel = $false
-$script:UygulamaTekrarAdaylari = @()
 
 function Set-UygulamaTablosu($Liste, [datetime]$Tarih = (Get-Date), [switch]$Secimsiz) {
     $script:UygulamaTaramaGuncel = $true
@@ -30,30 +29,6 @@ function Set-UygulamaTablosu($Liste, [datetime]$Tarih = (Get-Date), [switch]$Sec
     if ($temel) { $turler += "$temel temel" }
     if ($toplam -gt $temel) { $turler += "$($toplam - $temel) diğer" }
     $UI.UygulamaOzet.Text = if ($toplam -eq 0) { 'Taranan uygulamalarda yeni sürüm bulunmadı.' } else { "$toplam uygulamanın yeni sürümü var ($($turler -join ', '))." }
-    Update-UygulamaTekrar
-}
-
-function Get-UygulamaTekrarSatirlari {
-    if (-not $script:UygulamaTaramaGuncel -or -not $script:UygulamaTablosu) { return }
-    foreach ($satir in $script:UygulamaTablosu.Rows) {
-        if ($script:UygulamaTekrarAdaylari | Where-Object {
-            $_.Id -eq $satir['Id'] -and $_.Kaynak -eq $satir['Kaynak'] -and
-            $_.Kurulu -eq $satir['Kurulu'] -and $_.Yeni -eq $satir['Yeni']
-        }) { $satir }
-    }
-}
-
-function Update-UygulamaTekrar {
-    $UI.BtnUygulamaTekrar.IsEnabled = [bool](-not $script:Is -and @(Get-UygulamaTekrarSatirlari).Count)
-}
-
-function Select-UygulamaTekrar {
-    if ($script:Is) { return }
-    $satirlar = @(Get-UygulamaTekrarSatirlari)
-    if (-not $satirlar.Count) { return }
-    [void]$UI.UygulamaGrid.CommitEdit()
-    foreach ($satir in $script:UygulamaTablosu.Rows) { $satir['Sec'] = ($satir -in $satirlar) }
-    $UI.UygulamaOzet.Text = "$($satirlar.Count) güncelleme yeniden denemek üzere seçildi. Sürümleri gözden geçirip Önizle ve güncelle düğmesine basın."
 }
 
 function Complete-UygulamaTarama($Sonuc, [switch]$Secimsiz) {
@@ -61,7 +36,6 @@ function Complete-UygulamaTarama($Sonuc, [switch]$Secimsiz) {
         Set-UygulamaTablosu $Sonuc.Liste -Secimsiz:$Secimsiz
     } else {
         $script:UygulamaTaramaGuncel = $false
-        Update-UygulamaTekrar
         $UI.UygulamaOzet.Text = switch ($Sonuc.Durum) {
             'WingetYok' { 'Uygulama güncelleme aracı (winget / Uygulama Yükleyicisi) bulunamadı. Microsoft Store''dan "Uygulama Yükleyicisi"ni güncelleyip tekrar deneyin.' }
             'Baglanti'  { 'Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edip yeniden tarayın.' }
@@ -95,7 +69,6 @@ function Start-SeciliGuncelleme {
     $adlar = ($secili | ForEach-Object { "• $($_.Ad) · $($_.Kurulu) → $($_.Yeni) · $($_.Kaynak)" }) -join "`n"
     if (-not (Confirm-Kutu "Seçilen $($secili.Count) güncelleme:`n`n$adlar`n`nUygulamadan önce paket ve sürümler yeniden doğrulanır. Devam edilsin mi?")) { return }
     $script:UygulamaTaramaGuncel = $false
-    $script:UygulamaTekrarAdaylari = @()
     $UI.UygulamaSonucPanel.Visibility = 'Collapsed'
     $UI.UygulamaOzet.Text = 'Seçilen uygulamalar güncelleniyor...'
     [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili -Kod {
@@ -105,7 +78,6 @@ function Start-SeciliGuncelleme {
     } -Bitince {
         if (-not $Sync.Sonuc) { return }
         $sonuclar = $Sync.Sonuc.Sonuclar
-        $script:UygulamaTekrarAdaylari = @($sonuclar | Where-Object YenidenDenenebilir)
         Complete-UygulamaTarama $Sync.Sonuc.Tarama -Secimsiz
         $guncellenen = @($sonuclar | Where-Object Durum -eq 'Güncellendi').Count
         $basarisiz = @($sonuclar | Where-Object Durum -eq 'Başarısız').Count

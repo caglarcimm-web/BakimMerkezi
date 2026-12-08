@@ -254,7 +254,6 @@ function Start-Is {
     param([string]$Baslik, [scriptblock]$Kod, $Parametre = $null, [scriptblock]$Bitince = $null)
     if ($script:Is) { Show-Kutu 'Şu anda başka bir işlem sürüyor. Lütfen bitmesini bekleyin.' 'Warning'; return $false }
 
-    if ($Baslik -in $script:DurumDegistirenIsler -and $Baslik -ne 'Bakım önizlemesi uygulanıyor') { Reset-BakimOnizleme }
     $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.Parametre = $Parametre; $Sync.WingetYok = $false
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
@@ -287,17 +286,16 @@ function Stop-Is {
 
 # Durdurulan / hata veren işin sayfasında "taranıyor..." yazısı takılı kalmasın: iş başlığı -> özet metni
 $script:IsOzetleri = @{
-    'Bakım önizlemesi' = 'BakimOnizlemeMetni'; 'Bakım önizlemesi uygulanıyor' = 'BakimOnizlemeMetni'
     'Uygulamalar taranıyor' = 'UygulamaOzet'; 'Uygulamalar güncelleniyor' = 'UygulamaOzet'
     'Sürücüler taranıyor' = 'SurucuOzet'; 'Sürücüler kuruluyor' = 'SurucuOzet'
     'Kurulu uygulamalar taranıyor' = 'KuruluOzet'; 'Uygulama kaldırılıyor' = 'KuruluOzet'
     'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
     'Gereksiz uygulamalar taranıyor' = 'GereksizOzet'; 'Uygulamalar kaldırılıyor' = 'GereksizOzet'
-    'Başlangıç programları okunuyor' = 'BaslangicOzet'; 'Sistem denetimi' = 'SistemDenetimOzet'
+    'Başlangıç programları okunuyor' = 'BaslangicOzet'
     'Bilgisayar taranıyor' = 'PuanAciklama'; 'Disk alanı çözümleniyor' = 'DiskCozumOzet'
 }
 # Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
-$script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Bakım önizlemesi uygulanıyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor', 'Başlangıç kalıntısı kaldırılıyor')
+$script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor', 'Başlangıç kalıntısı kaldırılıyor')
 
 function Complete-Is {
     $is = $script:Is
@@ -332,7 +330,6 @@ function Complete-Is {
         Add-LogSatiri ([pscustomobject]@{ Tur = 'HATA'; Metin = "Beklenmeyen hata: $ilkSatir"; Zaman = Get-Date })
         Show-Kutu "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: $(Join-Path (Get-RaporKlasoru) 'Hata.log')" 'Error'
         if ($is.Baslik -eq 'Bakım') { Show-BakimSonucKarti $null Hata }
-        if ($is.Baslik -eq 'Sistem denetimi') { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.' }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = 'Tarama tamamlanamadı. Önceki kayıt korundu.' }
         if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = 'Sistem bilgileri okunamadı'; $UI.PuanAciklama.Text = '"Yenile"ye basarak yeniden deneyin.'; $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
         return
@@ -342,8 +339,8 @@ function Complete-Is {
     if (-not $script:Is -and $UI.SayfaGenel.IsVisible -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti }
 }
 
-$script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnBakimTara', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat', 'BtnDiskCozumle')
+$script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat', 'BtnDiskCozumle')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -351,12 +348,8 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     Update-KalintiTasimaSecimi
     Update-TemizlikSecim
     Update-DiskSecim
-    Update-UygulamaTekrar
     Update-KuruluSecim
     Update-GereksizSecim
-    Update-BakimOnizlemeSecim
-    # Windows araçları işlemlerle çakışmaz; yalnızca geri yükleme noktası (işlem başlatır) kapatılır
-    foreach ($d in $UI.AracPanel.Children) { if ("$($d.Tag)" -eq 'geriyukleme') { $d.IsEnabled = -not $Mesgul } }
     # Genel Bakış öneri düğmeleri (Başlat, Temizle, Yeniden başlat...) iş sürerken basılamasın
     foreach ($g in $UI.OneriPanel.Children) { if ($g -is [System.Windows.Controls.DockPanel]) { foreach ($c in $g.Children) { if ($c -is [System.Windows.Controls.Button]) { $c.IsEnabled = -not $Mesgul } } } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
@@ -470,9 +463,9 @@ $Zamanlayici.Add_Tick({
 $script:Sayfalar = [ordered]@{
     Genel    = @('SayfaGenel',    'Genel Bakış',  'Bilgisayarınızın genel durumu', 0xE80F)
     Bakim    = @('SayfaBakim',    'Bakım',        'Güncelleme, sağlık kontrolü ve temizlik', 0xE90F)
-    Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Kurulu uygulamalar, güncellemeler ve kaldırma', 0xE71D)
+    Uygulama = @('SayfaUygulama', 'Uygulamalar',  'Güncellemeler, sürücüler ve kurulu uygulamalar', 0xE71D)
     Baslangic = @('SayfaBaslangic', 'Başlangıç',  'Bilgisayarla birlikte açılan programlar', 0xE7E8)
-    Arac     = @('SayfaArac',     'Araçlar',      'Gereksiz uygulamalar, temizlik ve Windows araçları', 0xE721)
+    Arac     = @('SayfaArac',     'Temizlik',     'Geçici dosyalar, disk alanı ve program kalıntıları', 0xE74D)
     Donanim  = @('SayfaDonanim',  'Donanım',      'Bilgisayarınızın temel donanım bileşenleri', 0xE950)
     Rapor    = @('SayfaRapor',    'Raporlar',     'Önceki bakımların raporları', 0xE8A5)
     Ayar     = @('SayfaAyar',     'Ayarlar',      'Otomatik bakım ve seçenekler', 0xE713)
@@ -501,7 +494,7 @@ function Show-Sayfa([string]$Ad) {
 
 # ------------------------------------------------------------ Sayfa dosyaları ---
 # Her sayfa kendi dosyasında; yukarıdaki yardımcıları ve $UI/$Sync'i kullanır. Sıra önemli:
-# Bakim.ps1 içindeki BakimOnizleme.ps1, BakimSonuclari.ps1'deki Set-AtlananAyrintilari'yi kullanır.
+# Bakim.ps1, BakimSonuclari.ps1'i kendisi yükler.
 # Yeni dosya eklerken yalnızca buraya ekleyin; kurulum bu satırlardan gerekli dosyaları bulur.
 . (Join-Path $PSScriptRoot 'GenelBakis.ps1')
 . (Join-Path $PSScriptRoot 'Bakim.ps1')
@@ -516,12 +509,10 @@ function Show-Sayfa([string]$Ad) {
 
 # ------------------------------------------------------------ Olaylar -----------
 $UI.MenuGenel.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Genel' } })
-$UI.MenuDonanim.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Donanim' } })
 $UI.MenuBakim.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Bakim' } })
 $UI.MenuUygulama.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Uygulama' } })
 $UI.MenuBaslangic.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Baslangic' } })
 $UI.MenuArac.Add_Checked({     Invoke-Guvenli { Show-Sayfa 'Arac' } })
-$UI.MenuRapor.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Rapor' } })
 $UI.MenuAyar.Add_Checked({     Invoke-Guvenli { Show-Sayfa 'Ayar' } })
 
 function Start-TamBakim {
@@ -543,6 +534,8 @@ function Restart-Bilgisayar {
 $UI.BtnTamBakim.Add_Click({ Invoke-Guvenli { Start-TamBakim } })
 $UI.BtnDonanimTara.Add_Click({ Invoke-Guvenli { Start-DonanimTarama } })
 $UI.BtnBakimBaslat.Add_Click({ Invoke-Guvenli { Start-Bakim } })
+$UI.BtnBakimRaporlar.Add_Click({ Invoke-Guvenli { Show-AltSayfa 'Rapor' } })
+$UI.BtnDonanimAc.Add_Click({ Invoke-Guvenli { Show-AltSayfa 'Donanim' } })
 $UI.BtnDurdur.Add_Click({
     Invoke-Guvenli {
         if (Confirm-Kutu "'$($script:Is.Baslik)' durdurulsun mu?") { Stop-Is }
@@ -557,7 +550,6 @@ $UI.AyrintiGoster.Add_Click({
 
 $UI.BtnUygulamaTara.Add_Click({     Invoke-Guvenli { Start-UygulamaTarama } })
 $UI.BtnUygulamaGuncelle.Add_Click({ Invoke-Guvenli { Start-SeciliGuncelleme } })
-$UI.BtnUygulamaTekrar.Add_Click({ Invoke-Guvenli { Select-UygulamaTekrar } })
 $UI.BtnKuruluTara.Add_Click({ Invoke-Guvenli { Start-KuruluTarama } })
 $UI.BtnKuruluKaldir.Add_Click({ Invoke-Guvenli { Start-KuruluKaldir } })
 $UI.BtnKuruluKalinti.Add_Click({ Invoke-Guvenli { Start-KuruluKalinti } })
@@ -581,10 +573,8 @@ $UI.BtnKonumAc.Add_Click({
 })
 $UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
 $UI.BtnGelismisKalinti.Add_Click({ Invoke-Guvenli { Start-GelismisKalintiTarama } })
-$UI.BtnDiskIncele.Add_Click({ Invoke-Guvenli { Start-DiskInceleme } })
 $UI.BtnTemizlikTara.Add_Click({ Invoke-Guvenli { Start-TemizlikTarama } })
 $UI.BtnTemizlikTum.Add_Click({ Invoke-Guvenli { Set-TemizlikKategoriSecimi } })
-$UI.BtnTemizlikTekrar.Add_Click({ Invoke-Guvenli { Set-TemizlikKategoriSecimi -Tekrar } })
 $UI.BtnTemizlikSecimYok.Add_Click({ Invoke-Guvenli { $UI.TemizlikGrid.UnselectAll() } })
 $UI.BtnTemizlikUygula.Add_Click({ Invoke-Guvenli { Start-SeciliTemizlik } })
 $UI.TemizlikGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-TemizlikSecim } })
@@ -598,9 +588,6 @@ $UI.DiskKlasorGrid.Add_PreviewKeyDown({ param($kaynak, $e) if ($e.Key -eq 'Retur
 $UI.DiskSekmeler.Add_SelectionChanged({ Invoke-Guvenli { Update-DiskSecim } })
 $UI.AramaGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KalintiTasimaSecimi } })
 $UI.BtnKlasorSil.Add_Click({ Invoke-Guvenli { Start-KalintiTasima } })
-foreach ($dugme in $UI.AracPanel.Children) {
-    $dugme.Add_Click({ param($kaynak, $e) Invoke-Guvenli { Invoke-Arac "$($kaynak.Tag)" } })
-}
 
 $UI.BtnOzetYenile.Add_Click({  Invoke-Guvenli { Update-Ozet } })
 $UI.BtnSaglikTara.Add_Click({  Invoke-Guvenli { Start-SaglikTaramasi } })
@@ -617,7 +604,6 @@ $UI.BtnHaricListe.Add_Click({ Invoke-Guvenli { Open-ListeDosyasi 'HaricTutulanla
 $UI.BtnKlasorAc.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-VeriKlasoru)`"" } })
 
 $UI.BtnBaslangicTara.Add_Click({   Invoke-Guvenli { Start-BaslangicTarama } })
-$UI.BtnSistemDenetimi.Add_Click({ Invoke-Guvenli { Start-SistemDenetimi } })
 $UI.KalintiBaslangicGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KalintiSilDugmesi } })
 $UI.BtnBaslangicKalintiSil.Add_Click({ Invoke-Guvenli { Start-BaslangicKalintiSilme } })
 $UI.BtnBaslangicKalintiTumu.Add_Click({ Invoke-Guvenli { Start-BaslangicKalintiTumu } })
@@ -646,13 +632,18 @@ function Update-Ozet {
     else { $script:SonOzetZamani = [datetime]::MinValue; $UI.MenuGenel.IsChecked = $true }   # sayfa açılınca kendisi yeniler
 }
 function Show-GereksizBolumu {
-    $UI.MenuArac.IsChecked = $true
-    $UI.AracSekmeWindows.IsSelected = $true
+    $UI.MenuUygulama.IsChecked = $true
+    $UI.UygulamaSekmeWindows.IsSelected = $true
     # sayfa yerleşimi bitmeden kaydırma işe yaramaz
     [void]$Pencere.Dispatcher.BeginInvoke([action]{ $UI.GereksizKart.BringIntoView() }, [System.Windows.Threading.DispatcherPriority]::Loaded)
     if (-not $script:GereksizTablosu -and -not $script:Is) { Start-GereksizTarama }
 }
-$script:SayfaMenusu = @('MenuGenel', 'MenuBakim', 'MenuUygulama', 'MenuBaslangic', 'MenuArac', 'MenuDonanim', 'MenuRapor', 'MenuAyar')   # Ctrl+1..8
+$script:SayfaMenusu = @('MenuGenel', 'MenuBakim', 'MenuUygulama', 'MenuArac', 'MenuBaslangic', 'MenuAyar')   # Ctrl+1..6
+# Menüde yeri olmayan sayfalar (Donanım, Raporlar): menü seçimi kalkar, menüye basınca geri dönülür
+function Show-AltSayfa([string]$Ad) {
+    foreach ($m in $script:SayfaMenusu) { $UI[$m].IsChecked = $false }
+    Show-Sayfa $Ad
+}
 
 # Ayarlar > Uptoday hakkında (eski Yardım menüsünün yerine)
 $UI.BtnGuncellemeDenetle.Add_Click({ Invoke-Guvenli { if (-not (Get-GuncellemeKaynagi)) { Show-Kutu "Bu kopyada güncelleme denetimi ayarlanmamış.`n`nKullandığınız sürüm: $(Get-BakimSurumu)"; return }; if ($script:Is) { Show-Kutu 'Şu anda bir işlem sürüyor. Bitince tekrar deneyin.'; return }; Start-GuncellemeDenetimi } })
@@ -680,19 +671,20 @@ function Update-GecerliSayfa {
     elseif ($UI.MenuUygulama.IsChecked) {
         if ($UI.UygulamaSekmeSurucu.IsSelected) { Start-SurucuTarama }
         elseif ($UI.SayfaUygulama.SelectedIndex -eq 2) { Start-KuruluTarama }
+        elseif ($UI.UygulamaSekmeWindows.IsSelected) { Start-GereksizTarama }
         else { Start-UygulamaTarama }
     }
     elseif ($UI.MenuBaslangic.IsChecked) { Start-BaslangicTarama }
-    elseif ($UI.MenuDonanim.IsChecked) { Start-DonanimTarama }
-    elseif ($UI.MenuRapor.IsChecked) { Update-RaporListesi }
+    elseif ($UI.SayfaDonanim.Visibility -eq 'Visible') { Start-DonanimTarama }
+    elseif ($UI.SayfaRapor.Visibility -eq 'Visible') { Update-RaporListesi }
     elseif ($UI.MenuAyar.IsChecked -and -not (Test-AyarDegisti)) { Update-AyarSayfasi }   # kaydedilmemiş değişikliği silme
 }
-# Klavye kısayolları: F5 açık sayfayı yenile, Ctrl+1..8 sayfalar
+# Klavye kısayolları: F5 açık sayfayı yenile, Ctrl+1..6 sayfalar
 $Pencere.Add_PreviewKeyDown({
     param($kaynak, $e)
     if ($e.Key -eq 'F5') { Invoke-Guvenli { Update-GecerliSayfa }; $e.Handled = $true; return }
     if ([System.Windows.Input.Keyboard]::Modifiers -eq 'Control') {
-        $sira = @('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8').IndexOf("$($e.Key)")
+        $sira = @('D1', 'D2', 'D3', 'D4', 'D5', 'D6').IndexOf("$($e.Key)")
         if ($sira -ge 0) { $UI[$script:SayfaMenusu[$sira]].IsChecked = $true; $e.Handled = $true }
     }
 })
@@ -700,7 +692,7 @@ $Pencere.Add_PreviewKeyDown({
 # Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
 # uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
 $script:FarkliHesap = $null
-$script:KisiselDugmeler = @('BtnBakimTara', 'BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti','BtnDiskTasi')
+$script:KisiselDugmeler = @('BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti','BtnDiskTasi')
 function Test-HesapUyumu {
     $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -Property UserName -ErrorAction Stop).UserName)" } catch { '' }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name

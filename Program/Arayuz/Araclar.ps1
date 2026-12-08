@@ -52,21 +52,11 @@ function Set-AramaTablosu($Liste, [switch]$Sessiz) {
     if ($t.Rows.Count -eq 0 -and -not $Sessiz) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
 }
 
-function Start-DiskInceleme {
-    if ($script:Is) { return }
-    $script:SonArama = 'Disk temizlik adayları'; $script:SonTaramaTuru = 'Disk'
-    $script:AramaTablosu = $null; $UI.AramaGrid.ItemsSource = $null
-    [void](Start-Is -Baslik 'Disk temizlik adayları' -Kod { $Sync.Sonuc = @(Get-GelismisDiskIncelemesi) } -Bitince { Set-AramaTablosu $Sync.Sonuc })
-}
-
-$script:TemizlikTekrarKodlari = @()
-
-function Set-TemizlikKategoriSecimi([switch]$Tekrar) {
+function Set-TemizlikKategoriSecimi {
     if ($script:Is -or $script:FarkliHesap) { return }
     $UI.TemizlikGrid.UnselectAll()
     foreach ($kategori in $UI.TemizlikGrid.Items) {
-        if (($Tekrar -and $kategori.Kod -in $script:TemizlikTekrarKodlari) -or
-            (-not $Tekrar -and $kategori.Otomatik -and -not $kategori.Durum)) {
+        if ($kategori.Otomatik -and -not $kategori.Durum) {
             [void]$UI.TemizlikGrid.SelectedItems.Add($kategori)
         }
     }
@@ -78,7 +68,6 @@ function Update-TemizlikSecim {
     $UI.TemizlikSecim.Text = if ($secili.Count) { "$($secili.Count) kategori seçildi · yaklaşık $(Format-Boyut $bayt)" } else { 'Seçili kategori yok.' }
     $hazir = -not $script:Is -and -not $script:FarkliHesap
     $UI.BtnTemizlikTum.IsEnabled = [bool]($hazir -and @($UI.TemizlikGrid.Items | Where-Object { $_.Otomatik -and -not $_.Durum }).Count)
-    $UI.BtnTemizlikTekrar.IsEnabled = [bool]($hazir -and @($UI.TemizlikGrid.Items | Where-Object { $_.Kod -in $script:TemizlikTekrarKodlari }).Count)
     $UI.BtnTemizlikSecimYok.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
     $UI.BtnTemizlikUygula.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
 }
@@ -127,7 +116,6 @@ function Start-SeciliTemizlik {
     $UI.TemizlikGrid.ItemsSource = $null
     $UI.TemizlikOzet.Text = 'Temizleniyor...'
     $UI.TemizlikSonucPanel.Visibility = 'Collapsed'
-    $script:TemizlikTekrarKodlari = @()
     Set-AtlananAyrintilari $UI.TemizlikTaramaAyrinti $UI.TemizlikTaramaMetni @()
     [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -Parametre @($secili | ForEach-Object Kod) -Kod {
         $disk = [IO.DriveInfo]::new($env:SystemDrive)
@@ -140,7 +128,6 @@ function Start-SeciliTemizlik {
     } -Bitince {
         if (-not $Sync.Sonuc) { return }
         $r = $Sync.Sonuc.Islem
-        $script:TemizlikTekrarKodlari = @($r.Sonuclar | Where-Object YenidenDenenebilir | ForEach-Object Kod)
         if ($Sync.Sonuc.Tarama) { Set-TemizlikTablosu $Sync.Sonuc.Tarama }
         else {
             $UI.TemizlikOzet.Text = 'Kalan öğeler taranamadı. Listeyi yenilemek için Tara düğmesine basın.'
@@ -214,12 +201,6 @@ function Start-KalintiTasima {
 
 function Invoke-Arac([string]$Komut) {
     switch -Regex ($Komut) {
-        '^geriyukleme$' {
-            $UI.MenuBakim.IsChecked = $true
-            [void](Start-Is -Baslik 'Geri yükleme noktası oluşturuluyor' -Kod { Invoke-GeriYuklemeNoktasi })
-            break
-        }
-        '^intel$' { Open-Adres 'https://www.intel.com/content/www/us/en/support/intel-driver-support-assistant.html'; break }
         '^[\w\-]+:' { Open-Adres $Komut; break }
         default {
             $parca = $Komut -split ' ', 2

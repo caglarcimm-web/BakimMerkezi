@@ -215,9 +215,6 @@ $modul = Get-Module UptodayMotoru
         }
     }
     Write-Host 'Startup recommendations passed: exact executable, publisher, missing and ambiguous targets.'
-    function Get-CimInstance { param($ClassName) @([pscustomobject]@{DisplayName='Test';Name='Test';PathName='cmd.exe';StartMode='Auto';State='Stopped'}) }
-    $hizmet = @(Get-HizmetDenetimi)
-    if ($hizmet.Count -ne 1 -or -not $hizmet[0].Incele) { throw 'Hizmet denetimi hatali.' }
     function Get-CimInstance {
         [CmdletBinding()]param([Parameter(Position=0)]$ClassName,$Namespace,$Filter,$Property)
         switch ($ClassName) {
@@ -485,19 +482,6 @@ try {
     [IO.Directory]::Delete($inventoryTest)
 }
 Write-Host 'Hardware inventory persistence passed.'
-& (Get-Module UptodayMotoru) {
-    function Test-Path { [CmdletBinding()]param($LiteralPath,$PathType) return ($LiteralPath -like '*\Temp' -or $LiteralPath -like '*\Downloader') }
-    function Get-KalintiKlasorOzeti { param($Yol,$AzamiOge) [pscustomobject]@{Bayt=10MB;Eksik=$false} }
-    function Get-Item { [CmdletBinding()]param($LiteralPath,[switch]$Force) [pscustomobject]@{Attributes=[IO.FileAttributes]::Directory} }
-    function Get-ChildItem { [CmdletBinding()]param($LiteralPath,[switch]$Directory,$Filter,[switch]$Force)
-        [pscustomobject]@{Name='RarSFX-old';FullName=(Join-Path $LiteralPath 'RarSFX-old');LastWriteTime=(Get-Date).AddDays(-10);Attributes=[IO.FileAttributes]::Directory}
-        [pscustomobject]@{Name='RarSFX-new';FullName=(Join-Path $LiteralPath 'RarSFX-new');LastWriteTime=Get-Date;Attributes=[IO.FileAttributes]::Directory}
-    }
-    function Remove-Item { throw 'Disk inspection attempted deletion.' }
-    $results=@(Get-GelismisDiskIncelemesi)
-    if ($results.Count -ne 4 -or ($results | Where-Object Ad -eq 'RarSFX-new') -or -not ($results | Where-Object Ad -eq 'RarSFX-old')) { throw 'Disk inspection classification failed.' }
-}
-Write-Host 'Read-only disk inspection passed.'
 $kalintiKoku = Join-Path ([IO.Path]::GetTempPath()) ('UptodayResidue-' + [guid]::NewGuid().ToString('N'))
 $eskiYerel = $env:LOCALAPPDATA
 $eskiDolasim = $env:APPDATA
@@ -1080,7 +1064,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
         if (-not $izin.AreAccessRulesProtected) { throw 'Veri klasoru erisim kurallari korunmuyor.' }
     }
 }
-foreach ($ad in 'BtnSistemDenetimi','HizmetGrid','KalintiBaslangicGrid','SistemDenetimOzet','BtnGelismisKalinti') {
+foreach ($ad in 'KalintiBaslangicGrid','BaslangicKalintiBolum','BtnGelismisKalinti','BtnDonanimAc','BtnBakimRaporlar','UygulamaSekmeWindows') {
     if (-not ($xaml.SelectNodes('//*') | Where-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') -eq $ad })) { throw "Arayuz eksik: $ad" }
 }
 $ozet = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program')

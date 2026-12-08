@@ -262,32 +262,6 @@ function Find-GelismisKalinti {
     return @($sonuclar.ToArray() | Sort-Object Bayt -Descending)
 }
 
-# Inspect only explicitly named cache/log roots. Report size and completeness, never infer removability.
-function Get-GelismisDiskIncelemesi {
-    $yerler = @(
-        @{Ad='Kullanıcı geçici dosyaları'; Program='Birden fazla uygulama'; Yol=(Join-Path $env:LOCALAPPDATA 'Temp')},
-        @{Ad='Windows geçici dosyaları'; Program='Windows'; Yol=(Join-Path $env:SystemRoot 'Temp')},
-        @{Ad='NVIDIA çıkarılmış kurulum dosyaları'; Program='NVIDIA'; Yol=(Join-Path "$env:SystemDrive\" 'NVIDIA')},
-        @{Ad='NVIDIA indirme önbelleği'; Program='NVIDIA'; Yol=(Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader')},
-        @{Ad='iCloud günlükleri'; Program='iCloud'; Yol=(Join-Path $env:LOCALAPPDATA 'Apple Inc\iCloud\Logs')},
-        @{Ad='Apple günlükleri'; Program='Apple yazılımları'; Yol=(Join-Path $env:APPDATA 'Apple Computer\Logs')}
-    )
-    foreach ($yer in $yerler) {
-        if (-not (Test-Path -LiteralPath $yer.Yol -PathType Container)) { continue }
-        $o = Get-KalintiKlasorOzeti -Yol $yer.Yol -AzamiOge 20000
-        [pscustomobject]@{Tur='İnceleme';Ad=$yer.Ad;Konum=$yer.Yol;Program=$yer.Program;Bayt=$o.Bayt;Kismi=$o.Eksik;Bilgi='Bilinen geçici dosya, önbellek veya günlük konumu.'}
-    }
-    $temp = Join-Path $env:LOCALAPPDATA 'Temp'
-    $k = Get-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
-    if ($k -and -not ($k.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) {
-        foreach ($d in Get-ChildItem -LiteralPath $temp -Directory -Filter 'RarSFX*' -Force -ErrorAction SilentlyContinue) {
-            if ($d.LastWriteTime -gt (Get-Date).AddDays(-7) -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
-            $o = Get-KalintiKlasorOzeti -Yol $d.FullName
-            [pscustomobject]@{Tur='İnceleme';Ad=$d.Name;Konum=$d.FullName;Program='RarSFX kurulum aracı';Bayt=$o.Bayt;Kismi=$o.Eksik;Bilgi='En az 7 günlük geçici kurulum klasörü.'}
-        }
-    }
-}
-
 # Delete by a locked handle, not by a path that can change after validation.
 function Initialize-GuvenliSilme {
     if (-not ('Uptoday.SafeTempFile' -as [type])) {

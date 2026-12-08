@@ -179,11 +179,6 @@ function Update-GenelBakis($o) {
     $UI.BilgiBellek.Text     = if ($null -ne $o.RamKullanim) { "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda" } else { "$($o.RamGB) GB · kullanım doğrulanamadı" }
     $UI.BilgiEkranKarti.Text = (@($o.EkranKartlari) -join "`n")
     Set-SurucuUreticisi $o.SurucuUreticisi
-    foreach ($dugme in $UI.AracPanel.Children) {
-        if ($dugme.Tag -eq 'intel') {
-            $dugme.Visibility = if ($o.IslemciUretici -and @($o.EkranKartlari).Count -gt 0 -and $o.IslemciUretici -notmatch 'Intel' -and -not (@($o.EkranKartlari) -match 'Intel')) { 'Collapsed' } else { 'Visible' }
-        }
-    }
     $UI.BilgiAcikKalma.Text  = "$($o.AcikGun) gün $($o.AcikSaat) saat önce"
 
 
@@ -284,11 +279,9 @@ function Get-OneriEylemi([string]$Eylem) {
         'Suruculer' {
             return @('Sürücüleri aç', { $UI.MenuUygulama.IsChecked = $true; $UI.UygulamaSekmeSurucu.IsSelected = $true })
         }
-        'SistemDenetimi' {
-            return @('Sistem denetimini aç', { $UI.MenuArac.IsChecked = $true; $UI.AracSekmeSistem.IsSelected = $true })
-        }
-        'Donanim' { return @('Donanımı aç', { $UI.MenuDonanim.IsChecked = $true }) }
-        'Raporlar' { return @('Raporları aç', { $UI.MenuRapor.IsChecked = $true }) }
+        'Donanim' { return @('Donanımı aç', { Show-AltSayfa 'Donanim' }) }
+        'Raporlar' { return @('Raporları aç', { Show-AltSayfa 'Rapor' }) }
+        'Guvenilirlik' { return @('Güvenilirlik İzleyicisi', { Invoke-Arac 'perfmon.exe /rel' }) }
         'WindowsUpdate' { return @('Windows Update ayarları', { Open-Adres 'ms-settings:windowsupdate' }) }
         'Guvenlik' { return @('Windows Güvenliği', { Open-Adres 'windowsdefender:' }) }
         'Depolama' { return @('Depolama ayarları', { Open-Adres 'ms-settings:storagesense' }) }

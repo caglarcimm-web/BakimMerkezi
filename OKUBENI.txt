@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.6.25
+﻿UPTODAY - Sürüm 5.7.0
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -45,28 +45,29 @@ AYARLAR VE RAPORLAR  (C:\ProgramData\Uptoday)
 
 SAYFALAR
   Genel Bakış  Sağlık puanı, sistem bilgileri, diskler, güvenlik durumu, öneriler
+               "Donanım ayrıntıları" temel bileşenleri gösterir; son tarama yerel olarak saklanır.
   Bakım        Adımları seçip başlatın; canlı işlem kaydı ve ilerleme çubuğu
-  Uygulamalar  Güncellemesi olan uygulamalar ve kurulu uygulamalar listesi (MSI ve izinli Store uygulamaları kaldırılabilir)
+               "Geçmiş raporlar" önceki bakım raporlarını program içinde gösterir.
+  Uygulamalar  Güncellemeler, sürücüler, kurulu uygulamalar (MSI ve izinli Store uygulamaları kaldırılabilir)
+               ve gereksiz Windows uygulamaları
+  Temizlik     Hızlı temizlik (geçici dosyalar, önbellekler, hata raporları, Windows.old)
+               Disk alanı: en büyük klasörler, büyük dosyalar, eski indirmeler, muhtemel kopyalar
+               Kalıntılar: program / kalıntı arama ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)
   Başlangıç    Bilgisayarla birlikte açılan programlar; gereksizleri kapatın (silinmez, geri açılabilir)
-  Araçlar      Gereksiz Windows uygulamaları, disk temizliği (geçici dosyalar, tarayıcı önbellekleri, hata raporları, Windows.old), program / kalıntı arama
-              Disk alanı çözümleyici: en büyük klasörler, büyük dosyalar, eski indirmeler, muhtemel kopyalar
-              Sistem denetimi ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)
-              Doğrulanmış başlangıç kalıntıları, onaydan sonra kaldırılabilir.
-  Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
-  Donanım      Temel bileşenler; son tarama sonucu yerel olarak saklanır.
-  Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
+               Boşa çıkmış başlangıç kayıtları onaydan sonra kaldırılabilir.
+  Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri (Gelişmiş)
                Geri bildirim: bakım özeti ve hata raporları geliştiriciye gider
                (varsayılan açık, tek seçenekle kapatılabilir).
 
 KLAVYE KISAYOLLARI
-  F5           Sistem bilgilerini yenile
-  Ctrl+1..8    Sayfalar arasında geçiş
+  F5           Açık sayfayı yenile
+  Ctrl+1..6    Sayfalar arasında geçiş
 
 ARAYÜZSÜZ ÇALIŞTIRMA
   Uptoday.exe -Otomatik
 
 KALDIRILAN WINDOWS UYGULAMALARINI GERİ ALMA
-  Araçlar > Gereksiz Windows uygulamaları bölümünden kaldırdığınız uygulamalar
+  Uygulamalar > Windows uygulamaları bölümünden kaldırdığınız uygulamalar
   C:\ProgramData\Uptoday\Kaldirilanlar.txt dosyasına yazılır. Aynı bölümdeki
   "Kaldırılanları geri yükle" düğmesi uygulamanın Microsoft Store sayfasını açar.
   "Geri yüklenemez" diye işaretlenen uygulamalar Microsoft tarafından kullanımdan kaldırılmıştır.

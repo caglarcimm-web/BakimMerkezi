@@ -42,4 +42,3 @@ Devam edilsin mi?')) { return }
 }
 
 . (Join-Path $PSScriptRoot 'BakimSonuclari.ps1')
-. (Join-Path $PSScriptRoot 'BakimOnizleme.ps1')
