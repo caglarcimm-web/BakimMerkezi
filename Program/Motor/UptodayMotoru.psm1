@@ -12,7 +12,7 @@
         OK / UYARI / HATA / NOT   sonuç satırları (özete ve rapora girer)
 #>
 
-$script:Surum   = '5.6.2'
+$script:Surum   = '5.6.3'
 $script:Kok     = $null   # program dosyaları (Program\)
 $script:Veri    = $null   # ayarlar, listeler, raporlar (varsayılan: %ProgramData%\Uptoday)
 $script:Cikis   = $null
@@ -638,6 +638,7 @@ function Invoke-WindowsUpdate {
             $kod = $kurSonuc.GetUpdateResult($i).ResultCode   # 2 = başarılı, 3 = uyarılarla başarılı
             if ($kod -eq 2) { $basarili++ } elseif ($kod -eq 3) { $basarili++; Uyari "Uyarılarla kuruldu: $($kurulacak.Item($i).Title)" } else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title)" }
         }
+        $script:BakimKurulanWindows = $basarili
         if ($basarili -eq $liste.Count) { Tamam "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
         else { Uyari "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
         if ($kurSonuc.RebootRequired) { $script:YenidenBaslatGerekli = $true; Uyari 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.' }
@@ -1031,6 +1032,7 @@ function Invoke-Temizlik {
     }
 
     $kazanc = [math]::Max(0, [math]::Round(((Get-PSDrive $surucu).Free - $once) / 1MB))
+    $script:BakimAcilanMB = $kazanc
     Tamam "Temizlik tamamlandı, yaklaşık $kazanc MB yer açıldı."
 }
 
@@ -1042,6 +1044,8 @@ function Invoke-BakimAdimlari {
     param([string[]]$Adimlar = (Get-VarsayilanAdimlar), [int]$RaporSaklamaGun = 60, [switch]$GeriDonusumBosalt)
 
     $script:Ozet.Clear(); $script:BekleyenUygulamalar.Clear(); $script:YenidenBaslatGerekli = $false
+    $script:BakimKurulanWindows = $null
+    $script:BakimAcilanMB = $null
     $adlar = @{ GeriYukleme = 'Geri yükleme noktası'; WindowsUpdate = 'Windows Update'; Surucu = 'Sürücüler';
                 Uygulama = 'Uygulamalar'; Saglik = 'Sağlık kontrolü'; Temizlik = 'Temizlik' }
     $sira = @(Get-VarsayilanAdimlar | Where-Object { $Adimlar -contains $_ })
@@ -1084,6 +1088,8 @@ function Invoke-BakimAdimlari {
         Ozet          = $script:Ozet.ToArray()
         Adimlar       = $sira
         Bekleyen      = $script:BekleyenUygulamalar.ToArray()
+        KurulanWindows = $script:BakimKurulanWindows
+        AcilanMB       = $script:BakimAcilanMB
         Hata          = @($script:Ozet | Where-Object { $_.Tur -eq 'HATA' }).Count
         Uyari         = @($script:Ozet | Where-Object { $_.Tur -eq 'UYARI' }).Count
         YenidenBaslat = $script:YenidenBaslatGerekli
@@ -1925,11 +1931,11 @@ function Get-GuncellemePaketi {
 
     $acik = Join-Path $klasor 'dosyalar'
     Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force -ErrorAction Stop
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\BakimAraci.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
         if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw "Güncelleme paketi eksik: $gerekli" }
     }
     $surum = ConvertTo-UcParcaliSurum $Yeni.Surum
-    $motorMetni = Get-Content -LiteralPath (Join-Path $acik 'Program\Motor\BakimMotoru.psm1') -Raw -Encoding UTF8 -ErrorAction Stop
+    $motorMetni = Get-Content -LiteralPath (Join-Path $acik 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8 -ErrorAction Stop
     if (-not $surum -or $motorMetni -notmatch '\$script:Surum\s*=\s*''([^'']+)''' -or (ConvertTo-UcParcaliSurum $Matches[1]) -ne $surum) { throw 'Güncelleme paketinin sürümü uyuşmuyor.' }
     $beklenen = '{0}.{1}.{2}.0' -f $surum.Major,$surum.Minor,$surum.Build
     if ((Get-Item -LiteralPath (Join-Path $acik 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Güncelleme EXE sürümü uyuşmuyor.' }

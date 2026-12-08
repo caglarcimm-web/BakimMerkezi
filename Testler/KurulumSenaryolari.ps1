@@ -3,7 +3,7 @@
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) { throw 'Installer smoke test runs only on the CI runner.' }
 $kok=Split-Path -Parent $PSScriptRoot
-Import-Module (Join-Path $kok 'Program\Motor\BakimMotoru.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $kok 'Program\Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
 $surum=Get-BakimSurumu
 $setup=Join-Path $kok "cikti\Uptoday-Kurulum-$surum.exe"
 $hedef=Join-Path $env:ProgramFiles 'Uptoday'
@@ -25,7 +25,7 @@ function Invoke-TestSetup {
     }
     $kayit=Get-ItemProperty -LiteralPath $anahtar
     if ($kayit.DisplayVersion -ne $surum -or $kayit.InstallLocation -ine $hedef) { throw 'Uninstall registration incorrect.' }
-    foreach ($ad in 'Uptoday.exe','Program\Kurulum.ps1','Program\BakimAraci.ps1','Program\Motor\BakimMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') {
+    foreach ($ad in 'Uptoday.exe','Program\Kurulum.ps1','Program\BakimAraci.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') {
         if (-not (Test-Path -LiteralPath (Join-Path $hedef $ad) -PathType Leaf)) { throw "Installed file missing: $ad" }
     }
     $v=[version]$surum

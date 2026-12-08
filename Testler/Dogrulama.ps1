@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
-$motor = Join-Path $kok 'Program\Motor\BakimMotoru.psm1'
+$motor = Join-Path $kok 'Program\Motor\UptodayMotoru.psm1'
 Import-Module $motor -Force -DisableNameChecking
 $surum = Get-BakimSurumu
 if ($surum -notmatch '^\d+\.\d+(\.\d+)?$') { throw 'Gecersiz surum.' }
@@ -30,7 +30,7 @@ $ornek.FizikselDisk[0].Tur='SSD'
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 85) { throw 'SSD wear not evaluated.' }
 Write-Host 'Adaptive maintenance conditions passed.'
-& (Get-Module BakimMotoru) {
+& (Get-Module UptodayMotoru) {
     $raw=[pscustomobject]@{DisplayName='Test Application';DisplayVersion='1.2';Publisher='Test';EstimatedSize=2048;InstallDate='20260101';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Application';SystemComponent=0;NoRemove=0}
     $program=ConvertTo-KuruluProgram $raw 'Bilgisayar'
     if ($program.Yontem -ne 'MSI' -or $program.BoyutBayt -ne 2MB -or $program.Tarih -ne '01.01.2026') { throw 'Installed application mapping failed.' }
@@ -57,7 +57,7 @@ Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | 
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
     if ($e.Count) { throw "Sozdizimi hatasi: $($_.FullName)" }
 }
-$modul = Get-Module BakimMotoru
+$modul = Get-Module UptodayMotoru
 & $modul {
     function winget.exe { $global:LASTEXITCODE = 1; 'Unavailable' }
     $hata = $false
@@ -152,7 +152,7 @@ $modul = Get-Module BakimMotoru
 $inventoryTest = Join-Path ([IO.Path]::GetTempPath()) ('BakimInventory-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($inventoryTest)
 try {
-    & (Get-Module BakimMotoru) {
+    & (Get-Module UptodayMotoru) {
         param($dir)
         $oldData=$script:Veri
         try {
@@ -216,7 +216,7 @@ try {
     [IO.Directory]::Delete($inventoryTest)
 }
 Write-Host 'Hardware inventory persistence passed.'
-& (Get-Module BakimMotoru) {
+& (Get-Module UptodayMotoru) {
     function Test-Path { [CmdletBinding()]param($LiteralPath,$PathType) return ($LiteralPath -like '*\Temp' -or $LiteralPath -like '*\Downloader') }
     function Get-KalintiKlasorOzeti { param($Yol,$AzamiOge) [pscustomobject]@{Bayt=10MB;Eksik=$false} }
     function Get-Item { [CmdletBinding()]param($LiteralPath,[switch]$Force) [pscustomobject]@{Attributes=[IO.FileAttributes]::Directory} }
@@ -237,7 +237,7 @@ $cleanupFiles=@((Join-Path $cleanupInside 'old.tmp'),(Join-Path $cleanupNested '
 try {
     foreach ($p in $cleanupFiles) { [IO.File]::WriteAllText($p,'test'); [IO.File]::SetLastWriteTimeUtc($p,[datetime]::UtcNow.AddDays(-10)) }
     [IO.File]::SetLastWriteTimeUtc($cleanupFiles[3],[datetime]::UtcNow)
-    & (Get-Module BakimMotoru) {
+    & (Get-Module UptodayMotoru) {
         param($root,$files)
         function Get-TemizlikKokleri { $root }
         $scan=Find-TemizlikDosyalari
@@ -282,7 +282,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
     $bytes=[byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)
     New-ItemProperty -LiteralPath $testApproval -Name 'Valid.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
     New-ItemProperty -LiteralPath $testApproval -Name 'Orphan.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
-    $currentModule=Get-Module BakimMotoru
+    $currentModule=Get-Module UptodayMotoru
     & $currentModule {
         param($run,$approval,$data)
         $oldSources=$script:BaslangicKaynaklari; $oldData=$script:Veri
@@ -386,7 +386,7 @@ Write-Host 'Installer staging and rollback passed.'
 $updateTest=Join-Path ([IO.Path]::GetTempPath()) ('UptodayUpdate-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($updateTest)
 try {
-    & (Get-Module BakimMotoru) {
+    & (Get-Module UptodayMotoru) {
         param($dir)
         $onceki=$script:Veri
         try {

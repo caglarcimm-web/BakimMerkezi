@@ -131,13 +131,13 @@ try {
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\BakimAraci.ps1', 'Program\Kurulum.ps1', 'Program\Motor\BakimMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\BakimAraci.ps1', 'Program\Kurulum.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
     }
     if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
 
     $surum = '?'
-    if ((Get-Content (Join-Path $kaynak 'Program\Motor\BakimMotoru.psm1') -Raw -Encoding UTF8) -match "\`$script:Surum\s*=\s*'([^']+)'") { $surum = $Matches[1] }
+    if ((Get-Content (Join-Path $kaynak 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8) -match "\`$script:Surum\s*=\s*'([^']+)'") { $surum = $Matches[1] }
     $eski = (Get-ItemProperty -Path $Anahtar -ErrorAction SilentlyContinue).DisplayVersion
     if (-not $eski) { $eski = (Get-ItemProperty -Path $EskiAnahtar -ErrorAction SilentlyContinue).DisplayVersion }
     $eskiV = $eski -as [version]; $yeniV = $surum -as [version]
@@ -195,7 +195,7 @@ try {
     # Haftalık bakım açıksa (eski veya yeni adla) yeni konumu ve adı kullanacak şekilde yeniden kaydet
     $eskiGorev = Get-ScheduledTask -TaskName $EskiGorevAdi -ErrorAction SilentlyContinue
     if ($eskiGorev -or (Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue)) {
-        Import-Module (Join-Path $Hedef 'Program\Motor\BakimMotoru.psm1') -Force -DisableNameChecking
+        Import-Module (Join-Path $Hedef 'Program\Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
         Initialize-Bakim -Kok (Join-Path $Hedef 'Program')
         $h = Get-HaftalikBakim -GorevAdi $(if ($eskiGorev) { $EskiGorevAdi } else { $GorevAdi })
         if ($null -ne $h.Gun -and $h.Saat) {

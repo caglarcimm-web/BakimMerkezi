@@ -9,7 +9,7 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\I
     Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 bulunamadı (ISCC.exe).' }
 
-$kaynak = Get-Content (Join-Path $kok 'Program\Motor\BakimMotoru.psm1') -Raw -Encoding UTF8
+$kaynak = Get-Content (Join-Path $kok 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8
 if ($kaynak -notmatch "\`$script:Surum\s*=\s*'(\d+\.\d+(\.\d+)?)'") { throw 'Sürüm okunamadı.' }
 $surum = $Matches[1]
 

@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
 $program = Join-Path $kok 'Program'
-Import-Module (Join-Path $program 'Motor\BakimMotoru.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $program 'Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 [xml]$xaml = [IO.File]::ReadAllText((Join-Path $program 'Arayuz\AnaPencere.xaml'),[Text.Encoding]::UTF8)
 $Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
@@ -15,7 +15,7 @@ foreach ($node in $xaml.SelectNodes('//*')) {
 $tokens=$null; $errors=$null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $program 'Arayuz\Arayuz.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'UI parser failed.' }
-$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
+$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti'
 foreach ($name in $functions) {
     $definition = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Function missing: $name" }
@@ -71,7 +71,7 @@ $source = Get-Content (Join-Path $program 'Arayuz\Arayuz.ps1') -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     $workArea = [System.Windows.Rect]::new(0,0,1280,720)
@@ -194,6 +194,25 @@ try {
     Assert-Test ($UI.SonucBant.Visibility -eq 'Visible' -and $UI.SonucMetin.Text -notmatch '\b0\b' -and $UI.BakimIlerleme.Value -eq 100) 'Successful maintenance display failed.'
     $Sync.Sonuc.Hata=1; $Sync.Sonuc.Uyari=2; Complete-Bakim
     Assert-Test ($UI.SonucMetin.Text -match '\b1\b' -and $UI.SonucMetin.Text -match '\b2\b') 'Error/warning counters missing.'
+    $Sync.Sonuc = [pscustomobject]@{
+        Hata=0; Uyari=0; Bekleyen=@([pscustomobject]@{Id='test.id';Ad='Test';Kurulu='1';Yeni='2';Tur='Other'})
+        Adimlar=@('WindowsUpdate','Uygulama','Temizlik'); Sure='7 dk 42 sn'; RaporYolu=$null; YenidenBaslat=$true
+        KurulanWindows=1; AcilanMB=54
+    }
+    Complete-Bakim
+    Assert-Test ($UI.SonucBaslik.Text -match '7 dk 42 sn' -and $UI.SonucMetin.Text -match '54 MB' -and $UI.SonucMetin.Text -match '1 Windows') 'Measured maintenance outcomes missing.'
+    Assert-Test ($UI.BtnSonucUygulamalar.Visibility -eq 'Visible' -and $UI.BtnYenidenBaslat.Visibility -eq 'Visible' -and $UI.BtnYenidenBaslatSonra.Visibility -eq 'Visible' -and $UI.UygulamaGrid.Items.Count -eq 1) 'Maintenance follow-up missing.'
+    Assert-Test ($UI.BakimIlerlemeAlani.Visibility -eq 'Collapsed' -and $UI.BtnSonucRapor.Visibility -eq 'Collapsed') 'Inactive progress or missing report still exposed.'
+    $UI.BtnYenidenBaslatSonra.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.BtnYenidenBaslatSonra.Visibility -eq 'Collapsed' -and $UI.BtnYenidenBaslat.Visibility -eq 'Visible') 'Restart deferral lost the manual action.'
+    $UI.MenuBakim.IsChecked = $true
+    $UI.SayfaUygulama.SelectedIndex = 1
+    $UI.BtnSonucUygulamalar.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.MenuUygulama.IsChecked -and $UI.SayfaUygulama.SelectedIndex -eq 0) 'Maintenance action did not open application updates.'
+    Show-BakimSonucKarti $null Durduruldu
+    Assert-Test ($UI.SonucBaslik.Text -match 'durduruldu' -and $UI.BtnSonucUygulamalar.Visibility -eq 'Collapsed' -and $UI.BtnYenidenBaslat.Visibility -eq 'Collapsed') 'Stopped maintenance exposed stale follow-up.'
+    Show-BakimSonucKarti $null Hata
+    Assert-Test ($UI.SonucBaslik.Text -match 'tamamlanamad' -and $UI.BtnSonucRapor.Visibility -eq 'Collapsed') 'Failed maintenance state missing.'
     $Sync.Denetlenemedi=$false; Set-UygulamaTablosu @()
     Assert-Test ($UI.UygulamaGrid.Items.Count -eq 0) 'Empty update list not empty.'
     Set-UygulamaTablosu @([pscustomobject]@{Id='test.id';Ad='Test';Kurulu='1';Yeni='2';Tur='Temel'})
