@@ -93,8 +93,10 @@ function Get-EkSaglikDenetimleri($Nt, $FizikselDisk) {
 
     # Son 7 günde mavi ekran (BugCheck 1001) ya da beklenmedik kapanma (Kernel-Power 41)
     try {
-        $s.CokmeSayisi = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 1001; StartTime = (Get-Date).AddDays(-7)
-            ProviderName = 'Microsoft-Windows-Kernel-Power', 'Microsoft-Windows-WER-SystemErrorReporting' } -ErrorAction Stop).Count
+        $olaylar = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 1001; StartTime = (Get-Date).AddDays(-7)
+            ProviderName = 'Microsoft-Windows-Kernel-Power', 'Microsoft-Windows-WER-SystemErrorReporting' } -ErrorAction Stop)
+        # Mavi ekranda Windows hem 1001 hem BugCheck kodlu 41 yazar; 41 yalnızca kodsuz (ani kapanma) ise ayrıca sayılır
+        $s.CokmeSayisi = @($olaylar | Where-Object { $_.Id -eq 1001 -or "$($_.Properties[0].Value)" -eq '0' }).Count
     } catch { if ($_.FullyQualifiedErrorId -match 'NoMatchingEventsFound') { $s.CokmeSayisi = 0 } }
 
     # 22 = kullanıcının kapattığı aygıt; sorun sayılmaz

@@ -113,6 +113,6 @@ function Get-RaporListesi {
       Where-Object { $_.Name -match '^(Rapor|Pil)_.*[.]html$' } |
       Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
       Sort-Object LastWriteTime -Descending | ForEach-Object {
-        [pscustomobject]@{ Tarih = $_.LastWriteTime.ToString('dd.MM.yyyy HH:mm'); Dosya = $_.Name; Yol = $_.FullName; BoyutKB = [math]::Round($_.Length / 1KB) }
+        [pscustomobject]@{ Tarih = $_.LastWriteTime.ToString('dd.MM.yyyy HH:mm'); Zaman = $_.LastWriteTime; Dosya = $_.Name; Yol = $_.FullName; BoyutKB = [math]::Round($_.Length / 1KB) }
     })
 }

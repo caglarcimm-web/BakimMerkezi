@@ -292,6 +292,7 @@ $script:IsOzetleri = @{
     'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
     'Gereksiz uygulamalar taranıyor' = 'GereksizOzet'; 'Uygulamalar kaldırılıyor' = 'GereksizOzet'
     'Başlangıç programları okunuyor' = 'BaslangicOzet'; 'Sistem denetimi' = 'SistemDenetimOzet'
+    'Bilgisayar taranıyor' = 'PuanAciklama'
 }
 # Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
 $script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Bakım önizlemesi uygulanıyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor', 'Başlangıç kalıntısı kaldırılıyor')
@@ -379,7 +380,7 @@ function Add-LogSatiri($o) {
     $stil = $script:TurStili[$o.Tur]
     if (-not $stil) { $stil = $script:TurStili['BILGI'] }
     if ($o.Tur -eq 'ADIMSONUC') {
-        $stil = if ($o.Metin -like '*Hata bildirildi') { @(0xEA39,'#DC2626') } elseif ($o.Metin -like '*Uyarıyla tamamlandı') { @(0xE7BA,'#D97706') } else { @(0xE73E,'#16A34A') }
+        $stil = if ($o.Metin -like '*Hata bildirildi') { @(0xEA39,'#DC2626') } elseif ($o.Metin -like '*Uyarıyla tamamlandı' -or $o.Metin -like '*Ertelendi') { @(0xE7BA,'#D97706') } else { @(0xE73E,'#16A34A') }
     }
 
     $izgara = New-Object System.Windows.Controls.Grid
@@ -664,7 +665,11 @@ $Pencere.Add_StateChanged({
 function Update-GecerliSayfa {
     if ($script:Is) { return }
     if ($UI.MenuGenel.IsChecked) { Start-SistemOzeti }
-    elseif ($UI.MenuUygulama.IsChecked) { if ($UI.SayfaUygulama.SelectedIndex -eq 1) { Start-KuruluTarama } else { Start-UygulamaTarama } }
+    elseif ($UI.MenuUygulama.IsChecked) {
+        if ($UI.UygulamaSekmeSurucu.IsSelected) { Start-SurucuTarama }
+        elseif ($UI.SayfaUygulama.SelectedIndex -eq 2) { Start-KuruluTarama }
+        else { Start-UygulamaTarama }
+    }
     elseif ($UI.MenuBaslangic.IsChecked) { Start-BaslangicTarama }
     elseif ($UI.MenuDonanim.IsChecked) { Start-DonanimTarama }
     elseif ($UI.MenuRapor.IsChecked) { Update-RaporListesi }

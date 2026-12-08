@@ -181,12 +181,14 @@ $modul = Get-Module UptodayMotoru
     $hata = $false
     try { Get-WingetTablosu | Out-Null } catch { $hata = $true }
     if (-not $hata) { throw 'Basarisiz winget taramasi reddedilmedi.' }
-    function winget.exe { $global:LASTEXITCODE = 0; 'Unexpected output' }
-    $hata = $false
-    try { Get-WingetTablosu | Out-Null } catch { $hata = $true }
-    if (-not $hata) { throw 'Taninmayan winget cikisi reddedilmedi.' }
+    function winget.exe { $global:LASTEXITCODE = 0; 'No installed package found matching input criteria.' }
+    if (@(Get-WingetTablosu).Count -ne 0) { throw 'Tablosuz basarili winget cikisi guncelleme yok sayilmadi.' }
     function winget.exe { $global:LASTEXITCODE = $script:WingetGuncelYok }
     if (@(Get-WingetTablosu).Count -ne 0) { throw 'Bos guncelleme sonucu hatali.' }
+    foreach ($ornek in @(@('Hotspot Shield 12.18.0', 'Hotspot Shield'), @('Microsoft .NET Runtime - 8.0.34 (x64)', 'Microsoft .NET Runtime'),
+                         @('7-Zip 23.01 (x64)', '7-Zip'), @('Notepad++', 'Notepad++'), @('Ad [x64]', 'Ad x64'), @('R 4.3.1', 'R 4.3.1'))) {
+        if ((ConvertTo-AramaAdi $ornek[0]) -ne $ornek[1]) { throw "Kalinti arama adi yanlis: $($ornek[0]) -> $(ConvertTo-AramaAdi $ornek[0])" }
+    }
     if ((Get-YolDenetimi 'cmd.exe /c echo test') -ne 'Belirsiz') { throw 'Bagil komut yanlis siniflandirildi.' }
     if ((Get-YolDenetimi '\\server\share\test.exe') -ne 'Belirsiz') { throw 'Ag yolu yanlis siniflandirildi.' }
     foreach ($ornek in @(
@@ -554,6 +556,9 @@ try {
             @{ Kod = 'Gunluk'; Ad = 'Gunluk'; Kokler = @($gunluk); Desen = @('*.log'); Gun = 2; Otomatik = $true }
             @{ Kod = 'Tarayici'; Ad = 'Tarayici'; Kokler = @($gunluk); Gun = 0; Surec = 'powershell' }
         ) }
+        $kutu = Join-Path (Split-Path $ic) 'Kutu'
+        [void][IO.Directory]::CreateDirectory($kutu); [IO.File]::WriteAllText((Join-Path $kutu 'desktop.ini'), 'x')
+        if ((Invoke-TemizlikTaramasi -Kategori @{ Kod = 'GeriDonusum'; Ad = 'Kutu'; Kokler = @($kutu); Gun = 0 }).Sayi) { throw 'Recycle Bin desktop.ini counted as junk.' }
         $on = Find-TemizlikKategorileri
         $d = $on.Kategoriler | Where-Object Kod -eq 'Deneme'
         if ($d.Sayi -ne 4 -or $d.Bayt -ne 16) { throw "Cleanup preview wrong: $($d.Sayi) files / $($d.Bayt) bytes (junction or fresh file counted?)" }

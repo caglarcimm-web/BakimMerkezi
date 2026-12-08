@@ -46,7 +46,7 @@ function Set-HaftalikBakim {
     $BetikYolu = Join-Path $beklenen 'Program\Uptoday.ps1'
     $eylem = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$BetikYolu`" -Otomatik"
     $tetik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Gun -At $zaman
-    $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4) -Disable:$DevreDisi   # yükseltmede kullanıcının kapattığı görev yeniden açılmasın
+    $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 8) -Disable:$DevreDisi   # yükseltmede kullanıcının kapattığı görev yeniden açılmasın
     $kim   = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-544' -RunLevel Highest   # oturum açmış herhangi bir yönetici
     Register-ScheduledTask -TaskName $script:GorevAdi -Action $eylem -Trigger $tetik -Settings $ayar -Principal $kim `
         -Description 'Uptoday - haftalık tam bakım' -Force -ErrorAction Stop | Out-Null

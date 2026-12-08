@@ -5,8 +5,11 @@ function Add-AtlananKayit($Liste, [string]$Oge, [string]$Neden) {
 }
 
 function Get-AtlamaNedeni([System.Management.Automation.ErrorRecord]$Hata, [string]$Varsayilan) {
-    $kod = $Hata.Exception.HResult -band 0xFFFF
+    $ex = $Hata.Exception
+    if ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) { $ex = $ex.InnerException }
+    $kod = $ex.HResult -band 0xFFFF
     if ($kod -in 32,33) { return 'Dosya başka bir işlem tarafından kullanılıyor.' }
+    if ($ex -is [UnauthorizedAccessException]) { return 'Erişim izni yok.' }
     switch ($Hata.CategoryInfo.Category) {
         'PermissionDenied' { return 'Erişim izni yok.' }
         'ObjectNotFound' { return 'Öğe artık bulunamıyor.' }
@@ -107,6 +110,7 @@ function Invoke-TemizlikTaramasi {
         } else { @($oge) }
         foreach ($f in $dosyalar) {
             if ($f.Attributes -band $yasak) { continue }
+            if ($Kategori.Kod -eq 'GeriDonusum' -and $f.Name -eq 'desktop.ini') { continue }   # Windows'un kutu klasörü ayarı, çöp değil
             if ($f -is [IO.DirectoryInfo]) { $yigin.Push($f); $klasorler.Add($f); continue }
             if ($f.LastWriteTimeUtc -gt $esik -or -not ($desen | Where-Object { $f.Name -like $_ })) { continue }
             if (++$gorulen -gt $EnCokDosya) {
@@ -292,7 +296,8 @@ function Invoke-Temizlik {
     $r = Remove-TemizlikKategorileri -Kodlar $kodlar
     foreach ($s in $r.Sonuclar) {
         if ($s.Bayt -gt 0) { Bilgi "$($s.Ad): $($s.Sayi) dosya, $($s.Boyut) temizlendi." }
-        if ($s.Durum) { Bilgi "$($s.Ad): $($s.Durum)" }
+        if ($s.Durum -match 'boşaltılamadı|reddetti|bulunamadı|kod -?\d+ ile bitti|çalıştırılamadı|kaldırılamadı|tamamlanamadı') { Uyari "$($s.Ad): $($s.Durum)" }
+        elseif ($s.Durum) { Bilgi "$($s.Ad): $($s.Durum)" }
     }
     $atlanan = $r.Atlanan
     $atlananlar = $r.Atlananlar
