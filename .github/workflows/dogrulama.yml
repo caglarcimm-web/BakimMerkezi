@@ -21,7 +21,7 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Windows PowerShell 5 gerekli' }
           .\Testler\Dogrulama.ps1
           .\Kaynak\Derle.ps1
-          Import-Module .\Program\Motor\BakimMotoru.psm1 -Force -DisableNameChecking
+          Import-Module .\Program\Motor\UptodayMotoru.psm1 -Force -DisableNameChecking
           $version = [version](Get-BakimSurumu)
           $expected = '{0}.{1}.{2}.0' -f $version.Major, $version.Minor, [Math]::Max(0,$version.Build)
           if ((Get-Item .\Uptoday.exe).VersionInfo.FileVersion -ne $expected) { throw 'EXE surumu uyusmuyor' }

@@ -45,7 +45,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Import-Module .\Program\Motor\BakimMotoru.psm1 -Force -DisableNameChecking
+          Import-Module .\Program\Motor\UptodayMotoru.psm1 -Force -DisableNameChecking
           $version = [string](Get-BakimSurumu)
           if ($version -notmatch '^\d+\.\d+(\.\d+)?$') { throw 'Gecersiz surum' }
           $v = [version]$version
@@ -54,16 +54,20 @@ jobs:
           [xml]$manifest = Get-Content .\Kaynak\Uptoday.manifest -Raw
           if ($manifest.assembly.assemblyIdentity.version -ne $expected) { throw 'Manifest surumu uyusmuyor' }
           $zip = "Uptoday-$version.zip"
-          Compress-Archive -LiteralPath Uptoday.exe,Program,Kur.cmd,OKUBENI.txt -DestinationPath $zip
-          # 5.3 ve oncesi "BakimMerkezi-*.zip" arar ve icinde BakimMerkezi.exe bekler; onlar icin ayni paketin bir kopyasi
-          $eskiZip = "BakimMerkezi-$version.zip"
-          $gecici = Join-Path $env:RUNNER_TEMP 'eski-paket'
+          $gecici = Join-Path $env:RUNNER_TEMP 'uptoday-paket'
           New-Item -ItemType Directory -Path $gecici -Force | Out-Null
           Copy-Item -LiteralPath Uptoday.exe,Program,Kur.cmd,OKUBENI.txt -Destination $gecici -Recurse
+          # 5.6.2 ve oncesinin guncelleyicisi bu dosyadan paket surumunu okur.
+          $eskiSurumDosyasi = 'Program/Motor/BakimMotoru.psm1'
+          $surumSatiri = '$script:Surum = ''{0}''' -f $version
+          Set-Content -LiteralPath (Join-Path $gecici $eskiSurumDosyasi) -Value $surumSatiri -Encoding Ascii
+          Compress-Archive -Path (Join-Path $gecici '*') -DestinationPath $zip
+          # 5.3 ve oncesi "BakimMerkezi-*.zip" arar ve icinde BakimMerkezi.exe bekler.
+          $eskiZip = "BakimMerkezi-$version.zip"
           Copy-Item -LiteralPath Uptoday.exe -Destination (Join-Path $gecici 'BakimMerkezi.exe')
           Compress-Archive -Path (Join-Path $gecici '*') -DestinationPath $eskiZip
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $gerekli = 'Uptoday.exe','Program/BakimAraci.ps1','Program/Kurulum.ps1','Program/Motor/BakimMotoru.psm1','Program/Arayuz/AnaPencere.xaml','Program/Arayuz/Arayuz.ps1','Kur.cmd','OKUBENI.txt'
+          $gerekli = 'Uptoday.exe','Program/BakimAraci.ps1','Program/Kurulum.ps1','Program/Motor/UptodayMotoru.psm1','Program/Arayuz/AnaPencere.xaml','Program/Arayuz/Arayuz.ps1','Kur.cmd','OKUBENI.txt'
           foreach ($p in @(@{ Zip = $zip; Ek = @() }, @{ Zip = $eskiZip; Ek = @('BakimMerkezi.exe') })) {
             $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $p.Zip).Path)
             try {
@@ -71,6 +75,12 @@ jobs:
               foreach ($required in $gerekli + $p.Ek) {
                 if ($required -notin $names) { throw "Paket eksik: $($p.Zip) / $required" }
               }
+              $eskiGirdi = $archive.Entries | Where-Object { $_.FullName.Replace('\','/') -eq $eskiSurumDosyasi }
+              if (-not $eskiGirdi) { throw "Eski guncelleyici icin surum dosyasi eksik: $($p.Zip)" }
+              $reader = [IO.StreamReader]::new($eskiGirdi.Open())
+              try {
+                if ($reader.ReadToEnd().Trim() -cne $surumSatiri) { throw "Eski guncelleyici icin surum bilgisi uyusmuyor: $($p.Zip)" }
+              } finally { $reader.Dispose() }
             } finally { $archive.Dispose() }
           }
           $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()

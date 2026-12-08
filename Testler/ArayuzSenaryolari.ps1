@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
 $program = Join-Path $kok 'Program'
-Import-Module (Join-Path $program 'Motor\BakimMotoru.psm1') -Force -DisableNameChecking
+Import-Module (Join-Path $program 'Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 [xml]$xaml = [IO.File]::ReadAllText((Join-Path $program 'Arayuz\AnaPencere.xaml'),[Text.Encoding]::UTF8)
 $Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))

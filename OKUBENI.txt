@@ -31,7 +31,7 @@ KLASÖR YAPISI
   Program\                    Program dosyaları (değiştirmeyin)
     BakimAraci.ps1              Başlatıcı betik
     Kurulum.ps1                 Kurulum / kaldırma
-    Motor\BakimMotoru.psm1      Tüm bakım işlemleri
+    Motor\UptodayMotoru.psm1      Tüm bakım işlemleri
     Arayuz\                     Pencere tasarımı ve arayüz kodu
     Varsayilanlar\              Güncelleme listelerinin ilk hâli
   Kaynak\                     Uptoday.exe'nin kaynak kodu ve derleme betiği

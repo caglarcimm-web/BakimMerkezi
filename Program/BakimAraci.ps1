@@ -12,7 +12,7 @@ param([switch]$Otomatik, [switch]$Yukseltildi)
 $ErrorActionPreference = 'Continue'
 $BetikYolu = $MyInvocation.MyCommand.Path
 $Kok       = Split-Path -Parent $BetikYolu
-$MotorYolu = Join-Path $Kok 'Motor\BakimMotoru.psm1'
+$MotorYolu = Join-Path $Kok 'Motor\UptodayMotoru.psm1'
 
 function Test-Yonetici {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -71,7 +71,7 @@ if (-not $sahip) {
     exit 0
 }
 
-foreach ($gerekli in 'Motor\BakimMotoru.psm1', 'Arayuz\AnaPencere.xaml', 'Arayuz\Arayuz.ps1') {
+foreach ($gerekli in 'Motor\UptodayMotoru.psm1', 'Arayuz\AnaPencere.xaml', 'Arayuz\Arayuz.ps1') {
     if (-not (Test-Path (Join-Path $Kok $gerekli))) {
         Show-BaslangicHatasi "Program dosyası eksik: $gerekli`n`nZip içindeki TÜM dosya ve klasörleri ($Kok) içine kopyaladığınızdan emin olun."
         exit 1
