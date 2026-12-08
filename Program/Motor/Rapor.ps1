@@ -10,7 +10,7 @@ function Write-BakimRaporu {
     $etiket = @{ OK = 'Tamam'; UYARI = 'Uyarı'; HATA = 'Hata'; NOT = 'Bilgi' }
 
     if ($Sonuc.Hata)      { $genel = "<span style='color:#dc2626'>Dikkat gerektiren $($Sonuc.Hata) sorun var</span>" }
-    elseif ($Sonuc.Uyari) { $genel = "<span style='color:#d97706'>Genel olarak iyi, $($Sonuc.Uyari) uyarı var</span>" }
+    elseif ($Sonuc.Uyari) { $genel = "<span style='color:#d97706'>Bakım sırasında $($Sonuc.Uyari) uyarı var</span>" }
     else                  { $genel = "<span style='color:#16a34a'>Seçilen bakım adımlarında sorun bildirilmedi</span>" }
 
     $sb = New-Object System.Text.StringBuilder
@@ -27,8 +27,34 @@ code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:13px}
 <div class="kutu"><h1>Uptoday Bakım Raporu</h1>
 <div class="alt">$(ConvertTo-Html2 $env:COMPUTERNAME) &middot; $(Get-Date -Format 'dd.MM.yyyy HH:mm') &middot; süre: $($Sonuc.Sure)</div>
 <h2 style="margin-top:14px">$genel</h2></div>
-<div class="kutu"><h2>Sonuçlar</h2><table>
 "@)
+    $oneriler = @(
+        if ($Sonuc.YenidenBaslat) { 'Çalışmanızı kaydedip bilgisayarı yeniden başlatın.' }
+        foreach ($adim in $Sonuc.AdimSonuclari) {
+            switch ($adim.Durum) {
+                'Hata bildirildi' { "$($adim.Ad) adımındaki hatayı inceleyin. Nedeni giderdikten sonra bu adımı yeniden çalıştırın." }
+                'Ertelendi' { "$($adim.Ad) — $($adim.Neden)" }
+                'Uyarıyla tamamlandı' { "$($adim.Ad) için aşağıdaki uyarıları inceleyin." }
+            }
+        }
+        if ($Sonuc.Bekleyen.Count) { 'Uygulamalar ekranında bekleyen güncellemeleri inceleyip kurmak istediklerinizi seçin.' }
+        if ($Sonuc.Atlananlar.Count) { 'Atlananlar listesinde her öğenin nedenini kontrol edin.' }
+    )
+    [void]$sb.Append("<div class='kutu'><h2>Sırada ne var?</h2>")
+    if ($oneriler.Count) {
+        [void]$sb.Append('<ol>')
+        foreach ($oneri in $oneriler) { [void]$sb.Append("<li>$(ConvertTo-Html2 $oneri)</li>") }
+        [void]$sb.Append('</ol>')
+    } else { [void]$sb.Append('<p>Seçilen adımlar için ek işlem gerekmiyor.</p>') }
+    [void]$sb.Append('</div>')
+    if ($Sonuc.AdimSonuclari) {
+        [void]$sb.Append("<div class='kutu'><h2>Bakım adımları</h2><table><tr><th>Adım</th><th>Durum</th><th>Açıklama</th></tr>")
+        foreach ($adim in $Sonuc.AdimSonuclari) {
+            [void]$sb.Append("<tr><td>$(ConvertTo-Html2 $adim.Ad)</td><td>$(ConvertTo-Html2 $adim.Durum)</td><td>$(ConvertTo-Html2 $adim.Neden)</td></tr>")
+        }
+        [void]$sb.Append('</table></div>')
+    }
+    [void]$sb.Append("<div class='kutu'><h2>İşlem ayrıntıları</h2><table>")
     foreach ($s in $Sonuc.Ozet) {
         [void]$sb.Append("<tr><td style='width:72px'><span class='rozet' style='background:$($renk[$s.Tur])'>$($etiket[$s.Tur])</span></td><td>$(ConvertTo-Html2 $s.Metin)</td></tr>")
     }

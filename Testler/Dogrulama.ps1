@@ -261,6 +261,11 @@ $modul = Get-Module UptodayMotoru
         function Invoke-WindowsUpdate { throw 'Deferred Windows Update must not run.' }
         $script:TestMesajlari.Clear()
         $ertelenen = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
+        $ertelenenAdim = @($ertelenen.AdimSonuclari | Where-Object Durum -eq 'Ertelendi')
+        if ($ertelenenAdim.Count -ne 1 -or $ertelenenAdim[0].Neden -notmatch 'Pil' -or
+            @($ertelenen.AdimSonuclari | Where-Object Durum -eq 'Atlandı').Count -ne 5) { throw 'Ertelenme nedeni veya seçim dışı adımlar eksik.' }
+        if (-not ($sonuc.AdimSonuclari | Where-Object { $_.Durum -eq 'Uyarıyla tamamlandı' -and $_.Neden -eq 'Test uyarisi' }) -or
+            -not ($sonuc.AdimSonuclari | Where-Object Durum -eq 'Tamamlandı')) { throw 'Adım sonuçları birbirine karıştı.' }
         if ($ertelenen.Hata -ne 0 -or $ertelenen.Uyari -lt 1 -or -not ($script:TestMesajlari.ToArray() | Where-Object { $_.Tur -eq 'ADIMSONUC' -and $_.Metin -match 'Ertelendi' })) { throw 'Deferred step did not preserve truthful results.' }
     } finally { $script:Cikis = $oncekiCikis }
     # Use a nonexistent test provider/key and mocks: no real registry operation.
@@ -779,6 +784,15 @@ Write-Host 'Startup error display and deferred logging passed.'
     $klasorBag = Join-Path $testKoku 'Raporlar'
     try {
         [void][IO.Directory]::CreateDirectory($raporlar)
+        $ornek = @{
+            AdimSonuclari = @(@{ Ad='Windows Update'; Durum='Ertelendi'; Neden='Pil < 20' })
+            YenidenBaslat=$true; Hata=0; Uyari=1; Sure='1 dk'; Bekleyen=@(); Atlananlar=@(); Ozet=@()
+        }
+        $html = [IO.File]::ReadAllText((Write-BakimRaporu $ornek))
+        if ($html -notmatch 'Sırada ne var' -or $html -notmatch 'yeniden başlatın' -or
+            $html -notmatch 'Ertelendi</td><td>Pil &lt; 20' -or $html -match 'ek işlem gerekmiyor') {
+            throw 'Bakım raporunda sonraki eylem veya ertelenme nedeni hatalı.'
+        }
         $iyi = Join-Path $raporlar 'Rapor_test.html'
         $dis = Join-Path $testKoku 'Rapor_dis.html'
         $metin = Join-Path $raporlar 'Rapor_not.txt'
