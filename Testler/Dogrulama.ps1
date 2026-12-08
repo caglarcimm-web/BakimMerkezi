@@ -57,6 +57,15 @@ Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | 
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
     if ($e.Count) { throw "Sozdizimi hatasi: $($_.FullName)" }
 }
+# Kurulu programların adı programa benzemeyen veri klasörleri "silinebilir" görünmemeli
+& (Get-Module UptodayMotoru) {
+    $kurulu = @('Microsoft Visual Studio Code', 'Node.js', 'IntelliJ IDEA Community Edition', 'JetBrains s.r.o.')
+    foreach ($ad in 'Code', 'npm', 'npm-cache', 'JetBrains') {
+        if (-not (Get-KlasorKorumaNedeni -Yol "C:\UptodayTestYok\AppData\Roaming\$ad" -KurulumKlasorleri $kurulu)) { throw "Kurulu programin veri klasoru silinebilir gorunuyor: $ad" }
+    }
+    if (Get-KlasorKorumaNedeni -Yol 'C:\UptodayTestYok\AppData\Roaming\EskiOyun' -KurulumKlasorleri $kurulu) { throw 'Kaldirilmis programin kalintisi korunuyor.' }
+    if (Get-KlasorKorumaNedeni -Yol 'C:\UptodayTestYok\AppData\Roaming\npm' -KurulumKlasorleri @('Microsoft Visual Studio Code')) { throw 'Node.js yokken npm klasoru korunuyor.' }
+}
 $modul = Get-Module UptodayMotoru
 & $modul {
     function winget.exe { $global:LASTEXITCODE = 1; 'Unavailable' }
