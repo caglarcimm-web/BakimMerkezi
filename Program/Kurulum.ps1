@@ -70,6 +70,14 @@ function Close-AcikProgram {
     return $true
 }
 
+# Arayuz.ps1 ve sayfa dosyalarının yüklediği (. (Join-Path $PSScriptRoot 'X.ps1')) dosya adları
+function Get-ArayuzParcalari([string]$Klasor) {
+    $adlar = foreach ($b in Get-ChildItem -LiteralPath $Klasor -Filter '*.ps1' -File) {
+        foreach ($m in [regex]::Matches([IO.File]::ReadAllText($b.FullName), "\.\s*\(Join-Path\s+\`$PSScriptRoot\s+'([^']+)'\)")) { $m.Groups[1].Value }
+    }
+    @($adlar | Sort-Object -Unique)
+}
+
 # Copy all incoming files before changing the installed version. Return staging paths
 # so the caller can keep the backup until shortcut and registry setup succeeds.
 function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
@@ -154,8 +162,11 @@ try {
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\BakimSonuclari.ps1', 'Program\Arayuz\Raporlar.ps1', 'Program\Arayuz\BakimOnizleme.ps1') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
+    }
+    foreach ($parca in Get-ArayuzParcalari (Join-Path $kaynak 'Program\Arayuz')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $kaynak "Program\Arayuz\$parca") -PathType Leaf)) { throw "Kurulum dosyası eksik: Program\Arayuz\$parca. Zip içindeki tüm dosyaları birlikte çıkarın." }
     }
     if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
 

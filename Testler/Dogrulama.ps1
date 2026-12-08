@@ -406,6 +406,15 @@ try {
     Remove-Item -LiteralPath $kurulumTest -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host 'Installer staging and rollback passed.'
+# Arayüz klasöründeki her betik yüklenmeli ve yüklenen her betik pakette bulunmalı (kurulum bu listeyi kullanır)
+$parcaFn = $kurulumAst.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ArayuzParcalari'},$true)
+if (-not $parcaFn) { throw 'Installer UI file discovery missing.' }
+. ([scriptblock]::Create($parcaFn.Extent.Text))
+$arayuzKlasoru = Join-Path $kok 'Program\Arayuz'
+$yuklenen = Get-ArayuzParcalari $arayuzKlasoru
+$mevcut = @(Get-ChildItem -LiteralPath $arayuzKlasoru -Filter '*.ps1' -File | Where-Object Name -ne 'Arayuz.ps1' | ForEach-Object Name | Sort-Object)
+if ($yuklenen.Count -lt 10 -or (Compare-Object $yuklenen $mevcut)) { throw "UI file list mismatch. Loaded: $($yuklenen -join ', ') Present: $($mevcut -join ', ')" }
+Write-Host 'UI page files discovered.'
 $updateTest=Join-Path ([IO.Path]::GetTempPath()) ('UptodayUpdate-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($updateTest)
 try {

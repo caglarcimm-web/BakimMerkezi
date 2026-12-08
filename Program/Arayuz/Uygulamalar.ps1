@@ -1,0 +1,141 @@
+﻿# ------------------------------------------------------------ Uygulamalar -------
+$script:UygulamaTablosu = $null
+
+function Set-UygulamaTablosu($Liste) {
+    $t = New-Object System.Data.DataTable
+    [void]$t.Columns.Add('Sec', [bool])
+    foreach ($k in 'Ad', 'Kurulu', 'Yeni', 'Tur', 'Id') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($p in @($Liste | Where-Object { $_ } | Sort-Object @{e={ $_.Tur -ne 'Temel' }},Ad)) {
+        if (-not $p) { continue }
+        $r = $t.NewRow()
+        $r['Sec'] = ($p.Tur -eq 'Temel')
+        $r['Ad'] = "$($p.Ad)"; $r['Kurulu'] = "$($p.Kurulu)"; $r['Yeni'] = "$($p.Yeni)"
+        $r['Tur'] = if ($p.Tur) { "$($p.Tur)" } else { 'Diğer' }
+        $r['Id'] = "$($p.Id)"
+        $t.Rows.Add($r)
+    }
+    $script:UygulamaTablosu = $t
+    $UI.UygulamaGrid.ItemsSource = $t.DefaultView
+
+    $temel = @($Liste | Where-Object { $_ -and $_.Tur -eq 'Temel' }).Count
+    $toplam = $t.Rows.Count
+    $turler = @()
+    if ($temel) { $turler += "$temel temel" }
+    if ($toplam -gt $temel) { $turler += "$($toplam - $temel) diğer" }
+    $UI.UygulamaOzet.Text = if ($Sync.WingetYok) { 'Uygulama güncelleme aracı (winget / Uygulama Yükleyicisi) bulunamadı. Microsoft Store''dan "Uygulama Yükleyicisi"ni güncelleyip tekrar deneyin.' }
+                             elseif ($Sync.Denetlenemedi) { 'Uygulamalar denetlenemedi. İşlem kaydını kontrol edin ve tekrar deneyin.' }
+                             elseif ($toplam -eq 0) { 'Taranan uygulamalarda yeni sürüm bulunmadı.' } else { "$toplam uygulamanın yeni sürümü var ($($turler -join ', '))." }
+}
+
+function Start-UygulamaTarama {
+    if ($script:Is) { return }
+    $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
+    $UI.UygulamaOzet.Text = 'Uygulamalar taranıyor...'
+    [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod {
+        $Sync.Denetlenemedi = $true; $Sync.WingetYok = $false
+        if (-not (Test-Winget)) { $Sync.WingetYok = $true; return }
+        try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
+        catch { $Sync.Hata = ($_ | Out-String) }
+    } -Bitince { Set-UygulamaTablosu $Sync.Sonuc })
+}
+
+function Start-SeciliGuncelleme {
+    if ($script:Is) { return }
+    if (-not $script:UygulamaTablosu) { Show-Kutu 'Önce "Tara" ile uygulamaları listeleyin.'; return }
+    [void]$UI.UygulamaGrid.CommitEdit(); [void]$UI.UygulamaGrid.CommitEdit()
+    $secili = @($script:UygulamaTablosu.Rows | Where-Object { $_['Sec'] -eq $true } |
+                ForEach-Object { [pscustomobject]@{ Id = $_['Id']; Ad = $_['Ad'] } })
+    if ($secili.Count -eq 0) { Show-Kutu 'Güncellenecek uygulama seçmediniz.' 'Warning'; return }
+    $adlar = ($secili | ForEach-Object { "• $($_.Ad)" }) -join "`n"
+    if (-not (Confirm-Kutu "Şu uygulamalar güncellenecek:`n`n$adlar`n`nAçık olanları kapatmanız önerilir. Devam edilsin mi?")) { return }
+    $script:UygulamaTablosu = $null; $UI.UygulamaGrid.ItemsSource = $null
+    $UI.UygulamaOzet.Text = 'Seçilen uygulamalar güncelleniyor...'
+    [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili `
+        -Kod {
+            $Sync.Toplam = @($P).Count
+            $Sync.Basarili = @(foreach ($p in $P) { if (Update-Uygulama -Id $p.Id -Ad $p.Ad) { $p.Ad } }).Count
+            $Sync.Denetlenemedi = $true; $Sync.WingetYok = -not (Test-Winget)
+            if (-not $Sync.WingetYok) {
+                try { $Sync.Sonuc = @(Get-UygulamaGuncellemeleri); $Sync.Denetlenemedi = $false }
+                catch { $Sync.Hata = ($_ | Out-String) }
+            }
+        } `
+        -Bitince {
+            Set-UygulamaTablosu $Sync.Sonuc
+            $hatali = $Sync.Toplam - $Sync.Basarili
+            if ($hatali -gt 0) { Show-Kutu "$($Sync.Basarili) / $($Sync.Toplam) uygulama güncellendi. $hatali uygulama güncellenemedi (program açık olabilir; kapatıp tekrar deneyin).`n`nAyrıntılar Bakım sayfasındaki işlem kaydında." 'Warning' }
+            else { Show-Kutu "$($Sync.Toplam) uygulamanın tümü güncellendi." }
+        })
+}
+
+$script:KuruluEnvanter = $null
+function Update-KuruluSecim {
+    $p=$UI.KuruluGrid.SelectedItem
+    $hazir=-not $script:Is -and -not $script:FarkliHesap
+    $UI.BtnKuruluKaldir.IsEnabled=[bool]($hazir -and $p -and $p.Yontem -in 'MSI','Store')
+    $UI.BtnKuruluKalinti.IsEnabled=[bool]($hazir -and $p -and $p.Ad.Length -ge 3)
+}
+
+function Update-KuruluFiltre {
+    if (-not $script:KuruluEnvanter) { return }
+    $q=$UI.KuruluFiltre.Text.Trim()
+    $liste=@($script:KuruluEnvanter.Liste | Where-Object { -not $q -or $_.Ad.IndexOf($q,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Yayinci.IndexOf($q,[StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    $UI.KuruluGrid.ItemsSource=$liste
+    $UI.KuruluOzet.Text="$($liste.Count) / $(@($script:KuruluEnvanter.Liste).Count) uygulama"
+    if ($script:KuruluEnvanter.Kismi) { $UI.KuruluOzet.Text += ' · Envanter kısmi; bazı kaynaklar okunamadı.' }
+    Update-KuruluSecim
+}
+
+function Set-KuruluTablosu($Sonuc) {
+    $script:KuruluEnvanter=$Sonuc
+    Update-KuruluFiltre
+}
+
+function Start-KuruluTarama {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $UI.KuruluOzet.Text='Kurulu uygulamalar taranıyor...'
+    [void](Start-Is -Baslik 'Kurulu uygulamalar taranıyor' -Kod { $Sync.Sonuc=Get-KuruluProgramlar } -Bitince { if ($Sync.Sonuc) { Set-KuruluTablosu $Sync.Sonuc } })
+}
+
+function Start-KuruluKalinti {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $p=$UI.KuruluGrid.SelectedItem
+    if (-not $p -or $p.Ad.Length -lt 3) { return }
+    $UI.AramaKutusu.Text=$p.Ad
+    $UI.MenuArac.IsChecked=$true
+    $UI.AracSekmeKalinti.IsSelected=$true
+    Start-ProgramArama
+    $UI.AramaGrid.BringIntoView()
+}
+
+function Start-KuruluKaldir {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $p=$UI.KuruluGrid.SelectedItem
+    if (-not $p -or $p.Yontem -notin 'MSI','Store') { return }
+    if (-not (Confirm-Kutu -Tehlikeli "'$($p.Ad)' kaldırılacak. Uygulama verileri de kaybolabilir. İşlem geri alınamayabilir. Devam edilsin mi?")) { return }
+    $UI.KuruluOzet.Text="Kaldırılıyor: $($p.Ad)"
+    [void](Start-Is -Baslik 'Uygulama kaldırılıyor' -Parametre $p -Kod {
+        $durum=Remove-KuruluProgram $P
+        $envanter=Get-KuruluProgramlar
+        $kalintilar=@(); $kalintiHata=$false
+        if ($durum -eq 'Tamam' -and $P.Ad.Length -ge 3) {
+            try { $kalintilar=@(Find-ProgramKalinti -Aranan $P.Ad) }
+            catch { $kalintiHata=$true }
+        }
+        $Sync.Sonuc=[pscustomobject]@{Durum=$durum;Envanter=$envanter;Kalintilar=$kalintilar;Ad=$P.Ad;KalintiHata=$kalintiHata}
+    } -Bitince {
+        if (-not $Sync.Sonuc) { return }
+        $r=$Sync.Sonuc
+        Set-KuruluTablosu $r.Envanter
+        if ($r.Durum -eq 'Tamam') {
+            $script:SonArama=$r.Ad; $script:SonTaramaTuru='Arama'; $UI.AramaKutusu.Text=$r.Ad
+            $UI.MenuArac.IsChecked=$true
+            $UI.AracSekmeKalinti.IsSelected=$true
+            Set-AramaTablosu $r.Kalintilar
+            $UI.AramaGrid.BringIntoView()
+            if ($r.KalintiHata) { Show-Kutu "Uygulama kaldırıldı ancak kalıntı taraması tamamlanamadı. Yeniden tarayabilirsiniz." 'Warning' }
+            else { Show-Kutu "Uygulama kaldırıldı. Kalıntı incelemesi tamamlandı; hiçbir kalıntı otomatik silinmedi." }
+        } elseif ($r.Durum -eq 'Iptal') { Show-Kutu 'Kaldırma iptal edildi.' }
+        else { Show-Kutu "Kaldırma doğrulanamadı ($($r.Durum)). Listeyi yenileyip kontrol edin." 'Warning' }
+    })
+}
