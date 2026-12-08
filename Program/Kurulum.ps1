@@ -22,6 +22,7 @@ $UrunAdi   = 'Uptoday'
 $KisaAd    = 'Uptoday'
 $Hedef     = Join-Path $env:ProgramFiles 'Uptoday'
 $Veri      = Join-Path $env:ProgramData 'Uptoday'
+$exe       = Join-Path $Hedef 'Uptoday.exe'
 $Anahtar   = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday'
 $GorevAdi  = 'Uptoday'
 # 5.4'ten önceki ("Bakım Merkezi") konumlar: kurulumda yenilerine taşınır, kaldırmada silinir
@@ -55,7 +56,6 @@ if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
 
 # Kurulu program açıksa dosyaları değiştirmeden önce kapatılmasını iste
 function Close-AcikProgram {
-    if ($BekleId) { try { Wait-Process -Id $BekleId -Timeout 60 -ErrorAction Stop } catch {} }
     $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
         Where-Object { $k = $_.CommandLine; $_.ProcessId -ne $PID -and $k -and
                        ($Hedef, $EskiHedef | Where-Object {
@@ -93,16 +93,16 @@ function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
     $kod=[guid]::NewGuid().ToString('N')
     $hazirlik=Join-Path $Hedef ('Hazirlik-' + $kod)
     $yedek=Join-Path $Hedef ('OncekiSurum-' + $kod)
-    New-Item -ItemType Directory -Path $hazirlik,$yedek -ErrorAction Stop | Out-Null
-    foreach ($d in $ogeler) { Copy-Item -LiteralPath (Join-Path $Kaynak $d) -Destination $hazirlik -Recurse -Force -ErrorAction Stop }
-    # Eski güncelleyicinin aradığı dosyalar yalnızca indirme paketinde bulunur.
-    foreach ($eskiOge in 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1') {
-        $yol = Join-Path $hazirlik $eskiOge
-        if (Test-Path -LiteralPath $yol -PathType Leaf) { Remove-Item -LiteralPath $yol -Force -ErrorAction Stop }
-    }
     $eskiTasindi=New-Object 'System.Collections.Generic.List[string]'
     $yeniTasindi=New-Object 'System.Collections.Generic.List[string]'
     try {
+        New-Item -ItemType Directory -Path $hazirlik,$yedek -ErrorAction Stop | Out-Null
+        foreach ($d in $ogeler) { Copy-Item -LiteralPath (Join-Path $Kaynak $d) -Destination $hazirlik -Recurse -Force -ErrorAction Stop }
+        # Eski güncelleyicinin aradığı dosyalar yalnızca indirme paketinde bulunur.
+        foreach ($eskiOge in 'Program\BakimAraci.ps1', 'Program\Motor\BakimMotoru.psm1') {
+            $yol = Join-Path $hazirlik $eskiOge
+            if (Test-Path -LiteralPath $yol -PathType Leaf) { Remove-Item -LiteralPath $yol -Force -ErrorAction Stop }
+        }
         foreach ($d in $ogeler) {
             $hedefOge=Join-Path $Hedef $d
             if (Test-Path -LiteralPath $hedefOge) {
@@ -123,7 +123,11 @@ function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
             try { Move-Item -LiteralPath (Join-Path $yedek $d) -Destination (Join-Path $Hedef $d) -ErrorAction Stop }
             catch { $geriAlmaHatalari.Add($d) }
         }
-        if ($geriAlmaHatalari.Count) { throw "Kurulum ve geri alma tamamlanamadı. Önceki dosyalar korunuyor: $yedek" }
+        if ($geriAlmaHatalari.Count) {
+            $script:OncekiSurumKullanilabilir = $false
+            throw "Kurulum ve geri alma tamamlanamadı. Önceki dosyalar korunuyor: $yedek"
+        }
+        Remove-Item -LiteralPath $hazirlik,$yedek -Recurse -Force -ErrorAction SilentlyContinue
         throw $hata
     }
     [pscustomobject]@{Hazirlik=$hazirlik;Yedek=$yedek}
@@ -144,7 +148,26 @@ function Undo-UptodayDosyalari($Kurulum,[string]$Hedef) {
     -not $sorun
 }
 
+
+function Get-GuncellemeKlasoru {
+    $dosyalar = Split-Path -Parent $PSScriptRoot
+    if (-not $dosyalar -or (Split-Path -Leaf $dosyalar) -ine 'dosyalar') { return }
+    $aday = Get-Item -LiteralPath (Split-Path -Parent $dosyalar) -Force -ErrorAction SilentlyContinue
+    $veriOgesi = Get-Item -LiteralPath $Veri -Force -ErrorAction SilentlyContinue
+    if ($aday -and $aday.PSIsContainer -and $veriOgesi -and $veriOgesi.PSIsContainer -and
+        $aday.Parent.FullName -ieq $Veri -and $aday.Name -match '^Guncelleme-[0-9a-f]{32}$' -and
+        -not (($aday.Attributes -bor $veriOgesi.Attributes) -band [IO.FileAttributes]::ReparsePoint)) {
+        return $aday.FullName
+    }
+}
+
+$paketKlasoru = if ($Sessiz -and -not $Kaldir) { Get-GuncellemeKlasoru }
+$script:OncekiSurumKullanilabilir = $Sessiz -and (Test-Path -LiteralPath $exe -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $Hedef 'Program\Uptoday.ps1') -PathType Leaf)
+$hataMetni = $null
 try {
+    # Paket doğrulaması hata verse bile yeniden açmadan önce eski pencerenin kapanmasını bekle.
+    if ($BekleId) { try { Wait-Process -Id $BekleId -Timeout 60 -ErrorAction Stop } catch {} }
     # ================================================================ KALDIRMA ===
     if ($Kaldir) {
         if ((Show-Mesaj "$UrunAdi bu bilgisayardan kaldırılsın mı?" 'Question' 'YesNo') -ne 'Yes') { exit }
@@ -207,7 +230,6 @@ try {
     }
     Get-ChildItem -LiteralPath (Join-Path $Hedef 'Program') -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
     Unblock-File -LiteralPath (Join-Path $Hedef 'Uptoday.exe') -ErrorAction SilentlyContinue
-    $exe = Join-Path $Hedef 'Uptoday.exe'
 
     # Kısayollar
     foreach ($k in $EskiKisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
@@ -261,9 +283,8 @@ try {
     $kurulumTamam = $true
     Remove-Item -LiteralPath $kurulumDosyalari.Hazirlik,$kurulumDosyalari.Yedek -Recurse -Force -ErrorAction SilentlyContinue
 
-    if ($Sessiz) { Start-Process -FilePath $exe; exit 0 }
     if ($Sihirbaz) { exit 0 }   # programı sihirbazın son sayfası açar
-    if ((Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
+    if (-not $Sessiz -and (Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
         Start-Process -FilePath $exe
     }
 } catch {
@@ -275,15 +296,41 @@ try {
                 if (-not $eski) { foreach ($k in $Kisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue } }
             } elseif ($eski) { Set-ItemProperty -Path $Anahtar -Name DisplayVersion -Value $eski -ErrorAction SilentlyContinue }
             $hataMetni += "`n`nÖnceki sürüm geri yüklendi."
-        } elseif (Test-Path -LiteralPath $kurulumDosyalari.Yedek) {
-            $hataMetni += "`n`nÖnceki kurulum dosyaları korundu: $($kurulumDosyalari.Yedek)"
+        } else {
+            $script:OncekiSurumKullanilabilir = $false
+            if (Test-Path -LiteralPath $kurulumDosyalari.Yedek) {
+                $hataMetni += "`n`nÖnceki kurulum dosyaları korundu: $($kurulumDosyalari.Yedek)"
+            }
         }
     }
-    if ($Sihirbaz) {
-        if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $hataMetni -Encoding UTF8 } catch {} }
-        exit 1
+} finally {
+    if ($paketKlasoru) {
+        Remove-Item -LiteralPath $paketKlasoru -Recurse -Force -ErrorAction SilentlyContinue
     }
-    [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$hataMetni" 'Error')
+}
+if ($hataMetni) {
+    if ($Sessiz -and -not $Kaldir -and -not $kurulumTamam -and $script:OncekiSurumKullanilabilir -and
+        (-not $BekleId -or -not (Get-Process -Id $BekleId -ErrorAction SilentlyContinue))) {
+        try {
+            Start-Process -FilePath $exe -WorkingDirectory $Hedef -ErrorAction Stop
+            $hataMetni += "`n`nÖnceki Uptoday sürümü için yeniden başlatma isteği gönderildi."
+        } catch {
+            $hataMetni += "`n`nÖnceki sürüm otomatik açılamadı. Uptoday'i Başlat menüsünden açabilirsiniz."
+        }
+    }
+    if ($Sihirbaz -or ($Sessiz -and $HataDosyasi)) {
+        if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $hataMetni -Encoding UTF8 } catch {} }
+    } else {
+        [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$hataMetni" 'Error')
+    }
     exit 1
 }
-
+if ($Sessiz) {
+    try {
+        Start-Process -FilePath $exe -WorkingDirectory $Hedef -ErrorAction Stop
+        exit 0
+    } catch {
+        [void](Show-Mesaj "Güncelleme kuruldu ancak Uptoday otomatik açılamadı. Başlat menüsünden açabilirsiniz.`n`n$($_.Exception.Message)" 'Warning')
+        exit 1
+    }
+}
