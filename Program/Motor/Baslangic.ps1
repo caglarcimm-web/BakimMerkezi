@@ -145,17 +145,6 @@ function Get-YolDenetimi([string]$Komut) {
     catch { return 'Belirsiz' }
 }
 
-function Get-HizmetDenetimi {
-    $liste = @(Get-CimInstance Win32_Service -ErrorAction Stop)
-    foreach ($s in $liste) {
-        $durum = Get-YolDenetimi $s.PathName
-        $oneri = if ($durum -eq 'Bulunamadi') { 'Dosya bulunamadı; inceleyin' }
-                 elseif ($s.StartMode -eq 'Auto' -and $s.State -ne 'Running') { 'Otomatik, şu an çalışmıyor; normal olabilir' }
-                 else { 'Bilgi' }
-        [pscustomobject]@{ Ad = $s.DisplayName; Kayit = $s.Name; Durum = $s.State; Baslangic = $s.StartMode; Oneri = $oneri; Dosya = $s.PathName; Incele = ($oneri -ne 'Bilgi') }
-    }
-}
-
 function Get-BaslangicKalintilari {
     foreach ($s in $script:BaslangicKaynaklari) {
         $kayitlar = @()

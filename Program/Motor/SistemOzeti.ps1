@@ -255,7 +255,7 @@ function Set-SaglikPuani($o) {
         }
         if ($d.Sicaklik -ge 70) {
             $puan -= 10
-            Add-Oneri 25 'Diskin soğutmasını kontrol edin' "$($d.Ad) $($d.Sicaklik)°C ölçüldü. Havalandırmayı kontrol edin." 'SistemDenetimi'
+            Add-Oneri 25 'Diskin soğutmasını kontrol edin' "$($d.Ad) $($d.Sicaklik)°C ölçüldü. Havalandırmayı kontrol edin." 'Donanim'
         }
         if ($d.Tur -eq 'SSD' -and $d.Asinma -ge 80 -and $d.Asinma -le 100) {
             $puan -= 15
@@ -317,7 +317,7 @@ function Set-SaglikPuani($o) {
     }
     if ($o.CokmeSayisi -ge 1) {
         $puan -= $(if($o.CokmeSayisi -ge 3){15}else{5})
-        Add-Oneri $(if($o.CokmeSayisi -ge 3){33}else{58}) 'Beklenmedik kapanmaları inceleyin' "Son 7 günde $($o.CokmeSayisi) çökme veya beklenmedik kapanma kaydedildi. Sistem denetiminde olay kayıtlarına bakın." 'SistemDenetimi'
+        Add-Oneri $(if($o.CokmeSayisi -ge 3){33}else{58}) 'Beklenmedik kapanmaları inceleyin' "Son 7 günde $($o.CokmeSayisi) çökme veya beklenmedik kapanma kaydedildi. Ayrıntılar Güvenilirlik İzleyicisi'nde." 'Guvenilirlik'
     }
     if ($o.SorunluAygit -gt 0) {
         $puan -= 5

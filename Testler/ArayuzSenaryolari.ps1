@@ -19,13 +19,13 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Get-OnizlemeTemizligi','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
-foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri','$script:DiskKlasorNotlari') {
+foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri','$script:SayfaMenusu','$script:DiskKlasorNotlari') {
     $assignment = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $assignment) { throw "Assignment missing: $name" }
     . ([scriptblock]::Create($assignment.Extent.Text))
@@ -55,7 +55,6 @@ $script:TestInventory = $null
 function Get-DonanimAyrintilari { $script:TestScanCount++; [pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})} }
 function Save-DonanimKaydi($Liste) { $script:TestInventory = [pscustomobject]@{Tarih=(Get-Date).ToString('o');Liste=$Liste}; $script:TestInventory }
 function Get-DonanimKaydi { $script:TestInventory }
-function Get-GelismisDiskIncelemesi { [pscustomobject]@{Tur='İnceleme';Ad='Test cache';Bilgi='10 MB';Konum='Test:\Cache'} }
 $script:TestUninstall=0
 function Get-KuruluProgramlar {
     $lst=@([pscustomobject]@{Ad='Protected Runtime';Yayinci='Microsoft';Yontem='Korunuyor';Kimlik='Protected';Surum='1'})
@@ -98,40 +97,25 @@ function Get-UygulamaGuncellemeleri { [pscustomobject]@{Id='test.preview';Ad='Pr
 function Update-Uygulama($Id,$Ad) { if ($Id -ne 'test.preview') { throw 'Unexpected update requested.' }; $script:TestPreviewUpdates++; $true }
 function Remove-BaslangicKalintisi { param($Kalinti) if ($Kalinti.Ad -ne 'Orphan.lnk' -or $Kalinti.Konum -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return $true }
 function Remove-BaslangicKalintilari { $script:TestBulkRemoval++; [pscustomobject]@{ Kaldirilan = 1; Hatalar = @() } }
-function Start-SistemDenetimi { $script:TestRefresh++ }
+function Start-BaslangicTarama { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
 # Attach production navigation event handlers, not destructive operation handlers.
 $source = Get-Content -LiteralPath $uiScripts.FullName -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnBaslangicKalintiTumu|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikTekrar|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti|BtnUygulamaTara|BtnUygulamaGuncelle|BtnUygulamaTekrar)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnBaslangicKalintiTumu|BtnDonanimAc|BtnBakimRaporlar|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti|BtnUygulamaTara|BtnUygulamaGuncelle)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
-    Assert-Test ($UI.BtnBakimTara.Content -eq 'Tara') 'Unexpected scan button label.'
-    Start-BakimOnizleme
-    Assert-Test ($UI.BakimOnizlemeBant.Visibility -eq 'Visible' -and $UI.OnizlemeUygulamaSec.Visibility -eq 'Visible' -and $UI.OnizlemeTemizlikSec.Visibility -eq 'Visible' -and -not $UI.BtnOnizlemeUygula.IsEnabled) 'Preview results or safe defaults missing.'
-    Assert-Test ($script:TestPreviewUpdates -eq 0 -and $script:TestCleanCount -eq 0) 'Scanning changed the test system.'
-    $UI.OnizlemeUygulamaSec.IsChecked=$true
-    Update-BakimOnizlemeSecim
-    Assert-Test $UI.BtnOnizlemeUygula.IsEnabled 'Selected preview action disabled.'
-    Start-BakimOnizlemeUygula
-    Assert-Test ($script:TestPreviewUpdates -eq 0) 'Preview applied without confirmation.'
-    $script:TestConfirm=$true
-    Start-BakimOnizlemeUygula
-    Assert-Test ($script:TestPreviewUpdates -eq 1 -and $script:TestCleanCount -eq 0) 'Applications-only selection applied cleanup or did not update.'
-    Start-BakimOnizleme
-    $UI.OnizlemeUygulamaSec.IsChecked=$true
-    $UI.OnizlemeTemizlikSec.IsChecked=$true
-    $script:TestPreviewVersion='3'
-    Start-BakimOnizlemeUygula
-    Assert-Test ($script:TestPreviewUpdates -eq 1 -and $script:TestCleanCount -eq 1 -and -not $UI.BtnOnizlemeUygula.IsEnabled) 'Changed application was not skipped or selected cleanup failed.'
-    Assert-Test ($script:TestCleanCodes -contains 'KullaniciTemp' -and $script:TestCleanCodes -notcontains 'EskiWindows') 'Preview cleanup included opt-in categories.'
-    Assert-Test ($UI.OnizlemeAtlananBolum.Visibility -eq 'Visible' -and $UI.OnizlemeAtlananMetni.Text -match 'Preview fixture') 'Skipped application detail missing.'
-    $script:TestCleanCount=0
-    $script:TestConfirm=$false
-    Reset-BakimOnizleme
-    Assert-Test ($UI.OnizlemeAtlananBolum.Visibility -eq 'Collapsed' -and -not $UI.OnizlemeAtlananMetni.Text) 'Old preview details remained visible.'
+    Assert-Test (-not $UI.BtnBakimTara -and -not $UI.BakimOnizlemeBant -and -not $UI.MenuDonanim -and -not $UI.MenuRapor -and -not $UI.HizmetGrid -and -not $UI.AracPanel -and -not $UI.BtnDiskIncele) 'Removed screens are still in the window.'
+    $menu = @($UI.MenuGenel.Parent.Children | Where-Object { $_ -is [System.Windows.Controls.RadioButton] } | ForEach-Object Name)
+    Assert-Test (($menu -join ',') -eq ($script:SayfaMenusu -join ',')) "Menu order does not match shortcuts: $($menu -join ',')"
+    $UI.BtnDonanimAc.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.SayfaDonanim.Visibility -eq 'Visible' -and -not $UI.MenuGenel.IsChecked) 'Hardware page did not open from the overview.'
+    $UI.BtnBakimRaporlar.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.SayfaRapor.Visibility -eq 'Visible' -and $UI.SayfaDonanim.Visibility -eq 'Collapsed') 'Reports page did not open from maintenance.'
+    $UI.MenuGenel.IsChecked = $true
+    Assert-Test ($UI.SayfaGenel.Visibility -eq 'Visible' -and $UI.SayfaRapor.Visibility -eq 'Collapsed') 'Menu did not return from a sub page.'
     $workArea = [System.Windows.Rect]::new(0,0,1280,720)
     $placement = Get-GuvenliPencereKonumu @{Left=900;Top=600;Width=1100;Height=700;Maximized=$true} $workArea 960 600
     Assert-Test ($placement.Left -eq 180 -and $placement.Top -eq 20 -and $placement.Maximized) 'Saved window was not clamped to usable area.'
@@ -168,7 +152,7 @@ try {
     $dialog.Window.Add_Loaded({ param($sender,$eventArgs) $sender.Content.Children[0].Children[0].RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent)) })
     Assert-Test ($dialog.Window.ShowDialog() -eq $true) 'Dialog OK action did not close.'
     foreach ($page in $script:Sayfalar.Keys) {
-        $UI["Menu$page"].IsChecked = $true
+        if ($UI["Menu$page"]) { $UI["Menu$page"].IsChecked = $true } else { Show-AltSayfa $page }   # Donanım ve Raporlar menüde yok
         if ($page -eq 'Genel') { Show-Sayfa $page }
         Assert-Test ($UI[$script:Sayfalar[$page][0]].Visibility -eq 'Visible') "Page navigation failed: $page"
         foreach ($other in $script:Sayfalar.Keys | Where-Object { $_ -ne $page }) {
@@ -203,14 +187,16 @@ try {
     Assert-Test ($script:TestAyarKaydi -eq 1 -and $UI.SayfaArac.Visibility -eq 'Visible') 'Unsaved settings were discarded without asking.'
     $script:TestConfirm = $false
     Show-Sayfa 'Arac'
-    Assert-Test ($UI.SayfaArac.Items.Count -eq 6 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeSistem -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[3] -eq $UI.AracSekmeDisk -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeKalinti -and $UI.SayfaArac.Items[5] -eq $UI.AracSekmeHizli) 'Tools tabs order incorrect.'
+    Assert-Test ($UI.SayfaArac.Items.Count -eq 3 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeDisk -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeKalinti) 'Cleanup tabs order incorrect.'
+    Assert-Test ($UI.SayfaUygulama.Items.Count -eq 4 -and $UI.SayfaUygulama.Items[3] -eq $UI.UygulamaSekmeWindows) 'Windows apps tab missing from Applications.'
     foreach ($test in @(
-        @{Tab='AracSekmeWindows';Grid='GereksizGrid'},
-        @{Tab='AracSekmeSistem';Grid='HizmetGrid'},
-        @{Tab='AracSekmeTemizlik';Grid='TemizlikGrid'},
-        @{Tab='AracSekmeKalinti';Grid='AramaGrid'}
+        @{Sayfa='Uygulama';Tab='UygulamaSekmeWindows';Grid='GereksizGrid'},
+        @{Sayfa='Arac';Tab='AracSekmeTemizlik';Grid='TemizlikGrid'},
+        @{Sayfa='Arac';Tab='AracSekmeKalinti';Grid='AramaGrid'},
+        @{Sayfa='Baslangic';Tab=$null;Grid='BaslangicGrid'}
     )) {
-        $UI[$test.Tab].IsSelected=$true
+        Show-Sayfa $test.Sayfa
+        if ($test.Tab) { $UI[$test.Tab].IsSelected=$true }
         $Pencere.Content.Measure([System.Windows.Size]::new(960,600))
         $Pencere.Content.Arrange([System.Windows.Rect]::new(0,0,960,600))
         $Pencere.Content.UpdateLayout()
@@ -226,9 +212,7 @@ try {
         $Pencere.Content.UpdateLayout()
         Assert-Test ($UI[$test.Grid].ActualHeight -gt 60) "Compact tools table too small: $($test.Grid)"
     }
-    $UI.AracSekmeHizli.IsSelected=$true
-    $Pencere.Content.UpdateLayout()
-    Assert-Test ($UI.AracPanel.Children.Count -gt 0) 'Quick tools missing.'
+    $script:TestRefresh = 0   # Başlangıç sayfası açılınca tarama sayacı arttı
     Show-Sayfa 'Genel'
     $o=[pscustomobject]@{
         Puan=100;Oneriler=@();SonBakim=[pscustomobject]@{Tarih=(Get-Date).ToString('o');Hata=0;Uyari=0;BekleyenSayisi=0;Rapor=$null};
@@ -342,12 +326,7 @@ try {
     $script:TestUygulamaTaramasi = [pscustomobject]@{Durum='Tamam';Liste=@($retryApp)}
     Start-SeciliGuncelleme
     Assert-Test ($UI.UygulamaSonucPanel.Visibility -eq 'Visible' -and $UI.UygulamaSonucOzet.Text -match '1 güncellendi.*1 başarısız' -and
-        $UI.UygulamaSonucMetni.Text -match 'Bağlantı kesildi' -and $UI.BtnUygulamaTekrar.IsEnabled -and -not $script:UygulamaTablosu.Rows[0]['Sec']) 'Application result or retry state missing.'
-    Select-UygulamaTekrar
-    Assert-Test ($script:TestUygulamaKurulumlari -eq 1 -and $script:UygulamaTablosu.Rows[0]['Sec']) 'Retry did not select the matching package or installed without approval.'
-    $retryApp.Yeni = '5'
-    Set-UygulamaTablosu @($retryApp)
-    Assert-Test (-not $UI.BtnUygulamaTekrar.IsEnabled) 'Retry selected a changed version.'
+        $UI.UygulamaSonucMetni.Text -match 'Bağlantı kesildi' -and -not $script:UygulamaTablosu.Rows[0]['Sec']) 'Application result missing.'
     Assert-Test ($UI.SayfaUygulama.Items[1] -eq $UI.UygulamaSekmeSurucu) 'Drivers tab missing.'
     Set-SurucuTablosu @([pscustomobject]@{Id='drv-1';Ad='Realtek Audio';Uretici='Realtek';Sinif='MEDIA';Tarih='01.01.2026';MB=12.5})
     Assert-Test ($UI.SurucuGrid.Items.Count -eq 1 -and -not $script:SurucuTablosu.Rows[0]['Sec'] -and $UI.SurucuOzet.Text -match '^1 ') 'Driver list failed or preselected.'
@@ -454,8 +433,6 @@ try {
     $script:SonArama='Fixture'
     Start-KalintiTasima
     Assert-Test ($script:TestMoved -eq 1) 'Approved recycle operation did not pass the selected candidate.'
-    $UI.BtnDiskIncele.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
-    Assert-Test ($UI.AramaGrid.Items.Count -eq 1 -and $UI.AramaGrid.Items[0].Tur -eq 'İnceleme') 'Disk inspection button failed.'
     $UI.BtnTemizlikTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($UI.TemizlikGrid.Items.Count -eq 2 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Cleanup preview selected categories automatically.'
     Assert-Test ((Get-TemizlikOnayMetni @($UI.TemizlikGrid.Items)) -match 'geri dönülemez') 'Windows.old warning missing from confirmation.'
@@ -467,14 +444,10 @@ try {
     $script:TestConfirm=$true
     $UI.BtnTemizlikUygula.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($script:TestCleanCount -eq 1 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Confirmed cleanup failed to refresh.'
-    Assert-Test ($UI.TemizlikSonucPanel.Visibility -eq 'Visible' -and $UI.TemizlikSonucOzet.Text -match 'hesaplanan boyutu' -and $UI.TemizlikSonucMetni.Text -match 'fixture.tmp.*Erişim izni yok' -and $UI.BtnTemizlikTekrar.IsEnabled) 'Cleanup result, skip reason or retry missing.'
-    $UI.BtnTemizlikTekrar.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
-    Assert-Test ($script:TestCleanCount -eq 1 -and $UI.TemizlikGrid.SelectedItems.Count -eq 1 -and $UI.TemizlikGrid.SelectedItem.Kod -eq 'KullaniciTemp') 'Retry applied cleanup without confirmation or selected unrelated categories.'
+    Assert-Test ($UI.TemizlikSonucPanel.Visibility -eq 'Visible' -and $UI.TemizlikSonucOzet.Text -match 'hesaplanan boyutu' -and $UI.TemizlikSonucMetni.Text -match 'fixture.tmp.*Erişim izni yok') 'Cleanup result or skip reason missing.'
     $partialCleanup = [pscustomobject]@{ Kategoriler=@(); Kismi=$true; Atlananlar=@() }
     Set-TemizlikTablosu $partialCleanup
     Assert-Test ($UI.TemizlikOzet.Text -match 'tamamlanamadı' -and $UI.TemizlikOzet.Text -notmatch 'bulunmadı') 'Incomplete cleanup was presented as an empty result.'
-    Show-BakimOnizleme ([pscustomobject]@{ Temizlik=$partialCleanup; Uygulamalar=@() })
-    Assert-Test ($UI.BakimOnizlemeMetni.Text -match 'tamamlanamadı' -and $UI.BakimOnizlemeMetni.Text -notmatch 'önbellek bulunamadı') 'Maintenance preview reported incomplete cleanup as empty.'
     $script:TestConfirm=$false
     $UI.KalintiBaslangicGrid.ItemsSource = @([pscustomobject]@{Ad='Test.lnk';Silinebilir=$false;Konum='Test:\Approval'},[pscustomobject]@{Ad='Orphan.lnk';Silinebilir=$true;Konum='Test:\Approval'})
     $UI.KalintiBaslangicGrid.SelectedIndex=0; Update-KalintiSilDugmesi
@@ -549,7 +522,7 @@ try {
         $script:TestConfirm = $true
         $UI.MenuGenel.IsChecked = $true
         Open-SonRapor
-        Assert-Test (-not $script:TestAcilanRapor -and $UI.MenuRapor.IsChecked -eq $true) 'Invalid last report did not lead to the report list.'
+        Assert-Test (-not $script:TestAcilanRapor -and $UI.SayfaRapor.Visibility -eq 'Visible') 'Invalid last report did not lead to the report list.'
     } finally {
         & (Get-Module UptodayMotoru) { param($onceki) $script:Veri = $onceki } $oncekiVeri
         [IO.Directory]::Delete($raporTest, $true)
@@ -605,10 +578,11 @@ try {
         function Start-SurucuTarama { $script:TestF5 = 'Surucu' }
         function Start-KuruluTarama { $script:TestF5 = 'Kurulu' }
         function Start-UygulamaTarama { $script:TestF5 = 'Uygulama' }
+        function Start-GereksizTarama { $script:TestF5 = 'Gereksiz' }
         $script:Is = $null
         $UI.MenuUygulama.IsChecked = $true
-        $f5 = foreach ($i in 0, 1, 2) { $UI.SayfaUygulama.SelectedIndex = $i; $script:TestF5 = ''; Update-GecerliSayfa; $script:TestF5 }
-        Assert-Test (($f5 -join ',') -eq 'Uygulama,Surucu,Kurulu') "F5 refreshed the wrong application tab: $($f5 -join ',')"
+        $f5 = foreach ($i in 0, 1, 2, 3) { $UI.SayfaUygulama.SelectedIndex = $i; $script:TestF5 = ''; Update-GecerliSayfa; $script:TestF5 }
+        Assert-Test (($f5 -join ',') -eq 'Uygulama,Surucu,Kurulu,Gereksiz') "F5 refreshed the wrong application tab: $($f5 -join ',')"
         $UI.SayfaUygulama.SelectedIndex = 0; $UI.MenuGenel.IsChecked = $true
     }
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'

@@ -33,7 +33,7 @@ function Show-RaporOnizleme([string]$Yol) {
     $UI.RaporGorunum.NavigateToString($html)
 }
 function Show-RaporIcinde([string]$Yol) {
-    $UI.MenuRapor.IsChecked = $true
+    Show-AltSayfa 'Rapor'
     foreach ($satir in @($UI.RaporGrid.Items)) {
         if ($satir.Row['Yol'] -eq $Yol) { $UI.RaporGrid.SelectedItem = $satir; $UI.RaporGrid.ScrollIntoView($satir); break }
     }
@@ -53,7 +53,7 @@ function Open-SonRapor {
     $yol = Resolve-RaporYolu $script:SonRapor
     if ($yol) { Show-RaporIcinde $yol; return }
     if (Confirm-Kutu 'Son rapor bulunamadı. Rapor listesini açmak ister misiniz?') {
-        $UI.MenuRapor.IsChecked = $true
+        Show-AltSayfa 'Rapor'
     }
 }
 

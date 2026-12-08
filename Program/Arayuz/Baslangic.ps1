@@ -25,7 +25,23 @@ function Start-BaslangicTarama {
     if ($script:Is) { $UI.BaslangicOzet.Text = 'Şu anda başka bir işlem sürüyor; bittiğinde "Yenile"ye basın.'; return }
     $script:BaslangicTablosu = $null; $UI.BaslangicGrid.ItemsSource = $null
     $UI.BaslangicOzet.Text = 'Taranıyor...'
-    [void](Start-Is -Baslik 'Başlangıç programları okunuyor' -Kod { $Sync.Sonuc = Get-BaslangicProgramlari } -Bitince { Set-BaslangicTablosu $Sync.Sonuc })
+    $UI.KalintiBaslangicGrid.ItemsSource = $null
+    [void](Start-Is -Baslik 'Başlangıç programları okunuyor' -Kod {
+        $Sync.Sonuc = [pscustomobject]@{
+            Programlar = Get-BaslangicProgramlari
+            # kalıntılar okunamazsa program listesi yine gösterilsin
+            Kalintilar = @(try { Get-BaslangicKalintilari | Sort-Object Ad } catch { })
+        }
+    } -Bitince {
+        Set-BaslangicTablosu $Sync.Sonuc.Programlar
+        Set-BaslangicKalintilari $Sync.Sonuc.Kalintilar
+    })
+}
+function Set-BaslangicKalintilari($Liste) {
+    $UI.KalintiBaslangicGrid.ItemsSource = @($Liste)
+    $sayi = @($Liste).Count
+    $UI.BaslangicKalintiBolum.Header = if ($sayi) { "Boşa çıkmış başlangıç kayıtları ($sayi)" } else { 'Boşa çıkmış başlangıç kaydı yok' }
+    Update-KalintiSilDugmesi
 }
 function Set-SeciliBaslangic([bool]$Acik) {
     if (-not $script:BaslangicTablosu) { return }
@@ -47,30 +63,6 @@ function Set-SeciliBaslangic([bool]$Acik) {
     else { Show-Kutu "$($secili.Count) program $ne. Değişiklik bir sonraki açılışta geçerli olur." }
 }
 
-function Start-SistemDenetimi {
-    if ($script:Is) { return }
-    $UI.SistemDenetimOzet.Text = 'Denetleniyor...'
-    $UI.HizmetGrid.ItemsSource = $null
-    $UI.KalintiBaslangicGrid.ItemsSource = $null
-    [void](Start-Is -Baslik 'Sistem denetimi' -Kod {
-        $Sync.Sonuc = [pscustomobject]@{
-            Hizmetler = @(Get-HizmetDenetimi | Sort-Object @{e={-not $_.Incele}}, Ad)
-            Kalintilar = @(Get-BaslangicKalintilari | Sort-Object Ad)
-        }
-    } -Bitince {
-        if ($Sync.Hata -or -not $Sync.Sonuc) { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.'; return }
-        $UI.HizmetGrid.ItemsSource = @($Sync.Sonuc.Hizmetler)
-        $UI.KalintiBaslangicGrid.ItemsSource = @($Sync.Sonuc.Kalintilar); Update-KalintiSilDugmesi
-        $incele = @($Sync.Sonuc.Hizmetler | Where-Object Incele).Count
-        $parcalar = @("$(@($Sync.Sonuc.Hizmetler).Count) hizmet incelendi")
-        if ($incele) { $parcalar += "$incele inceleme adayı" }
-        $kalinti = @($Sync.Sonuc.Kalintilar).Count
-        if ($kalinti) { $parcalar += "$kalinti başlangıç kalıntısı adayı" }
-        if (-not ($incele -or $kalinti)) { $parcalar += 'İnceleme adayı bulunmadı' }
-        $UI.SistemDenetimOzet.Text = $parcalar -join ' · '
-    })
-}
-
 function Update-KalintiSilDugmesi {
     $secili = $UI.KalintiBaslangicGrid.SelectedItem
     $UI.BtnBaslangicKalintiSil.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and $secili -and $secili.Silinebilir)
@@ -88,7 +80,7 @@ function Start-BaslangicKalintiTumu {
             $metin = "$($r.Kaldirilan) başlangıç kalıntısı silindi."
             if (@($r.Hatalar).Count) { Show-Kutu ($metin + "`n`nKaldırılamayanlar:`n" + (@($r.Hatalar) -join "`n")) 'Warning' } else { Show-Kutu $metin }
         }
-        Start-SistemDenetimi
+        Start-BaslangicTarama
     })
 }
 
@@ -101,6 +93,6 @@ function Start-BaslangicKalintiSilme {
         $Sync.Sonuc = Remove-BaslangicKalintisi $P
     } -Bitince {
         if ($Sync.Sonuc) { Show-Kutu "Başlangıç kalıntısı silindi." }
-        Start-SistemDenetimi
+        Start-BaslangicTarama
     })
 }
