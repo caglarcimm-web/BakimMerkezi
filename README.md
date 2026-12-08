@@ -51,7 +51,7 @@ Lisans: [MIT](LICENSE).
 
 - `Program\` — PowerShell + WPF uygulaması (`Motor\BakimMotoru.psm1` bakım işlemleri, `Arayuz\` pencere)
 - `Kaynak\` — `Uptoday.exe` başlatıcısının kaynağı; `Kaynak\Derle.ps1` ile derlenir (Windows'taki yerleşik C# derleyicisi)
-- `Kaynak\Kurulum.iss` — kurulum sihirbazı (Inno Setup 6); `Kaynak\KurulumDerle.ps1` ile derlenir
+- `Kaynak\Kurulum\Uptoday.iss` — kurulum sihirbazı (Inno Setup 6); `Kaynak\KurulumDerle.ps1` ile derlenir
 
 Yeni sürüm: `BakimMotoru.psm1` içindeki `$script:Surum` değerini ve `Kaynak\` içindeki exe/manifest sürümünü artırıp
 `main`'e gönderin; GitHub Actions test eder, zip'i ve kurulum sihirbazını derleyip `v<sürüm>` Release'ini oluşturur. Kurulu programlar yeni sürümü günde bir kez denetler.

@@ -31,10 +31,16 @@ function Invoke-TestSetup {
     $v=[version]$surum
     $beklenen='{0}.{1}.{2}.0' -f $v.Major,$v.Minor,[math]::Max(0,$v.Build)
     if ((Get-Item -LiteralPath (Join-Path $hedef 'Uptoday.exe')).VersionInfo.FileVersion -ne $beklenen) { throw 'Installed EXE version mismatch.' }
-    foreach ($k in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Uptoday.lnk'),(Join-Path $env:PUBLIC 'Desktop\Uptoday.lnk')) {
+    $shell=New-Object -ComObject WScript.Shell
+    $exe=Join-Path $hedef 'Uptoday.exe'
+    foreach ($folder in 'CommonPrograms','CommonDesktopDirectory') {
+        $k=Join-Path ([Environment]::GetFolderPath($folder)) 'Uptoday.lnk'
         if (-not (Test-Path -LiteralPath $k -PathType Leaf)) { throw "Shortcut missing: $k" }
-        $shell=New-Object -ComObject WScript.Shell
-        if ($shell.CreateShortcut($k).TargetPath -ine (Join-Path $hedef 'Uptoday.exe')) { throw 'Shortcut points elsewhere.' }
+        $link=$shell.CreateShortcut($k)
+        $iconPath,$iconIndex=$link.IconLocation -split ',\s*(?=[^,]*$)',2
+        if ($link.TargetPath -ine $exe -or $link.WorkingDirectory -ine $hedef -or $iconPath.Trim('"') -ine $exe -or $iconIndex -ne '0') {
+            throw "Shortcut target, working directory, or icon incorrect: $k"
+        }
     }
 }
 Invoke-TestSetup
