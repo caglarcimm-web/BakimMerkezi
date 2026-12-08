@@ -502,7 +502,8 @@ try {
         [void](New-TestDugum 'Belgeler' 'C:\Users\Belgeler' 200 $kullanici)
         [void](New-TestDugum 'Bag' 'C:\Bag' 0 $kokD -Baglanti)
         [void](New-TestDugum 'Windows' 'C:\Windows' 80 $kokD)
-        function Get-DiskSuruculeri { @([pscustomobject]@{ Kok='C:\'; Toplam=1000; Bos=400; Metin='C: test' }) }
+        # Gerçek boyutlar: 2 GB üstü değerler int'e sığmaz
+        function Get-DiskSuruculeri { @([pscustomobject]@{ Kok='C:\'; Toplam=1000GB; Bos=400GB; Metin='C: test' }) }
         $tarih = Get-Date
         Set-DiskSonucu ([pscustomobject]@{ Kok=$kokD; Durduruldu=$false; Erisilemeyen=1; Klasor=5; Dosya=9; Sure=[timespan]::FromSeconds(3)
             Dosyalar=@([pscustomobject]@{ Tur='Eski indirme'; Ad='kur.exe'; Yol='C:\Users\Downloads\kur.exe'; Klasor='C:\Users\Downloads'; Bayt=150MB; Boyut='150 MB'; SonDegisiklik=$tarih; Tarih=''; Not=''; KutuyaUygun=$true; Engel=$null }
@@ -511,6 +512,13 @@ try {
         Assert-Test ($satirlar.Count -eq 4 -and $satirlar[0].Ad -eq 'Users' -and [math]::Floor($satirlar[0].Oran) -eq 66) "Disk folder rows wrong: $(@($satirlar | ForEach-Object Ad) -join ',')"
         Assert-Test (($satirlar | Where-Object Ad -eq 'Bag').Not -match 'Bağlantı' -and ($satirlar | Where-Object Ad -eq 'Windows').Not) 'Disk folder notes missing.'
         Assert-Test ($UI.DiskCozumOzet.Text -match 'erişilemedi' -and $UI.DiskDoluluk.Value -eq 60 -and -not $UI.BtnDiskUst.IsEnabled) 'Disk summary or usage bar wrong.'
+        Show-Sayfa 'Arac'; $UI.AracSekmeDisk.IsSelected = $true; $Pencere.Content.UpdateLayout()
+        $metinler = @(); $yigin = [System.Collections.Stack]::new(); $yigin.Push($UI.DiskSurucuSecim)
+        while ($yigin.Count) {
+            $o = $yigin.Pop(); if ($o -is [System.Windows.Controls.TextBlock]) { $metinler += $o.Text }
+            for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($o); $i++) { $yigin.Push([System.Windows.Media.VisualTreeHelper]::GetChild($o, $i)) }
+        }
+        Assert-Test ($metinler -contains 'C: test') "Drive box shows the raw object: $($metinler -join ' | ')"
         $UI.DiskKlasorGrid.SelectedIndex = 0
         Enter-DiskKlasoru
         Assert-Test ($UI.DiskYol.Text -match '^C:.Users' -and @($UI.DiskKlasorGrid.ItemsSource).Count -eq 1 -and $UI.BtnDiskUst.IsEnabled) 'Entering a disk folder failed.'
