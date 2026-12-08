@@ -35,8 +35,9 @@ function Initialize-Bakim {
     $script:BekleyenUygulamalar.Clear()
     $script:BaslangicProgramlari.Clear()
     $script:YenidenBaslatGerekli = $false
-    New-Item -ItemType Directory -Path $script:Veri -Force -ErrorAction Stop | Out-Null
+    # Önce koruma: klasör yoksa yönetici izinleriyle oluşturulur (araya kullanıcı dosyası giremesin)
     if (-not $KorumaAtla) { Protect-VeriKlasoru }
+    New-Item -ItemType Directory -Path $script:Veri -Force -ErrorAction Stop | Out-Null
     New-Item -ItemType Directory -Path (Get-RaporKlasoru) -Force -ErrorAction Stop | Out-Null
     # İlk çalıştırmada varsayılan listeleri veri klasörüne kopyala (kullanıcı orada düzenler)
     foreach ($ad in 'TemelGuncellemeler.txt', 'HaricTutulanlar.txt') {
@@ -52,26 +53,7 @@ function Test-Yonetici {
 
 # Veri klasörünü (ayarlar, güncelleme listeleri) yalnızca yöneticiler ve SYSTEM yazabilsin; kullanıcılar okuyabilsin.
 # Yoksa standart bir kullanıcı listelere winget Id yazıp yönetici olarak çalışan bakıma istediğini kurdurabilir.
-function Protect-VeriKlasoru {
-    if (-not (Test-Yonetici)) { return }
-    $v = $script:Veri
-    # Bağlantı içeren veri dizininde yönetici izinlerini değiştirme.
-    $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
-    $kuyruk.Enqueue($v)
-    while ($kuyruk.Count -gt 0) {
-        $yol = $kuyruk.Dequeue()
-        $oge = Get-Item -LiteralPath $yol -Force -ErrorAction Stop
-        if ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Uptoday veri klasörü bağlantı içeriyor; işlem durduruldu.' }
-        foreach ($alt in Get-ChildItem -LiteralPath $yol -Force -ErrorAction Stop) {
-            if ($alt.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Uptoday veri klasörü bağlantı içeriyor; işlem durduruldu.' }
-            if ($alt.PSIsContainer) { $kuyruk.Enqueue($alt.FullName) }
-        }
-    }
-    # Başka klasörden taşınan dosyalar eski izinlerini taşır ve yöneticiye kapalı olabilir:
-    # takeown sahiplik ayrıcalığını kullanarak her durumda sahipliği Yöneticiler grubuna alır.
-    & "$env:SystemRoot\System32\takeown.exe" /F $v /R /A 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Veri klasörü sahipliği doğrulanamadı.' }
-    # Yalnızca kök klasöre izin ver; içindekiler izinleri buradan devralsın (eski açık izinler sıfırlanır)
+function New-VeriKlasoruAcl {
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $acl.SetOwner([System.Security.Principal.SecurityIdentifier]'S-1-5-32-544')
@@ -80,10 +62,68 @@ function Protect-VeriKlasoru {
         $kural = New-Object System.Security.AccessControl.FileSystemAccessRule ([System.Security.Principal.SecurityIdentifier]$sid),$hak,'ContainerInherit,ObjectInherit','None','Allow'
         $acl.AddAccessRule($kural)
     }
-    Set-Acl -LiteralPath $v -AclObject $acl -ErrorAction Stop
-    if (Get-ChildItem -LiteralPath $v -Force -ErrorAction Stop | Select-Object -First 1) {
-        & "$env:SystemRoot\System32\icacls.exe" "$v\*" /reset /T /C /Q 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Veri dosyalarının izinleri doğrulanamadı.' }
+    return $acl
+}
+
+# Standart kullanıcının oluşturduğu öğenin sahibi kendisidir ve sahipliği yöneticilere veremez.
+# Yükseltilmiş süreçlerin oluşturdukları Yöneticiler, SYSTEM, TrustedInstaller veya (UAC kapalıyken) bu yönetici hesabına aittir.
+function Test-GuvenilirSahip([string]$Yol) {
+    # Okunamayan (yöneticiye kapalı) öğe de güvenilmez sayılır
+    $sahip = try { (Get-Acl -LiteralPath $Yol -ErrorAction Stop).GetOwner([System.Security.Principal.SecurityIdentifier]).Value } catch { return $false }
+    return $sahip -in @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464',
+                        [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+}
+
+function Protect-VeriKlasoru {
+    if (-not (Test-Yonetici)) { return }
+    $v = $script:Veri
+    $kok = Get-Item -LiteralPath $v -Force -ErrorAction SilentlyContinue
+    # Klasör veya içindeki herhangi bir öğe bağlantıysa ya da yönetici dışında birine aitse içeriğine güvenilmez:
+    # olduğu gibi kenara alınır (silinmez), yerine boş ve korumalı yeni klasör açılır.
+    $ogeler = New-Object 'System.Collections.Generic.List[string]'
+    $sorun = $null
+    if ($kok) {
+        $kuyruk = New-Object 'System.Collections.Generic.Queue[object]'
+        $kuyruk.Enqueue($kok)
+        while ($kuyruk.Count -gt 0 -and -not $sorun) {
+            $oge = $kuyruk.Dequeue()
+            if ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint) { $sorun = "bağlantı içeriyor: $($oge.FullName)"; break }
+            if (-not (Test-GuvenilirSahip $oge.FullName)) { $sorun = "sahibi yönetici değil veya okunamıyor: $($oge.FullName)"; break }
+            if ($oge -ne $kok) { $ogeler.Add($oge.FullName) } elseif (-not $oge.PSIsContainer) { $sorun = 'klasör değil'; break }
+            if ($oge.PSIsContainer) { foreach ($alt in Get-ChildItem -LiteralPath $oge.FullName -Force -ErrorAction Stop) { $kuyruk.Enqueue($alt) } }
+        }
+    }
+    if ($sorun) {
+        $kenar = "$v.guvenilmez-$([guid]::NewGuid().ToString('N'))"
+        try { Move-Item -LiteralPath $v -Destination $kenar -Force -ErrorAction Stop }
+        catch { throw "Uptoday veri klasörü güvenilir değil ($sorun) ve kenara alınamadı: $($_.Exception.Message)" }
+        Uyari "Uptoday veri klasörü güvenilir değildi ($sorun). Eski içerik $kenar klasörüne taşındı; ayarlar varsayılana döndü."
+        $kok = $null
+    }
+    if (-not $kok) {
+        [void][IO.Directory]::CreateDirectory($v, (New-VeriKlasoruAcl))
+        $yeni = Get-Item -LiteralPath $v -Force -ErrorAction Stop
+        # Taşıma ile oluşturma arasında başkası aynı adla klasör açtıysa CreateDirectory onu sessizce döndürür
+        if (($yeni.Attributes -band [IO.FileAttributes]::ReparsePoint) -or -not (Test-GuvenilirSahip $v) -or (Get-ChildItem -LiteralPath $v -Force | Select-Object -First 1)) {
+            throw 'Uptoday veri klasörü güvenli biçimde oluşturulamadı.'
+        }
+        return
+    }
+    # takeown /R ve icacls /T bağlantıların içine girer: yalnızca yukarıda denetlenen öğeler, üstten alta, tek tek işlenir.
+    # Sahipliği Yöneticiler'e alınır (başka yerden taşınan öğe yöneticinin izin değiştirmesine kapalı olabilir).
+    foreach ($yol in @($v) + $ogeler) {
+        if ((Get-Acl -LiteralPath $yol -ErrorAction Stop).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544') {
+            & "$env:SystemRoot\System32\takeown.exe" /F $yol /A 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Veri klasörü sahipliği doğrulanamadı: $yol" }
+        }
+        # Yalnızca kök klasöre izin ver; içindekiler izinleri buradan devralsın (eski açık izinler sıfırlanır)
+        if ($yol -eq $v) { Set-Acl -LiteralPath $v -AclObject (New-VeriKlasoruAcl) -ErrorAction Stop; continue }
+        $a = Get-Acl -LiteralPath $yol -ErrorAction Stop
+        $acik = @($a.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))
+        if (-not $a.AreAccessRulesProtected -and -not $acik.Count) { continue }
+        $a.SetAccessRuleProtection($false, $false)
+        foreach ($k in $acik) { [void]$a.RemoveAccessRuleSpecific($k) }
+        Set-Acl -LiteralPath $yol -AclObject $a -ErrorAction Stop
     }
 }
 
@@ -103,7 +143,20 @@ function Uyari($m)  { Yaz 'UYARI' $m }
 function Hata($m)   { Yaz 'HATA' $m }
 function Bildir($m) { Yaz 'NOT' $m }
 
-function Test-Winget { [bool](Get-Command winget.exe -ErrorAction SilentlyContinue) }
+# winget PATH'ten değil, yalnızca yöneticinin yazabildiği WindowsApps klasöründeki Uygulama Yükleyicisi
+# paketinden çağrılır: kullanıcının yazabildiği bir PATH klasörüne konan sahte winget.exe yönetici olarak çalışmasın.
+function Get-WingetYolu {
+    if ($script:WingetYolu) { return $script:WingetYolu }
+    $kok = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsApps') + '\'
+    $paketler = @(Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue)
+    if (-not $paketler) { $paketler = @(try { Get-AppxPackage -AllUsers -Name Microsoft.DesktopAppInstaller -ErrorAction Stop } catch { }) }
+    foreach ($p in @($paketler | Where-Object { $_.InstallLocation } | Sort-Object { [version]$_.Version } -Descending)) {
+        $yol = [IO.Path]::GetFullPath([IO.Path]::Combine($p.InstallLocation, 'winget.exe'))
+        if ($yol.StartsWith($kok, [StringComparison]::OrdinalIgnoreCase) -and [IO.File]::Exists($yol)) { return ($script:WingetYolu = $yol) }
+    }
+    return $null
+}
+function Test-Winget { [bool](Get-WingetYolu) }
 
 # Harici bir programı çalıştırır, çıktısını satır satır HAM mesaj olarak iletir, çıkış kodunu döndürür.
 # İlerleme çubukları, dönen çizgiler ve SFC'nin UTF-16 boşlukları temizlenir.

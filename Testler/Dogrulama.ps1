@@ -57,8 +57,36 @@ Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | 
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
     if ($e.Count) { throw "Sozdizimi hatasi: $($_.FullName)" }
 }
+# Yükseltilmiş çalışan giriş betikleri modül yolunu ilk iş sistem klasörleriyle sınırlar; winget PATH'ten çağrılmaz
+foreach ($giris in 'Program\Uptoday.ps1', 'Program\Kurulum.ps1') {
+    $ilk = @(Get-Content (Join-Path $kok $giris) -Encoding UTF8 | Where-Object { $_ -match '^\$|^[A-Za-z]' -and $_ -notmatch '^param\(' })[0]
+    if ($ilk -notmatch '^\$env:PSModulePath = ') { throw "Modul yolu ilk satirda sinirlanmiyor: $giris" }
+}
+if (Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | Select-String -Pattern "&\s*winget|'winget\.exe'\s*@\(|Get-Command\s+winget") { throw 'winget PATH uzerinden cagriliyor.' }
+# Kurulu programların adı programa benzemeyen veri klasörleri "silinebilir" görünmemeli
+& (Get-Module UptodayMotoru) {
+    $kurulu = @('Microsoft Visual Studio Code', 'Node.js', 'IntelliJ IDEA Community Edition', 'JetBrains s.r.o.')
+    foreach ($ad in 'Code', 'npm', 'npm-cache', 'JetBrains') {
+        if (-not (Get-KlasorKorumaNedeni -Yol "C:\UptodayTestYok\AppData\Roaming\$ad" -KurulumKlasorleri $kurulu)) { throw "Kurulu programin veri klasoru silinebilir gorunuyor: $ad" }
+    }
+    if (Get-KlasorKorumaNedeni -Yol 'C:\UptodayTestYok\AppData\Roaming\EskiOyun' -KurulumKlasorleri $kurulu) { throw 'Kaldirilmis programin kalintisi korunuyor.' }
+    if (Get-KlasorKorumaNedeni -Yol 'C:\UptodayTestYok\AppData\Roaming\npm' -KurulumKlasorleri @('Microsoft Visual Studio Code')) { throw 'Node.js yokken npm klasoru korunuyor.' }
+}
 $modul = Get-Module UptodayMotoru
 & $modul {
+    # winget yalnızca korumalı WindowsApps klasöründen kabul edilir
+    function Get-AppxPackage { [pscustomobject]@{ Version = '9.0'; InstallLocation = 'C:\Users\Public\Sahte' } }
+    $script:WingetYolu = $null
+    if (Get-WingetYolu) { throw 'Korumasiz klasordeki winget kabul edildi.' }
+    $korumali = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsApps')
+    $gercek = @(Get-ChildItem -LiteralPath $korumali -Directory -Filter 'Microsoft.DesktopAppInstaller_*' -ErrorAction SilentlyContinue |
+                Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'winget.exe') })
+    if ($gercek) {
+        function Get-AppxPackage { [pscustomobject]@{ Version = '9.0'; InstallLocation = $gercek[0].FullName } }
+        if ((Get-WingetYolu) -ne (Join-Path $gercek[0].FullName 'winget.exe')) { throw 'Korumali winget bulunamadi.' }
+    }
+    Remove-Item function:\Get-AppxPackage
+    function Get-WingetYolu { 'winget.exe' }
     function winget.exe { $global:LASTEXITCODE = 1; 'Unavailable' }
     $hata = $false
     try { Get-WingetTablosu | Out-Null } catch { $hata = $true }
@@ -269,6 +297,62 @@ try {
     [IO.Directory]::Delete($cleanupRoot)
 }
 Write-Host 'Isolated advanced cleanup passed.'
+# Haftalık temizlik de dosyaları yol adıyla değil, doğrulanmış tutamaçla silmeli (gerçek Temp klasörlerine dokunmadan denetlenir)
+$temizlikGovde = (Get-Command Invoke-Temizlik).Definition
+if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$dosya' -or $temizlikGovde -match 'Remove-Item\s+-LiteralPath\s+\$dosya') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }
+# Veri klasoru korumasi: yalnizca yonetici olarak (CI) gecici klasorlerde denenir; gercek ProgramData'ya dokunulmaz
+$veriTestKok = Join-Path ([IO.Path]::GetTempPath()) ('UptodayVeri-' + [guid]::NewGuid().ToString('N'))
+if (& (Get-Module UptodayMotoru) { Test-Yonetici }) {
+    try {
+        [void][IO.Directory]::CreateDirectory($veriTestKok)
+        & (Get-Module UptodayMotoru) {
+            param($kokYol)
+            $onceki = $script:Veri
+            try {
+                $herkes = New-Object System.Security.AccessControl.FileSystemAccessRule ([System.Security.Principal.SecurityIdentifier]'S-1-1-0'),'FullControl','Allow'
+                # 1) Yoksa korumali olusturulur
+                $script:Veri = Join-Path $kokYol 'Yeni'
+                Protect-VeriKlasoru
+                $acl = Get-Acl -LiteralPath $script:Veri
+                if (-not $acl.AreAccessRulesProtected -or ($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' -and "$($_.FileSystemRights)" -notlike 'ReadAndExecute*' })) { throw 'Yeni veri klasoru korumali olusturulmadi.' }
+                # 2) Guvenilir klasordeki acik izinler sifirlanir, icerik korunur
+                $dosya = Join-Path $script:Veri 'Ayarlar.json'
+                [IO.File]::WriteAllText($dosya, '{}')
+                $a = Get-Acl -LiteralPath $dosya; $a.SetAccessRuleProtection($true, $true); $a.AddAccessRule($herkes); Set-Acl -LiteralPath $dosya -AclObject $a
+                Protect-VeriKlasoru
+                $a = Get-Acl -LiteralPath $dosya
+                if (-not [IO.File]::Exists($dosya) -or $a.AreAccessRulesProtected -or @($a.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier])).Count) { throw 'Veri dosyasinin acik izinleri sifirlanmadi.' }
+                # 3) Baglanti iceren klasor kenara alinir; baglantinin hedefine dokunulmaz
+                $hedef = Join-Path $kokYol 'Hedef'
+                [void][IO.Directory]::CreateDirectory($hedef)
+                $hedefDosya = Join-Path $hedef 'korunan.txt'
+                [IO.File]::WriteAllText($hedefDosya, 'x')
+                $a = Get-Acl -LiteralPath $hedefDosya; $a.SetAccessRuleProtection($true, $true); $a.AddAccessRule($herkes); Set-Acl -LiteralPath $hedefDosya -AclObject $a
+                & "$env:SystemRoot\System32\cmd.exe" /c mklink /J "$(Join-Path $script:Veri 'Baglanti')" "$hedef" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Test baglantisi olusturulamadi.' }
+                Protect-VeriKlasoru
+                $kenar = @(Get-ChildItem -LiteralPath $kokYol -Directory -Filter 'Yeni.guvenilmez-*')
+                if ($kenar.Count -ne 1 -or -not [IO.File]::Exists((Join-Path $kenar[0].FullName 'Ayarlar.json'))) { throw 'Baglanti iceren veri klasoru kenara alinmadi.' }
+                if (Get-ChildItem -LiteralPath $script:Veri -Force) { throw 'Kenara alinan klasorun yerine bos klasor acilmadi.' }
+                if (-not (Get-Acl -LiteralPath $hedefDosya).AreAccessRulesProtected) { throw 'Baglantinin hedefindeki izinler degistirildi.' }
+                [IO.Directory]::Delete((Join-Path $kenar[0].FullName 'Baglanti'))
+                # 4) Yonetici disinda birine ait klasor kenara alinir
+                $script:Veri = Join-Path $kokYol 'Yabanci'
+                [void][IO.Directory]::CreateDirectory($script:Veri)
+                [IO.File]::WriteAllText((Join-Path $script:Veri 'TemelGuncellemeler.txt'), 'Zararli.Paket')
+                & "$env:SystemRoot\System32\icacls.exe" $script:Veri /setowner '*S-1-5-32-545' /Q | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Test sahibi degistirilemedi.' }
+                Protect-VeriKlasoru
+                if (@(Get-ChildItem -LiteralPath $kokYol -Directory -Filter 'Yabanci.guvenilmez-*').Count -ne 1 -or (Get-ChildItem -LiteralPath $script:Veri -Force)) { throw 'Yabanci sahipli veri klasoru kenara alinmadi.' }
+            } finally { $script:Veri = $onceki }
+        } $veriTestKok
+        Write-Host 'Data folder protection passed.'
+    } finally {
+        & "$env:SystemRoot\System32\takeown.exe" /F $veriTestKok /R /A /D Y 2>&1 | Out-Null
+        & "$env:SystemRoot\System32\icacls.exe" $veriTestKok /reset /T /C /Q 2>&1 | Out-Null
+        Remove-Item -LiteralPath $veriTestKok -Recurse -Force -ErrorAction SilentlyContinue
+    }
+} else { Write-Host 'Data folder protection skipped (requires administrator; runs in CI).' }
 $adlar = @($xaml.SelectNodes("//*[not(ancestor::*[local-name()='ControlTemplate'])]") | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') } | Where-Object { $_ })
 if (@($adlar | Group-Object | Where-Object Count -gt 1).Count) { throw 'Tekrarlanan XAML kontrol adi.' }
 $uiScripts = Get-ChildItem -LiteralPath (Join-Path $kok 'Program\Arayuz') -Filter '*.ps1' -File

@@ -29,7 +29,7 @@ function Get-UygulamaGuncellemeleri {
 
 # Yedek yöntem: "winget upgrade" tablosunu sütun başlıklarının konumuna göre okur
 function Get-WingetTablosu {
-    $satirlar = @(& winget.exe upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { "$_" })
+    $satirlar = @(& (Get-WingetYolu) upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { "$_" })
     $kod = $LASTEXITCODE
     if ($kod -eq $script:WingetGuncelYok) { return @() }
     if ($kod -ne 0) { throw "winget taraması başarısız (kod $kod)." }
@@ -57,7 +57,7 @@ function Update-Uygulama {
     $engel = Get-BakimAdimiEngeli 'Uygulama' (Get-BakimDurumu)
     if ($engel) { Uyari "Uygulama güncellemesi ertelendi: $engel"; return $false }
     Bilgi "Güncelleniyor: $Ad"
-    $kod = Invoke-Harici 'winget.exe' @('upgrade', '--id', $Id, '--exact', '--silent',
+    $kod = Invoke-Harici (Get-WingetYolu) @('upgrade', '--id', $Id, '--exact', '--silent',
             '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
     if ($kod -eq 0) { Tamam "Güncellendi: $Ad"; return $true }
     if ($kod -eq $script:WingetGuncelYok) { Tamam "Zaten güncel: $Ad"; return $true }

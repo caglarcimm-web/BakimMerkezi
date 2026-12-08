@@ -8,6 +8,10 @@
                          bitince Windows bildirimi gösterir ve raporu açar.
 #>
 param([switch]$Otomatik, [switch]$Yukseltildi)
+# Modüller yalnızca yöneticinin yazabildiği sistem klasörlerinden yüklensin: kullanıcı klasörüne
+# (Belgeler\WindowsPowerShell\Modules) konan sahte bir modül yükseltilmiş oturumda çalışmasın.
+$env:PSModulePath = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsPowerShell\Modules') + ';' +
+                    [IO.Path]::Combine([Environment]::GetFolderPath('System'), 'WindowsPowerShell\v1.0\Modules')
 
 $ErrorActionPreference = 'Continue'
 $BetikYolu = $MyInvocation.MyCommand.Path

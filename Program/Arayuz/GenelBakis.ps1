@@ -240,6 +240,7 @@ function Update-GenelBakis($o) {
             if ($eylem) {
                 $b = New-Object System.Windows.Controls.Button
                 $b.Content = $eylem[0]; $b.Tag = $eylem[1]; $b.Margin = '8,0,0,0'; $b.Padding = '8,1'; $b.VerticalAlignment = 'Top'
+                $b.IsEnabled = -not $script:Is   # iş sürerken yenilenen özette de kilitli başlasın
                 $b.Style = $Pencere.FindResource('IkincilDugme')
                 $b.Add_Click({ param($k) Invoke-Guvenli { & $k.Tag } })
                 [System.Windows.Controls.DockPanel]::SetDock($b, 'Right'); [void]$g.Children.Add($b)

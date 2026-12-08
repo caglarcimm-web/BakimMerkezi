@@ -6,15 +6,17 @@ $script:KorunanKlasorler = @('Microsoft*', 'Windows*', 'Packages', 'Programs', '
     'Reference Assemblies', 'dotnet', 'Package Cache', 'SoftwareDistribution', 'USOShared', 'USOPrivate', 'regid.*',
     'ModifiableWindowsApps', 'Google', 'Mozilla', 'Temp', 'Comms', 'ConnectedDevicesPlatform', 'Intel', 'NVIDIA*', 'AMD',
     'Realtek', 'Package*', 'ssh', 'Ssh', 'chocolatey', 'Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos')
+# Adı programa benzemeyen veri klasörleri: klasör -> onu kullanan programın adında geçen metin.
+$script:ProgramVeriKlasorleri = @{ 'npm' = 'Node.js'; 'npm-cache' = 'Node.js'; 'pip' = 'Python' }
 
 function Get-KurulumKlasorleri {
     $anahtarlar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
                   'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
                   'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
-    # Kurulum klasörleri + program adları (adı eşleşen veri klasörleri de korunur).
+    # Kurulum klasörleri + program ve yayıncı adları (adı eşleşen veri klasörleri de korunur: AppData\JetBrains gibi).
     # MSI kayıtlarında InstallLocation çoğu zaman boştur; simge ve kaldırıcı yolunun klasörü de alınır.
     @(Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue | ForEach-Object {
-        "$($_.InstallLocation)".Trim('"', ' ').TrimEnd('\'); "$($_.DisplayName)".Trim()
+        "$($_.InstallLocation)".Trim('"', ' ').TrimEnd('\'); "$($_.DisplayName)".Trim(); "$($_.Publisher)".Trim()
         foreach ($yol in "$($_.DisplayIcon)", "$($_.UninstallString)") {
             if ($yol -match '^\s*"?([A-Za-z]:\\[^"]*?\.exe)') { Split-Path $Matches[1] -Parent }
         }
@@ -34,9 +36,13 @@ function Get-KlasorKorumaNedeni {
     $tam = $Yol.TrimEnd('\')
     if ($script:Veri -and $tam -ieq $script:Veri.TrimEnd('\')) { return 'Uptoday''in kendi ayar klasörü' }
     $sade = ConvertTo-SadeAd $ad
+    $veriSahibi = $script:ProgramVeriKlasorleri[$ad]
     foreach ($k in $KurulumKlasorleri) {
         if ($k -ieq $tam -or $k.StartsWith("$tam\", [StringComparison]::OrdinalIgnoreCase) -or ($k -match '^[A-Za-z]:\\' -and $tam.StartsWith($k.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))) { return 'Kurulu bir program bu klasörü kullanıyor' }
         if ($k.Contains('\')) { continue }
+        if ($veriSahibi -and $k.IndexOf($veriSahibi, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return "Program hâlâ kurulu ($k); önce programı kaldırın" }
+        # Klasör adı program adının bir sözcüğüyse veri klasörüdür: "Code" -> "Microsoft Visual Studio Code"
+        if ($sade.Length -ge 3 -and ($k -split '[^\p{L}\p{Nd}]+') -contains $sade) { return "Program hâlâ kurulu ($k); önce programı kaldırın" }
         # "nodejs" klasörü ile "Node.js" programı gibi noktalama/boşluk farklarını yok say, iki yönde karşılaştır
         $kSade = ConvertTo-SadeAd $k
         if (($sade.Length -ge 4 -and $kSade.StartsWith($sade, [StringComparison]::OrdinalIgnoreCase)) -or
@@ -274,9 +280,8 @@ function Find-TemizlikDosyalari {
     [pscustomobject]@{ Dosyalar=$liste.ToArray(); Kismi=($atlananlar.Count -gt 0); Atlananlar=$atlananlar.ToArray() }
 }
 
-function Remove-TemizlikDosyalari {
-    param([Parameter(Mandatory)]$Secilen)
-    # Delete by a locked handle, not by a path that can change after validation.
+# Delete by a locked handle, not by a path that can change after validation.
+function Initialize-GuvenliSilme {
     if (-not ('Uptoday.SafeTempFile' -as [type])) {
         Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
@@ -326,6 +331,11 @@ namespace Uptoday {
 }
 '@
     }
+}
+
+function Remove-TemizlikDosyalari {
+    param([Parameter(Mandatory)]$Secilen)
+    Initialize-GuvenliSilme
     $silinen=0; $atlanan=0; $bayt=[int64]0
     $atlananlar = New-Object 'System.Collections.Generic.List[object]'
     foreach ($kayit in @($Secilen | Select-Object -First 1000)) {
