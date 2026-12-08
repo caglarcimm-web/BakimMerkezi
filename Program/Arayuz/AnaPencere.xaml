@@ -1020,62 +1020,6 @@
                         </Border>
                     </Grid>
                 </TabItem>
-                <TabItem Header="Kurulu uygulamalar">
-                    <Grid Margin="6">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <Border Style="{StaticResource Kart}" Margin="0,0,0,8">
-                            <StackPanel>
-                                <TextBlock x:Name="KuruluOzet" Text="Kurulu uygulamaları görmek için &quot;Tara / Yenile&quot; düğmesine basın." FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <DockPanel Margin="0,8,0,0">
-                                    <Button x:Name="BtnKuruluTara" DockPanel.Dock="Right" Content="Tara" Style="{StaticResource IkincilDugme}" Margin="8,0,0,0"/>
-                                    <TextBox x:Name="KuruluFiltre" AutomationProperties.Name="Kurulu uygulamaları ad veya yayıncıya göre filtrele" ToolTip="Ad veya yayıncı ile filtrele"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
-                        <DataGrid x:Name="KuruluGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Uygulama" Binding="{Binding Ad}" Width="2*"/>
-                                <DataGridTextColumn Header="Sürüm" Binding="{Binding Surum}" Width="*"/>
-                                <DataGridTextColumn Header="Yayıncı" Binding="{Binding Yayinci}" Width="2*"/>
-                                <DataGridTextColumn Header="Boyut" Binding="{Binding Boyut}" Width="100" SortMemberPath="BoyutBayt"/>
-                                <DataGridTextColumn Header="Kurulum tarihi" Binding="{Binding Tarih}" Width="115"/>
-                                <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="85"/>
-                                <DataGridTextColumn Header="Kapsam" Binding="{Binding Kapsam}" Width="90"/>
-                                <DataGridTextColumn Header="Kaldırma" Binding="{Binding Yontem}" Width="100"/>
-                            </DataGrid.Columns>
-                        </DataGrid>
-                        <StackPanel Grid.Row="2" Margin="0,8,0,0">
-                            <TextBlock Text="Kaldırılamayanlar için Windows uygulama ayarları açılır." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                            <WrapPanel>
-                                <Button x:Name="BtnKuruluKaldir" Content="Seçili uygulamayı kaldır" Style="{StaticResource TehlikeDugme}" IsEnabled="False"/>
-                                <Button x:Name="BtnKuruluAyarlar" Content="Windows uygulama ayarları" Style="{StaticResource IkincilDugme}"/>
-                                <Button x:Name="BtnKuruluKalinti" Content="Seçili uygulamanın kalıntılarını incele" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
-                            </WrapPanel>
-                            <Border x:Name="KuruluSonucPanel" Style="{StaticResource Kart}" Visibility="Collapsed" Margin="0,8,0,0">
-                                <StackPanel>
-                                    <TextBlock x:Name="KuruluSonucBaslik" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="KuruluSonucNedeni" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                                    <Expander x:Name="KuruluSonucKalinti" Margin="0,6,0,0">
-                                        <StackPanel>
-                                            <TextBlock x:Name="KuruluKalintiOzet" Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,4,0,4"/>
-                                            <DataGrid x:Name="KuruluKalintiGrid" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="145" ClipboardCopyMode="IncludeHeader">
-                                                <DataGrid.Columns>
-                                                    <DataGridTextColumn Header="Ad" Binding="{Binding Ad}" Width="*"/>
-                                                    <DataGridTextColumn Header="Konum" Binding="{Binding Konum}" Width="2*"/>
-                                                    <DataGridTextColumn Header="Neden listelendi?" Binding="{Binding Neden}" Width="2*"/>
-                                                </DataGrid.Columns>
-                                            </DataGrid>
-                                        </StackPanel>
-                                    </Expander>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </Grid>
-                </TabItem>
                 <TabItem x:Name="UygulamaSekmeWindows" Header="Windows uygulamaları">
                     <Border x:Name="GereksizKart" Style="{StaticResource Kart}" Margin="6">
                         <Grid>
