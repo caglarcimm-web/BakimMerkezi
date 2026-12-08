@@ -480,6 +480,89 @@ Write-Host 'Isolated advanced cleanup passed.'
     if ($sonuc.Durum -ne 'Tamam' -or $sonuc.Liste.Count -ne 0) { throw 'Empty successful scan was treated as a failure.' }
 }
 Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinGet, other failures and successful empty result.'
+& (Get-Module UptodayMotoru) {
+    function New-TestDriver($Id, $Revision, [switch]$Hidden, [switch]$Mandatory, [switch]$DownloadFails) {
+        [pscustomobject]@{
+            Identity=[pscustomobject]@{UpdateID=$Id;RevisionNumber=$Revision}; Title="Driver $Id - 2.3.4.5"
+            DriverHardwareID='PCI\Fixture'; DriverModel='Model fixture'; DriverManufacturer='OEM'; DriverProvider='Publisher fixture'
+            DriverClass='Display'; DriverVerDate=[datetime]'2026-10-01'; MaxDownloadSize=1MB
+            BrowseOnly=-not $Mandatory; IsHidden=[bool]$Hidden; IsInstalled=$false; EulaAccepted=$true; IsDownloaded=-not $DownloadFails
+        }
+    }
+    $catalog = @(
+        (New-TestDriver 'ok' 101)
+        (New-TestDriver 'partial' 102)
+        (New-TestDriver 'failed' 103)
+        (New-TestDriver 'cancelled' 104)
+        (New-TestDriver 'download' 105 -DownloadFails)
+        (New-TestDriver 'changed' 106)
+        (New-TestDriver 'hidden' 107 -Hidden)
+        (New-TestDriver 'automatic' 108 -Mandatory)
+    )
+    $device = [pscustomobject]@{Name='Display fixture';DeviceID='PNP-1';HardwareID=@('PCI\Fixture');CompatibleID=@()}
+    $installed = [pscustomobject]@{DeviceID='PNP-1';DriverVersion='1.2.3.4'}
+    $candidate = ConvertTo-SurucuGuncellemesi $catalog[0] @($device) @($installed)
+    if ($candidate.Kurulu -ne '1.2.3.4' -or $candidate.Yeni -ne '2.3.4.5' -or $candidate.Aygit -ne 'Display fixture' -or $candidate.Yayinci -ne 'Publisher fixture' -or $candidate.Revizyon -ne 101) {
+        throw 'Driver preview lost identity, device or version metadata.'
+    }
+    if ((ConvertTo-SurucuGuncellemesi $catalog[0] @($device,$device) @($installed)).Kurulu -ne 'Doğrulanamadı') {
+        throw 'Ambiguous hardware match was shown as verified.'
+    }
+
+    $searcher = [pscustomobject]@{ Catalog=$catalog; ResultCode=2 }
+    $searcher | Add-Member ScriptMethod Search {
+        param($Query)
+        if ($Query -notmatch 'IsHidden=0') { throw 'Driver search does not exclude hidden updates.' }
+        [pscustomobject]@{ ResultCode=$this.ResultCode; Updates=$this.Catalog }
+    }
+    $downloadResult = [pscustomobject]@{}
+    $downloadResult | Add-Member ScriptMethod GetUpdateResult { param($Index) [pscustomobject]@{ResultCode=4; HResult=[int]0x80072EE2} }
+    $downloader = [pscustomobject]@{ Updates=$null; Result=$downloadResult }
+    $downloader | Add-Member ScriptMethod Download { $this.Result }
+    $installResult = [pscustomobject]@{ RebootRequired=$false; Codes=@(2,3,4,5) }
+    $installResult | Add-Member ScriptMethod GetUpdateResult {
+        param($Index) [pscustomobject]@{ ResultCode=$this.Codes[$Index]; RebootRequired=($Index -eq 0); HResult=0 }
+    }
+    $installer = [pscustomobject]@{ Updates=$null; Result=$installResult; Fails=$false }
+    $installer | Add-Member ScriptMethod Install {
+        if ($this.Fails) { throw 'Fixture installer failed to return a result.' }
+        $this.Result
+    }
+    $session = [pscustomobject]@{ Searcher=$searcher; Downloader=$downloader; Installer=$installer }
+    $session | Add-Member ScriptMethod CreateUpdateSearcher { $this.Searcher }
+    $session | Add-Member ScriptMethod CreateUpdateDownloader { $this.Downloader }
+    $session | Add-Member ScriptMethod CreateUpdateInstaller { $this.Installer }
+    $condition = [pscustomobject]@{DusukPil=$false;SistemBosGB=15;YenidenBaslat=$false}
+    $restore = [Collections.Generic.List[bool]]::new()
+    function New-WuOturumu { $session }
+    function New-Object { [CmdletBinding()]param($ComObject) if ($ComObject -ne 'Microsoft.Update.UpdateColl') { throw 'Unexpected COM object.' }; ,([Collections.ArrayList]::new()) }
+    function Invoke-GeriYuklemeNoktasi { $restore.Add($true) }
+    function Get-BakimDurumu { $condition }
+
+    $selected = @(foreach ($g in $catalog) {
+        [pscustomobject]@{Id=$g.Identity.UpdateID; Revizyon=if($g.Identity.UpdateID -eq 'changed'){105}else{$g.Identity.RevisionNumber}; Ad=$g.Title}
+    })
+    $r = Install-IstegeBagliSuruculer $selected
+    if ($r.Sonuclar.Count -ne 8 -or -not $r.YenidenBaslat -or -not $r.Sonuclar[0].YenidenBaslat -or $restore.Count -ne 1 -or
+        ($r.Sonuclar.Durum -join '|') -ne 'Kuruldu|Uyarıyla tamamlandı|Başarısız|Atlandı|Atlandı|Atlandı|Atlandı|Atlandı' -or
+        $r.Sonuclar[4].Neden -notmatch '80072EE2' -or $r.Sonuclar[5].Neden -notmatch 'revizyon' -or
+        ($installer.Updates | ForEach-Object { $_.Identity.UpdateID }) -join ',' -ne 'ok,partial,failed,cancelled') {
+        throw 'Driver batch lost status, download reason, revision filtering or reboot information.'
+    }
+    $installer.Fails = $true
+    $r = Install-IstegeBagliSuruculer @($selected[0])
+    if ($r.Sonuclar[0].Durum -ne 'Doğrulanamadı' -or $null -ne $r.YenidenBaslat) { throw 'An interrupted driver installation reported a definite outcome.' }
+
+    $restore.Clear()
+    $condition.YenidenBaslat = $true
+    $r = Install-IstegeBagliSuruculer @($selected[0])
+    if (-not $r.YenidenBaslat -or $r.Sonuclar[0].Neden -notmatch 'yeniden başlat' -or $restore.Count) { throw 'A pending restart did not defer driver installation.' }
+    $condition.YenidenBaslat = $false
+    $searcher.ResultCode = 3
+    $r = Install-IstegeBagliSuruculer @($selected[0])
+    if ($r.Sonuclar[0].Durum -ne 'Atlandı' -or $r.Sonuclar[0].Neden -notmatch 'doğrulanamadı' -or $restore.Count) { throw 'A partial driver scan was used for installation.' }
+}
+Write-Host 'Driver preview, batch results, revision checks and reboot outcomes passed.'
 # Tek kopya kilidi: yonetici izinleriyle acilir, baska is parcacigi ayni kilidi alamaz (sistemde kalici bir sey olusturmaz)
 $baslaticiAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $kok 'Program\Uptoday.ps1'), [ref]$null, [ref]$null)
 $kilitFn = $baslaticiAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Open-TekKopyaKilidi' }, $true)

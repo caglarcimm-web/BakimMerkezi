@@ -287,6 +287,7 @@ function Stop-Is {
 $script:IsOzetleri = @{
     'Bakım önizlemesi' = 'BakimOnizlemeMetni'; 'Bakım önizlemesi uygulanıyor' = 'BakimOnizlemeMetni'
     'Uygulamalar taranıyor' = 'UygulamaOzet'; 'Uygulamalar güncelleniyor' = 'UygulamaOzet'
+    'Sürücüler taranıyor' = 'SurucuOzet'; 'Sürücüler kuruluyor' = 'SurucuOzet'
     'Kurulu uygulamalar taranıyor' = 'KuruluOzet'; 'Uygulama kaldırılıyor' = 'KuruluOzet'
     'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
     'Gereksiz uygulamalar taranıyor' = 'GereksizOzet'; 'Uygulamalar kaldırılıyor' = 'GereksizOzet'
@@ -317,6 +318,9 @@ function Complete-Is {
         if ($is.Baslik -eq 'Uygulamalar kaldırılıyor') { Start-GereksizTarama }
         elseif ($is.Baslik -eq 'Uygulama kaldırılıyor') { Show-Kutu 'Bekleme durduruldu. Harici yükleyici hâlâ çalışıyor olabilir; tamamlanınca listeyi yeniden tarayın.' 'Warning'; Start-KuruluTarama }
         elseif ($is.Baslik -eq 'Gelişmiş temizlik uygulanıyor') { Start-TemizlikTarama }
+        elseif ($is.Baslik -eq 'Sürücüler kuruluyor') {
+            $UI.SurucuOzet.Text = 'Bekleme durduruldu. Windows Update işlemi sürüyor olabilir. İşlem tamamlanınca yeniden tarayın.'
+        }
         return
     }
     if ($Sync.Hata) {

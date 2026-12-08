@@ -38,7 +38,7 @@ function Update-RaporListesi {}
 function Show-RaporIcinde { param($Yol) $script:TestAcilanRapor = $Yol }
 function Get-BakimAyarlari { [pscustomobject]@{RaporuOtomatikAc=$false} }
 function Show-Kutu { param($Metin,$Ikon) }
-function Confirm-Kutu { param($Metin, [switch]$Tehlikeli) return [bool]$script:TestConfirm }
+function Confirm-Kutu { param($Metin, [switch]$Tehlikeli) $script:TestOnayMetni=$Metin; return [bool]$script:TestConfirm }
 function Restart-Bilgisayar { throw 'Unexpected restart request.' }
 function Invoke-Guvenli { param([scriptblock]$Blok) & $Blok }
 $Sync = @{Sonuc=$null;Denetlenemedi=$false}
@@ -304,6 +304,34 @@ try {
     $script:TestConfirm = $true; $script:Is = $null
     Start-SurucuKurulumu
     Assert-Test (-not $script:Is) 'Driver install started without a selection.'
+    function Install-IstegeBagliSuruculer($Secilenler) {
+        $script:DriverCalls++
+        if ($Secilenler.Count -ne 2 -or $Secilenler[0].Revizyon -ne 101) { throw 'Incorrect driver selection sent.' }
+        [pscustomobject]@{
+            YenidenBaslat=$true
+            Sonuclar=@(
+                [pscustomobject]@{ Ad='Display A'; Durum='Kuruldu'; Neden='Kurulum tamamlandı.'; YenidenBaslat=$true }
+                [pscustomobject]@{ Ad='Display B'; Durum='Atlandı'; Neden='Paket revizyonu değişti.'; YenidenBaslat=$null }
+            )
+        }
+    }
+    $script:DriverCalls=0
+    $drivers=@(
+        [pscustomobject]@{Id='driver-a';Revizyon=101;Ad='Display A';Uretici='OEM';Yayinci='Publisher';Aygit='Display device';Kurulu='1.2.3';Yeni='2.3.4';Tarih='01.10.2026';MB=12.5}
+        [pscustomobject]@{Id='driver-b';Revizyon=102;Ad='Display B';Uretici='OEM';Kurulu='1.0.0';Yeni='2.0.0'}
+    )
+    Set-SurucuTablosu $drivers
+    foreach ($row in $script:SurucuTablosu.Rows) { $row['Sec']=$true }
+    $script:TestConfirm=$false
+    Start-SurucuKurulumu
+    Assert-Test ($script:DriverCalls -eq 0 -and $script:TestOnayMetni -match 'Display device.*Publisher' -and $script:TestOnayMetni -match '1\.2\.3.*2\.3\.4') 'Driver preview missed metadata or bypassed consent.'
+    $script:TestConfirm=$true
+    Start-SurucuKurulumu
+    Assert-Test ($script:DriverCalls -eq 1 -and $UI.SurucuSonucPanel.Visibility -eq 'Visible' -and
+        $UI.SurucuSonucOzet.Text -match '1 kuruldu.*1 atlandı' -and $UI.SurucuSonucMetni.Text -match 'revizyonu değişti' -and
+        $UI.SurucuYenidenBaslat.Text -match 'gerekiyor') 'Driver outcome, skipped reason or reboot status missing.'
+    Start-SurucuKurulumu
+    Assert-Test ($script:DriverCalls -eq 1) 'Stale driver selection could be installed without a fresh scan.'
     Set-SurucuTablosu @()
     Assert-Test ($UI.SurucuGrid.Items.Count -eq 0 -and $UI.SurucuOzet.Text -match 'yok') 'Empty driver list failed.'
     Set-SurucuUreticisi ([pscustomobject]@{Ad='Dell';Model='XPS 13';Kaynak='Sistem';Sanal=$false;Arac='Dell Command | Update';Adres='https://www.dell.com/support/home'})
