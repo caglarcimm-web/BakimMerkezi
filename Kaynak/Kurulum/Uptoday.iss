@@ -86,7 +86,10 @@ begin
             'Bakım özeti:' + NewLine +
             Space + 'Her bakımdan sonra kısa bir özet (bilgisayar adı, Windows ve program sürümü,' + NewLine +
             Space + 'adım sonuçları, disk doluluğu) geliştiriciye gönderilir. Dosyalarınız gönderilmez.' + NewLine +
-            Space + 'Programda Ayarlar > Bakım özeti bölümünden kapatabilirsiniz.';
+            Space + 'Programda Ayarlar > Bakım özeti bölümünden kapatabilirsiniz.' + NewLine + NewLine +
+            'Hata raporları:' + NewLine +
+            Space + 'Bir sorun çıkarsa kısa bir hata raporu gönderilir (hata kodu ve sürümler).' + NewLine +
+            Space + 'Kişisel bilgileriniz gönderilmez. Ayarlar > Hata raporları''ndan kapatabilirsiniz.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

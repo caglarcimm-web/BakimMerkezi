@@ -8,7 +8,9 @@ function Get-BakimAyarlari {
         RaporuOtomatikAc = $true
         RaporSaklamaGun  = 60
         SeciliAdimlar    = Get-VarsayilanAdimlar
-        HataRaporuIzni  = $false
+        # Hata raporları programı geliştirmek için önemli: varsayılan açık, Ayarlar'dan kapatılabilir.
+        # GitHub Actions'taki test kurulumları gerçek rapor göndermesin.
+        HataRaporuIzni  = ($env:GITHUB_ACTIONS -ne 'true')
         BakimOzetiIzni  = $true    # bakım özeti geliştiriciye gider; Ayarlar'dan kapatılabilir
     }
     $yol = Join-Path $script:Veri 'Ayarlar.json'
@@ -21,10 +23,11 @@ function Get-BakimAyarlari {
             }
             $gun = 0
             if ([int]::TryParse("$($okunan.RaporSaklamaGun)", [ref]$gun)) { $varsayilan.RaporSaklamaGun = [math]::Max(0, [math]::Min(3650, $gun)) }
-            $varsayilan.HataRaporuIzni = ($okunan.HataRaporuIzni -is [bool] -and $okunan.HataRaporuIzni)
+            if ($okunan.HataRaporuIzni -is [bool]) { $varsayilan.HataRaporuIzni = $okunan.HataRaporuIzni }
             if ($okunan.BakimOzetiIzni -is [bool]) { $varsayilan.BakimOzetiIzni = $okunan.BakimOzetiIzni }
         } catch {
-            $varsayilan.BakimOzetiIzni = $false   # dosya var ama okunamıyor: kullanıcının kapattığı gönderim kendiliğinden açılmasın
+            # dosya var ama okunamıyor: kullanıcının kapattığı gönderimler kendiliğinden açılmasın
+            $varsayilan.BakimOzetiIzni = $false; $varsayilan.HataRaporuIzni = $false
         }
     }
     # Arayüz boş seçimi kaydetmez; elle düzenlenmiş veya bozuk liste otomatik bakımı durdurmasın, varsayılana dönsün

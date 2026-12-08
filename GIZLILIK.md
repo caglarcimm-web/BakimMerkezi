@@ -9,7 +9,7 @@ Programın kendisinin yaptığı ağ bağlantıları:
 | `api.github.com` (sürüm denetimi) | Günde en fazla bir kez, ve Ayarlar > Uptoday hakkında > Güncellemeleri denetle | Yalnızca standart HTTP isteği; kişisel veri yok |
 | `github.com` (güncelleme indirme) | Yalnızca kullanıcı "Şimdi güncelle"ye bastığında | Yalnızca indirme isteği |
 | `sentry.io` (bakım özeti) | Her bakım bittiğinde. **Varsayılan: açık**; kurulum sihirbazında bildirilir, Ayarlar > Bakım özeti bölümünden kapatılabilir | Bilgisayar adı, Windows ve program sürümü, seçilen adımlar, adım sonuçlarının metni (ör. güncellenen uygulama adları), süre, sistem diskinin doluluğu. Dosya içerikleri ve kullanıcı adı gönderilmez; rapora IP adresi eklenmez |
-| `sentry.io` (hata raporu) | **Yalnızca kullanıcı Ayarlar'da izin verdiyse** (varsayılan: kapalı) | Hatanın oluştuğu bölüm, hata kodu, Windows ve program sürümü. Ad, dosya yolu veya bilgisayar adı gönderilmez; rapora IP adresi eklenmez |
+| `sentry.io` (hata raporu) | Programda bir hata oluştuğunda. **Varsayılan: açık**; kurulum sihirbazında bildirilir, Ayarlar > Hata raporları bölümünden kapatılabilir | Hatanın oluştuğu bölüm, hata kodu, Windows ve program sürümü. Ad, dosya yolu veya bilgisayar adı gönderilmez; rapora IP adresi eklenmez |
 
 Bakım özetleri yalnızca geliştiricinin bakım sonuçlarını izleyip programı iyileştirmesi için kullanılır, üçüncü kişilerle paylaşılmaz.
 Bakım sırasında Windows'un kendi bileşenleri (Windows Update, Microsoft Defender, `winget`) kendi hizmetlerine bağlanır;
@@ -21,5 +21,5 @@ bu bağlantılar ilgili Microsoft hizmetlerinin gizlilik koşullarına tabidir.
 new releases (at most once a day) and downloads an update from GitHub when the user clicks "Update now".
 After each maintenance run it sends a short summary to Sentry (computer name, Windows and program version, selected steps,
 step result texts, duration, system disk usage) — **on by default and can be turned off in Settings**.
-Anonymous error reports (failing section, error code, versions) are sent **only if the user opts in** (off by default).
+Anonymous error reports (failing section, error code, versions) are sent when an error occurs — **on by default and can be turned off in Settings**.
 No IP address is added to these reports.

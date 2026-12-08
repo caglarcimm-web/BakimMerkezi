@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.6.15
+﻿UPTODAY - Sürüm 5.6.16
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -55,7 +55,7 @@ SAYFALAR
   Donanım      Temel bileşenler; son tarama sonucu yerel olarak saklanır.
   Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
                Bakım özeti (geliştiriciye gider, varsayılan açık, kapatılabilir);
-               isteğe bağlı Sentry hata bildirimi (varsayılan kapalı).
+               hata raporları (varsayılan açık, kapatılabilir).
 
 KLAVYE KISAYOLLARI
   F5           Sistem bilgilerini yenile

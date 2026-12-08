@@ -156,6 +156,7 @@ $modul = Get-Module UptodayMotoru
     function Write-BakimRaporu { throw 'Test rapor hatasi' }
     function Save-SonBakimDurumu { param($Sonuc) }
     function Send-BakimOzeti { param($Sonuc) $false }   # testten hiçbir zaman ağa gönderme
+    function Send-HataRaporu { param($Bolum, $Kod, [switch]$Bekle) $false }
     $script:TestMesajlari = New-Object 'System.Collections.Generic.List[object]'
     $oncekiCikis = $script:Cikis
     try {
@@ -209,7 +210,8 @@ try {
         $oldData=$script:Veri
         try {
             $script:Veri=$dir
-            if ((Get-BakimAyarlari).HataRaporuIzni) { throw 'Telemetry enabled by default.' }
+            if ((Get-BakimAyarlari).HataRaporuIzni -ne ($env:GITHUB_ACTIONS -ne 'true')) { throw 'Error report default is wrong (on for users, off in CI).' }
+            $ayar = Get-BakimAyarlari; $ayar.HataRaporuIzni=$false; Save-BakimAyarlari $ayar
             if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Telemetry sent without consent.' }
             $envelope = (New-HataRaporu -Bolum Test -Kod 123) -split "`n"
             $header = $envelope[0] | ConvertFrom-Json
@@ -237,7 +239,7 @@ try {
             $ayarYolu = Join-Path (Get-VeriKlasoru) 'Ayarlar.json'
             $ayarYedek = [IO.File]::ReadAllText($ayarYolu)
             [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":')
-            if ((Get-BakimAyarlari).BakimOzetiIzni) { throw 'Bozuk ayar dosyasi bakim ozetini acti.' }
+            if ((Get-BakimAyarlari).BakimOzetiIzni -or (Get-BakimAyarlari).HataRaporuIzni) { throw 'Bozuk ayar dosyasi gonderim iznini acti.' }
             [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":"abc","BakimOzetiIzni":false}')
             if ((Get-BakimAyarlari).RaporSaklamaGun -ne 60) { throw 'Gecersiz saklama gunu kabul edildi.' }
             # Bos veya gecersiz adim listesi otomatik bakimi durdurmamali; gecerli secim sirasiyla korunmali
