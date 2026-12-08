@@ -25,7 +25,7 @@ function Invoke-TestSetup {
     }
     $kayit=Get-ItemProperty -LiteralPath $anahtar
     if ($kayit.DisplayVersion -ne $surum -or $kayit.InstallLocation -ine $hedef) { throw 'Uninstall registration incorrect.' }
-    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') + @(Get-ChildItem -LiteralPath (Join-Path $kok 'Program\Arayuz') -Filter '*.ps1' -File | ForEach-Object { "Program\Arayuz\$($_.Name)" })) {
+    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') + @(foreach ($k in 'Arayuz','Motor') { Get-ChildItem -LiteralPath (Join-Path $kok "Program\$k") -Filter '*.ps1' -File | ForEach-Object { "Program\$k\$($_.Name)" } })) {
         if (-not (Test-Path -LiteralPath (Join-Path $hedef $ad) -PathType Leaf)) { throw "Installed file missing: $ad" }
     }
     $v=[version]$surum

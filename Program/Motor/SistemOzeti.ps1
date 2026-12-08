@@ -1,0 +1,236 @@
+﻿# =====================================================================================
+#  Sistem özeti ve sağlık puanı (Genel Bakış ekranı)
+# =====================================================================================
+function Test-YenidenBaslatmaBekliyor {
+    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+    (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+}
+
+# Read current conditions, not the cached inventory. Unknown measurements stay unknown.
+function Get-BakimDurumu {
+    $pilDusuk = $false
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        $guc = [System.Windows.Forms.SystemInformation]::PowerStatus
+        $pilDusuk = ($guc.PowerLineStatus -eq 'Offline' -and -not ($guc.BatteryChargeStatus -band [System.Windows.Forms.BatteryChargeStatus]::NoSystemBattery) -and $guc.BatteryLifePercent -ge 0 -and $guc.BatteryLifePercent -le 0.20)
+    } catch {}
+    $bos = $null
+    try {
+        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction Stop
+        if ($null -ne $disk.FreeSpace -and $disk.Size -gt 0) { $bos = [double]$disk.FreeSpace / 1GB }
+    } catch {}
+    $yeniden = try { [bool](Test-YenidenBaslatmaBekliyor) } catch { $false }
+    [pscustomobject]@{ DusukPil=$pilDusuk; SistemBosGB=$bos; YenidenBaslat=$yeniden }
+}
+
+function Get-BakimAdimiEngeli($Adim,$Durum) {
+    if ($Adim -notin 'WindowsUpdate','Uygulama','GeriYukleme','Onarim','BilesenTemizligi','VirusTarama') { return }
+    if ($Durum.DusukPil) { return 'Pil seviyesi düşük ve bilgisayar prize bağlı değil. Güç bağlayıp yeniden deneyin.' }
+    if ($Durum.YenidenBaslat -and $Adim -in 'WindowsUpdate','Onarim','BilesenTemizligi') { return 'Bekleyen Windows işlemleri var; önce yeniden başlatın.' }
+    if ($null -ne $Durum.SistemBosGB -and $Durum.SistemBosGB -lt 5 -and $Adim -in 'WindowsUpdate','Uygulama','GeriYukleme','Onarim') { return 'Sistem diskinde 5 GB altında boş alan var. Önce yer açın.' }
+}
+
+function Get-DiskAlanDurumu($Harf,$ToplamGB,$BosGB) {
+    if ($null -eq $BosGB -or $null -eq $ToplamGB -or $ToplamGB -le 0 -or $BosGB -lt 0 -or $BosGB -gt $ToplamGB) { return 'Bilinmiyor' }
+    $oran = $BosGB / $ToplamGB
+    if ($Harf -ieq $env:SystemDrive) {
+        if ($BosGB -lt 5) { return 'Kritik' }
+        if ($BosGB -lt 15 -or ($oran -le 0.05 -and $BosGB -lt 30)) { return 'Az' }
+    } else {
+        if ($oran -le 0.05 -and $BosGB -lt 5) { return 'Kritik' }
+        if ($oran -le 0.10 -and $BosGB -lt 15) { return 'Az' }
+    }
+    return 'Normal'
+}
+
+function Get-SistemOzeti {
+    $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    $cpu = Get-CimInstance Win32_Processor -Property Name, Manufacturer -ErrorAction Stop | Select-Object -First 1   # özellik listesi olmadan ~1 sn sürer
+    $cs  = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    if (-not $os -or -not $os.TotalVisibleMemorySize -or -not $os.LastBootUpTime) { throw 'Sistem bilgileri doğrulanamadı.' }
+    $nt  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    $acik = (Get-Date) - $os.LastBootUpTime
+
+    $diskler = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object { $_.Size } | ForEach-Object {
+        $toplam = [double]$_.Size
+        [pscustomobject]@{
+            Harf       = $_.DeviceID
+            Etiket     = $_.VolumeName
+            ToplamGB   = [math]::Round($toplam / 1GB, 0)
+            BosGB      = $(if ($null -ne $_.FreeSpace) { [math]::Round($_.FreeSpace / 1GB, 1) } else { $null })
+            DoluYuzde  = $(if ($null -ne $_.FreeSpace) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) } else { $null })
+        }
+    })
+
+    $fiziksel = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object {
+        $sicaklik = $null; $asinma = $null
+        try {
+            $rc = $_ | Get-StorageReliabilityCounter -ErrorAction Stop
+            if ($rc.Temperature) { $sicaklik = $rc.Temperature }
+            if ("$($_.MediaType)" -eq 'SSD' -and $null -ne $rc.Wear -and $rc.Wear -ge 0 -and $rc.Wear -le 100) { $asinma = $rc.Wear }
+        } catch {}
+        [pscustomobject]@{
+            Ad       = $_.FriendlyName
+            Saglik   = "$($_.HealthStatus)"
+            Tur      = "$($_.MediaType)"
+            BoyutGB  = [math]::Round($_.Size / 1GB, 0)
+            Sicaklik = $sicaklik
+            Asinma   = $asinma
+        }
+    })
+
+    $defAcik = $null; $defImzaGun = $null; $defModu = 'Bilinmiyor'
+    try {
+        $mp = Get-MpComputerStatus -ErrorAction Stop
+        # Başka antivirüs varken Defender pasif çalışır; bu "kapalı" değildir
+        $defModu = if ($mp.AMRunningMode) { "$($mp.AMRunningMode)" } elseif ($null -ne $mp.RealTimeProtectionEnabled) { 'Normal' } else { 'Bilinmiyor' }
+        if ($defModu -eq 'Normal' -and $null -ne $mp.RealTimeProtectionEnabled) { $defAcik = [bool]$mp.RealTimeProtectionEnabled }
+        if ($null -ne $defAcik -and $mp.AntivirusSignatureLastUpdated) { $defImzaGun = [int]((Get-Date) - $mp.AntivirusSignatureLastUpdated).TotalDays }
+    } catch {}
+
+    $ekranKartlari = @(Get-CimInstance Win32_VideoController | ForEach-Object {
+        $tarih = if ($_.DriverDate) { $_.DriverDate.ToString('dd.MM.yyyy') } else { '?' }
+        "$("$($_.Name)".Trim()) (sürücü $tarih)"
+    })
+
+    $isletim = "$($os.Caption)".Replace('Microsoft ', '')
+    if ($nt.DisplayVersion) { $isletim += " $($nt.DisplayVersion)" }
+    $derleme = "$($nt.CurrentBuild)"
+    if ($nt.UBR) { $derleme += ".$($nt.UBR)" }
+
+    $ozet = [pscustomobject]@{
+        Bilgisayar     = $env:COMPUTERNAME
+        Kullanici      = $env:USERNAME
+        Model          = "$($cs.Manufacturer) $($cs.Model)".Trim()
+        Isletim        = $isletim
+        Derleme        = $derleme
+        Islemci        = "$($cpu.Name)".Trim()
+        IslemciUretici = "$($cpu.Manufacturer)"
+        RamGB          = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
+        RamKullanim    = $(if ($null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) { [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100) } else { $null })
+        EkranKartlari  = $ekranKartlari
+        AcikGun        = $acik.Days
+        AcikSaat       = $acik.Hours
+        Diskler        = $diskler
+        FizikselDisk   = $fiziksel
+        DefenderAcik   = $defAcik
+        DefenderModu   = $defModu
+        DefenderImzaGun = $defImzaGun
+        YenidenBaslat  = Test-YenidenBaslatmaBekliyor
+        SonBakim       = Get-SonBakimDurumu
+        Haftalik       = Get-HaftalikBakim
+        Puan           = 100
+        Oneriler       = @()
+    }
+    Set-SaglikPuani $ozet
+    return $ozet
+}
+
+function Set-SaglikPuani($o) {
+    $puan = 100
+    $oneri = New-Object System.Collections.Generic.List[string]
+
+    foreach ($d in $o.FizikselDisk) {
+        # 'Unknown' (RAID, USB köprüsü, sanal disk) arıza değildir
+        if ("$($d.Saglik)" -in 'Warning', 'Unhealthy') { $puan -= 40; $oneri.Add("Disk sorunlu görünüyor: $($d.Ad). Hemen yedek alın.") }
+        if ($d.Sicaklik -ge 70) { $puan -= 10; $oneri.Add("$($d.Ad) çok sıcak ($($d.Sicaklik)°C). Kasa havalandırmasını kontrol edin.") }
+        if ($d.Tur -eq 'SSD' -and $null -ne $d.Asinma -and $d.Asinma -ge 80 -and $d.Asinma -le 100) { $puan -= 15; $oneri.Add("$($d.Ad) ömrünün sonuna yaklaşıyor (%$($d.Asinma) aşınma).") }
+    }
+    foreach ($d in $o.Diskler) {
+        $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
+        if ($alan -eq 'Kritik') { $puan -= 15; $oneri.Add("$($d.Harf) sürücüsünde kritik boş alan: $($d.BosGB) GB.") }
+        elseif ($alan -eq 'Az') { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor ($($d.BosGB) GB boş).") }
+    }
+    if ($o.DefenderAcik -eq $false) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
+    if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
+    if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
+    if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) { $oneri.Add('Anlık bellek kullanımı yüksek. Görev Yöneticisi üzerinden kullanılan uygulamaları kontrol edin.') }
+    # Bakım tarihi ve çalışma süresi tek başına sistem arızası değildir.
+    if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) { $oneri.Add("Son bakımda $($o.SonBakim.Hata) hata bulundu. Raporu inceleyin.") }
+
+    $o.Puan = [math]::Max(0, [math]::Min(100, $puan))
+    $o.Oneriler = @($oneri)
+}
+
+# Donanim ozeti ayrintilari istege bagli okunur; kimlik ve seri numaralari kaydedilmez.
+function New-DonanimSatiri([string]$Ad, [object[]]$Bilgiler) {
+    $parcalar = @($Bilgiler | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^(Unknown|Not Specified|To Be Filled By O\.E\.M\.)$' })
+    [pscustomobject]@{ Ad = if ($Ad.Trim()) { $Ad.Trim() } else { 'Model bilgisi alınamadı' }; Bilgi = ($parcalar -join ' · ') }
+}
+
+function Get-DonanimKategori {
+    param([string]$Baslik,[scriptblock]$Oku,[scriptblock]$Donustur)
+    $ErrorActionPreference = 'Stop'
+    try {
+        $kayitlar = @(& $Oku | ForEach-Object { & $Donustur $_ })
+        [pscustomobject]@{ Baslik=$Baslik; Kayitlar=$kayitlar; Durum=if ($kayitlar.Count) { 'Tamam' } else { 'Bulunamadı' } }
+    } catch { [pscustomobject]@{ Baslik=$Baslik; Kayitlar=@(); Durum='Doğrulanamadı' } }
+}
+
+function Get-DonanimAyrintilari {
+    Get-DonanimKategori 'Anakart' { Get-CimInstance Win32_BaseBoard -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.Manufacturer) $($d.Product)" @($(if ($d.Version) { "Revizyon: $($d.Version)" }))
+    }
+    Get-DonanimKategori 'BIOS / UEFI' { Get-CimInstance Win32_BIOS -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.Manufacturer) $($d.SMBIOSBIOSVersion)" @($(if ($d.ReleaseDate -is [datetime]) { "Yayın: $($d.ReleaseDate.ToString('dd.MM.yyyy'))" }))
+    }
+    Get-DonanimKategori 'İşlemci' { Get-CimInstance Win32_Processor -Property Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed, SocketDesignation -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.Name)" @($(if ($d.NumberOfCores) { "$($d.NumberOfCores) çekirdek" }),$(if ($d.NumberOfLogicalProcessors) { "$($d.NumberOfLogicalProcessors) mantıksal işlemci" }),$(if ($d.MaxClockSpeed) { ('{0:N2} GHz (bildirilen azami hız)' -f ($d.MaxClockSpeed/1000)) }),$d.SocketDesignation)
+    }
+    Get-DonanimKategori 'RAM modülleri' { Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop } {
+        param($d)
+        $tip = @{20='DDR';21='DDR2';24='DDR3';26='DDR4';30='LPDDR4';34='DDR5';35='LPDDR5'}[[int]$d.SMBIOSMemoryType]
+        New-DonanimSatiri "$($d.DeviceLocator) $($d.Manufacturer) $($d.PartNumber)" @($(if ($d.Capacity) { ('{0:N1} GB' -f ($d.Capacity/1GB)) }),$tip,$(if ($d.ConfiguredClockSpeed) { "$($d.ConfiguredClockSpeed) (Windows yapılandırılmış hız bilgisi)" } elseif ($d.Speed) { "$($d.Speed) (bildirilen hız)" }))
+    }
+    Get-DonanimKategori 'Ekran kartları' { Get-CimInstance Win32_VideoController -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.Name)" @($(if ($d.DriverVersion) { "Sürücü: $($d.DriverVersion)" }),$(if ($d.CurrentHorizontalResolution -and $d.CurrentVerticalResolution) { "$($d.CurrentHorizontalResolution) × $($d.CurrentVerticalResolution)" }),$(if ($d.CurrentRefreshRate -gt 0 -and $d.CurrentRefreshRate -lt 1000) { "$($d.CurrentRefreshRate) Hz" }))
+    }
+    $diskKategori = Get-DonanimKategori 'Fiziksel depolama' { Get-PhysicalDisk -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.FriendlyName)" @($(if ($d.Size) { ('{0:N1} GB' -f ($d.Size/1GB)) }),$d.MediaType,$d.BusType,$(if ($d.FirmwareVersion) { "Firmware: $($d.FirmwareVersion)" }))
+    }
+    if ($diskKategori.Durum -ne 'Tamam') {
+        $diskKategori = Get-DonanimKategori 'Fiziksel depolama' { Get-CimInstance Win32_DiskDrive -ErrorAction Stop } {
+            param($d) New-DonanimSatiri "$($d.Model)" @($(if ($d.Size) { ('{0:N1} GB' -f ($d.Size/1GB)) }),$(if ($d.FirmwareRevision) { "Firmware: $($d.FirmwareRevision)" }))
+        }
+    }
+    $diskKategori
+    Get-DonanimKategori 'Monitörler' { Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction Stop | Where-Object Active } {
+        param($d)
+        $model = -join ($d.UserFriendlyName | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ })
+        $uretici = -join ($d.ManufacturerName | Where-Object { $_ -gt 0 } | ForEach-Object { [char]$_ })
+        New-DonanimSatiri $model @($uretici,$(if ($d.YearOfManufacture) { "Üretim yılı: $($d.YearOfManufacture)" }))
+    }
+    Get-DonanimKategori 'Ağ bağdaştırıcıları' { Get-CimInstance Win32_NetworkAdapter -Filter 'PhysicalAdapter=True' -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.Name)" @($d.Manufacturer,$(if ($d.Speed -gt 0 -and $d.Speed -lt 1000000000000) { ('{0:N0} Mbps (bildirilen bağlantı)' -f ($d.Speed/1000000)) }))
+    }
+    Get-DonanimKategori 'Ses aygıtları' { Get-CimInstance Win32_SoundDevice -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.Name)" @($d.Manufacturer)
+    }
+    Get-DonanimKategori 'Pil' { Get-CimInstance Win32_Battery -ErrorAction Stop } {
+        param($d) New-DonanimSatiri "$($d.Name)" @($(if ($null -ne $d.EstimatedChargeRemaining -and $d.EstimatedChargeRemaining -le 100) { "%$($d.EstimatedChargeRemaining) şarj" }))
+    }
+}
+
+function Get-DonanimKaydi {
+    try {
+        $yol = Join-Path $script:Veri 'Donanim.json'
+        if (-not (Test-Path -LiteralPath $yol -PathType Leaf)) { return }
+        $kayit = Get-Content -LiteralPath $yol -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($kayit.Sema -ne 1 -or -not $kayit.Liste -or -not $kayit.Tarih) { return }
+        [void][datetime]::Parse($kayit.Tarih)
+        $kayit
+    } catch { return }
+}
+
+function Save-DonanimKaydi($Liste) {
+    $kayit = [pscustomobject]@{ Sema=1; Tarih=(Get-Date).ToString('o'); Liste=@($Liste) }
+    $yol = Join-Path $script:Veri 'Donanim.json'
+    $gecici = Join-Path $script:Veri ('Donanim-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        $kayit | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $gecici -Encoding UTF8 -ErrorAction Stop
+        if ([IO.File]::Exists($yol)) { [IO.File]::Replace($gecici,$yol,[NullString]::Value) } else { [IO.File]::Move($gecici,$yol) }
+    } finally {
+        if ([IO.File]::Exists($gecici)) { [IO.File]::Delete($gecici) }
+    }
+    $kayit
+}

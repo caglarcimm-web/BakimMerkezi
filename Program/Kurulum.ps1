@@ -70,9 +70,9 @@ function Close-AcikProgram {
     return $true
 }
 
-# Arayuz.ps1 ve sayfa dosyalarının yüklediği (. (Join-Path $PSScriptRoot 'X.ps1')) dosya adları
-function Get-ArayuzParcalari([string]$Klasor) {
-    $adlar = foreach ($b in Get-ChildItem -LiteralPath $Klasor -Filter '*.ps1' -File) {
+# Klasördeki betiklerin (Arayuz.ps1, UptodayMotoru.psm1 ve parçaları) yüklediği (. (Join-Path $PSScriptRoot 'X.ps1')) dosya adları
+function Get-YuklenenParcalar([string]$Klasor) {
+    $adlar = foreach ($b in Get-ChildItem -LiteralPath $Klasor -File | Where-Object { $_.Extension -in '.ps1','.psm1' }) {
         foreach ($m in [regex]::Matches([IO.File]::ReadAllText($b.FullName), "\.\s*\(Join-Path\s+\`$PSScriptRoot\s+'([^']+)'\)")) { $m.Groups[1].Value }
     }
     @($adlar | Sort-Object -Unique)
@@ -165,8 +165,10 @@ try {
     foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
     }
-    foreach ($parca in Get-ArayuzParcalari (Join-Path $kaynak 'Program\Arayuz')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $kaynak "Program\Arayuz\$parca") -PathType Leaf)) { throw "Kurulum dosyası eksik: Program\Arayuz\$parca. Zip içindeki tüm dosyaları birlikte çıkarın." }
+    foreach ($klasor in 'Program\Arayuz', 'Program\Motor') {
+        foreach ($parca in Get-YuklenenParcalar (Join-Path $kaynak $klasor)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $kaynak "$klasor\$parca") -PathType Leaf)) { throw "Kurulum dosyası eksik: $klasor\$parca. Zip içindeki tüm dosyaları birlikte çıkarın." }
+        }
     }
     if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
 

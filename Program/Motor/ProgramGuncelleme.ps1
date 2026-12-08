@@ -1,0 +1,80 @@
+﻿# --- Güncelleme denetimi -----------------------------------------------------------------
+# GitHub deposu ("kullanıcı/depo"). Boşsa denetim yapılmaz. Sürümler GitHub Releases'ta
+# "v4.3" gibi etiketlerle yayımlanır; program yeni sürümü kendisi indirip doğrular ve kurar.
+$script:GuncellemeKaynagi = 'caglarcimm-web/BakimMerkezi'
+# Depo "Uptoday" adına taşınınca GitHub eski adresi yönlendirir ve indirme adresleri yeni adla gelir; ikisi de kabul edilir
+$script:GuncellemeDepolari = @('caglarcimm-web/BakimMerkezi', 'caglarcimm-web/Uptoday')
+function Get-GuncellemeKaynagi { $script:GuncellemeKaynagi }
+
+# '5.5' ile 'v5.5.0' eşit sayılsın ([version]'5.5.0' -gt '5.5' doğru döner)
+function ConvertTo-UcParcaliSurum([string]$Metin) {
+    $v = "$Metin".Trim().TrimStart('v', 'V') -as [version]
+    if (-not $v) { return $null }
+    [version]::new($v.Major, $v.Minor, [math]::Max(0, $v.Build))
+}
+function Get-YeniSurum {
+    param([switch]$Zorla)
+    if (-not $script:GuncellemeKaynagi) { return $null }
+    $kayit = Join-Path $script:Veri 'GuncellemeDenetimi.json'
+    if (-not $Zorla -and (Test-Path $kayit)) {
+        $eski = try { Get-Content $kayit -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
+        $eskiTarih = if ($eski) { "$($eski.Tarih)" -as [datetime] } else { $null }
+        if ($eskiTarih -and $eskiTarih -gt (Get-Date).AddDays(-1)) {   # günde bir kez
+            # Kayıt eski sürümdeyken yazılmış olabilir: program o arada güncellendiyse "yeni sürüm var" deme
+            if ($eski.Sonuc -and (ConvertTo-UcParcaliSurum $eski.Sonuc.Surum) -gt (ConvertTo-UcParcaliSurum $script:Surum)) { return $eski.Sonuc }
+            return $null
+        }
+    }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $r = Invoke-RestMethod -Uri "https://api.github.com/repos/$script:GuncellemeKaynagi/releases/latest" -UserAgent 'Uptoday' -TimeoutSec 8 -ErrorAction Stop
+    $yeni = ConvertTo-UcParcaliSurum $r.tag_name
+    $sonuc = $null
+    if ($yeni -and $yeni -gt (ConvertTo-UcParcaliSurum $script:Surum)) {
+        $etiketSurumu = "$($r.tag_name)".TrimStart('v','V')
+        $zipler = @($r.assets | Where-Object { $_.name -eq "Uptoday-$etiketSurumu.zip" })
+        if ($zipler.Count -ne 1 -or "$($zipler[0].digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw 'Yeni sürümün doğrulanabilir güncelleme paketi henüz hazır değil.' }
+        $zip = $zipler[0]
+        $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
+                                    ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }
+    }
+    try { @{ Tarih = (Get-Date).ToString('s'); Sonuc = $sonuc } | ConvertTo-Json -Depth 3 | Set-Content $kayit -Encoding UTF8 } catch {}
+    return $sonuc
+}
+# Yeni sürümü indirir, doğrular ve geçici klasöre açar; kurulum betiğinin yolunu döndürür.
+# Kurulumu ayrı bir işlem yapar (Kurulum.ps1 -Sessiz): bu program kapanınca dosyaları değiştirir ve yeniden açar.
+function Get-GuncellemePaketi {
+    param([Parameter(Mandatory)]$Yeni)
+    $adres = [uri]"$($Yeni.ZipAdres)"
+    # Yalnızca GitHub'dan, bu programın kendi deposundan indir
+    if ($adres.Scheme -ne 'https' -or $adres.Host -ne 'github.com' -or
+        -not ($script:GuncellemeDepolari | Where-Object { $adres.AbsolutePath.StartsWith("/$_/releases/download/", [StringComparison]::OrdinalIgnoreCase) })) {
+        throw "Güncelleme dosyası beklenmeyen bir adreste: $adres"
+    }
+    if ($Yeni.ZipOzet -notmatch '^[0-9a-fA-F]{64}$') { throw 'Güncelleme dosyasının doğrulama özeti (SHA-256) yok; güvenlik için otomatik kurulmadı.' }
+
+    $klasor = Join-Path $script:Veri ('Guncelleme-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $klasor -ErrorAction Stop | Out-Null
+    $zip = Join-Path $klasor 'paket.zip'
+    Bilgi "İndiriliyor: Uptoday $($Yeni.Surum)"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $eskiIlerleme = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirmeyi çok yavaşlatır
+    try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'Uptoday' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }
+    finally { $ProgressPreference = $eskiIlerleme }
+
+    $ozet = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+    if ($ozet -ne $Yeni.ZipOzet.ToUpperInvariant()) { Remove-Item -LiteralPath $zip -Force; throw 'İndirilen dosya doğrulanamadı (SHA-256 eşleşmedi). Güncelleme kurulmadı.' }
+    Tamam 'İndirilen dosya doğrulandı.'
+
+    $acik = Join-Path $klasor 'dosyalar'
+    Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force -ErrorAction Stop
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\Uptoday.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
+        if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw "Güncelleme paketi eksik: $gerekli" }
+    }
+    $surum = ConvertTo-UcParcaliSurum $Yeni.Surum
+    $motorMetni = Get-Content -LiteralPath (Join-Path $acik 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8 -ErrorAction Stop
+    if (-not $surum -or $motorMetni -notmatch '\$script:Surum\s*=\s*''([^'']+)''' -or (ConvertTo-UcParcaliSurum $Matches[1]) -ne $surum) { throw 'Güncelleme paketinin sürümü uyuşmuyor.' }
+    $beklenen = '{0}.{1}.{2}.0' -f $surum.Major,$surum.Minor,$surum.Build
+    if ((Get-Item -LiteralPath (Join-Path $acik 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Güncelleme EXE sürümü uyuşmuyor.' }
+    Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+    return (Join-Path $acik 'Program\Kurulum.ps1')
+}

@@ -1,0 +1,70 @@
+﻿# --- Haftalık zamanlanmış bakım ---------------------------------------------------------
+function Get-HaftalikBakim {
+    param([string]$GorevAdi = $script:GorevAdi)
+    # Görev Zamanlayıcı COM nesnesi Get-ScheduledTask'tan ~20 kat hızlı (Ayarlar sayfası donmasın); hata olursa eski yola düş
+    try {
+        $servis = New-Object -ComObject Schedule.Service
+        $servis.Connect()
+        $gorev = try { $servis.GetFolder('\').GetTask($GorevAdi) } catch { $null }
+        if (-not $gorev) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
+        $tetik = $null
+        foreach ($x in $gorev.Definition.Triggers) { $tetik = $x; break }
+        $saat = $null
+        try { $saat = ([datetime]$tetik.StartBoundary).ToString('HH:mm') } catch {}
+        $gun = $null
+        try {
+            $maske = [int]$tetik.DaysOfWeek
+            for ($i = 0; $i -lt 7; $i++) { if ($maske -band (1 -shl $i)) { $gun = [System.DayOfWeek]$i; break } }
+        } catch {}
+        $sonraki = $gorev.NextRunTime
+        if ($sonraki -isnot [datetime] -or $sonraki.Year -lt 2000) { $sonraki = $null }
+        return [pscustomobject]@{ Kurulu = $true; Sonraki = $sonraki; Gun = $gun; Saat = $saat }
+    } catch {}
+    $g = Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue
+    if (-not $g) { return [pscustomobject]@{ Kurulu = $false; Sonraki = $null; Gun = $null; Saat = $null } }
+    $bilgi = $g | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
+    $tetik = @($g.Triggers)[0]
+    $saat = $null
+    try { $saat = ([datetime]$tetik.StartBoundary).ToString('HH:mm') } catch {}
+    $gun = $null   # DaysOfWeek bit maskesidir: Pazar=1, Pazartesi=2, Salı=4 ...
+    try {
+        $maske = [int]$tetik.DaysOfWeek
+        for ($i = 0; $i -lt 7; $i++) { if ($maske -band (1 -shl $i)) { $gun = [System.DayOfWeek]$i; break } }
+    } catch {}
+    [pscustomobject]@{ Kurulu = $true; Sonraki = $bilgi.NextRunTime; Gun = $gun; Saat = $saat }
+}
+
+function Set-HaftalikBakim {
+    param([Parameter(Mandatory)][System.DayOfWeek]$Gun, [Parameter(Mandatory)][string]$Saat, [Parameter(Mandatory)][string]$BetikYolu)
+    $zaman = [datetime]::ParseExact($Saat.Trim().PadLeft(5, '0'), 'HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+    # Program kuruluysa görev her zaman korumalı kurulum klasöründeki kopyayı çalıştırsın
+    $kurulu = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' -ErrorAction SilentlyContinue).InstallLocation
+    $beklenen = Join-Path $env:ProgramFiles 'Uptoday'
+    if (-not $kurulu -or $kurulu.TrimEnd('\') -ine $beklenen -or -not (Test-Path -LiteralPath (Join-Path $beklenen 'Program\Uptoday.ps1') -PathType Leaf)) {
+        throw 'Haftalık bakım için Uptoday önce Program Files klasörüne kurulmalıdır.'
+    }
+    $BetikYolu = Join-Path $beklenen 'Program\Uptoday.ps1'
+    $eylem = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$BetikYolu`" -Otomatik"
+    $tetik = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Gun -At $zaman
+    $ayar  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+    $kim   = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-544' -RunLevel Highest   # oturum açmış herhangi bir yönetici
+    Register-ScheduledTask -TaskName $script:GorevAdi -Action $eylem -Trigger $tetik -Settings $ayar -Principal $kim `
+        -Description 'Uptoday - haftalık tam bakım' -Force -ErrorAction Stop | Out-Null
+}
+
+function Remove-HaftalikBakim {
+    foreach ($g in $script:GorevAdi, 'Bilgisayar Bakim Araci') { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction SilentlyContinue }
+}
+
+# --- Windows bildirimi (otomatik bakım bitince) ------------------------------------------
+function Show-WindowsBildirimi {
+    param([string]$Baslik, [string]$Metin)
+    try {
+        $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$([Security.SecurityElement]::Escape($Baslik))</text><text>$([Security.SecurityElement]::Escape($Metin))</text></binding></visual></toast>")
+        $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    } catch {}
+}

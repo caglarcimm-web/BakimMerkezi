@@ -407,14 +407,16 @@ try {
 }
 Write-Host 'Installer staging and rollback passed.'
 # Arayüz klasöründeki her betik yüklenmeli ve yüklenen her betik pakette bulunmalı (kurulum bu listeyi kullanır)
-$parcaFn = $kurulumAst.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ArayuzParcalari'},$true)
-if (-not $parcaFn) { throw 'Installer UI file discovery missing.' }
+$parcaFn = $kurulumAst.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-YuklenenParcalar'},$true)
+if (-not $parcaFn) { throw 'Installer file discovery missing.' }
 . ([scriptblock]::Create($parcaFn.Extent.Text))
-$arayuzKlasoru = Join-Path $kok 'Program\Arayuz'
-$yuklenen = Get-ArayuzParcalari $arayuzKlasoru
-$mevcut = @(Get-ChildItem -LiteralPath $arayuzKlasoru -Filter '*.ps1' -File | Where-Object Name -ne 'Arayuz.ps1' | ForEach-Object Name | Sort-Object)
-if ($yuklenen.Count -lt 10 -or (Compare-Object $yuklenen $mevcut)) { throw "UI file list mismatch. Loaded: $($yuklenen -join ', ') Present: $($mevcut -join ', ')" }
-Write-Host 'UI page files discovered.'
+foreach ($k in @(@('Program\Arayuz','Arayuz.ps1',10), @('Program\Motor','UptodayMotoru.psm1',14))) {
+    $klasor = Join-Path $kok $k[0]
+    $yuklenen = Get-YuklenenParcalar $klasor
+    $mevcut = @(Get-ChildItem -LiteralPath $klasor -Filter '*.ps1' -File | Where-Object Name -ne $k[1] | ForEach-Object Name | Sort-Object)
+    if ($yuklenen.Count -lt $k[2] -or (Compare-Object $yuklenen $mevcut)) { throw "File list mismatch in $($k[0]). Loaded: $($yuklenen -join ', ') Present: $($mevcut -join ', ')" }
+}
+Write-Host 'UI and engine part files discovered.'
 $updateTest=Join-Path ([IO.Path]::GetTempPath()) ('UptodayUpdate-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($updateTest)
 try {
