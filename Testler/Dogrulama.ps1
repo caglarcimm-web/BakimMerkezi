@@ -71,17 +71,57 @@ Write-Host 'Adaptive maintenance conditions passed.'
     if ((ConvertTo-KuruluProgram $surucu 'Bilgisayar').Yontem -ne 'Korunuyor') { throw 'Hardware software exposed for removal.' }
     $script:TestInstalled=$program
     $script:TestUninstallCalls=0
+    $script:TestUninstallMode='Success'
+    function Get-Item {
+        [CmdletBinding()]param($LiteralPath)
+        if ($LiteralPath -ne $program.Kimlik) { throw 'Unexpected registry lookup.' }
+        switch ($script:TestUninstallMode) {
+            'Denied' { Write-Error 'Registry unreadable' -Category PermissionDenied }
+            'Present' { [pscustomobject]@{SystemComponent=1} }
+            'Reboot' { [pscustomobject]@{SystemComponent=1} }
+            default { Write-Error 'Registry entry missing' -Category ObjectNotFound }
+        }
+    }
     function Get-KuruluProgramlar { [pscustomobject]@{Liste=@($script:TestInstalled | Where-Object { $_ });Kismi=$false} }
     function Start-Process {
         [CmdletBinding()]param($FilePath,$ArgumentList,[switch]$Wait,[switch]$PassThru)
         if ($FilePath -ne (Join-Path $env:SystemRoot 'System32\msiexec.exe') -or ($ArgumentList -join ' ') -ne '/x {12345678-1234-1234-1234-123456789012} /norestart') { throw 'Unexpected installer command.' }
         $script:TestUninstallCalls++; $script:TestInstalled=$null
-        [pscustomobject]@{ExitCode=0}
+        [pscustomobject]@{ExitCode=if($script:TestUninstallMode -eq 'Reboot'){3010}elseif($script:TestUninstallMode -eq 'Cancel'){1602}else{0}}
     }
-    if ((Remove-KuruluProgram ([pscustomobject]@{Kimlik='Different';Ad=$program.Ad;Surum=$program.Surum})) -ne 'Dogrulanamadi' -or $script:TestUninstallCalls) { throw 'Unverified app removal accepted.' }
-    if ((Remove-KuruluProgram $program) -ne 'Tamam' -or $script:TestUninstallCalls -ne 1) { throw 'Validated MSI removal flow failed.' }
+    if ((Remove-KuruluProgram ([pscustomobject]@{Kimlik='Different';Ad=$program.Ad;Surum=$program.Surum})).Durum -ne 'Dogrulanamadi' -or $script:TestUninstallCalls) { throw 'Unverified app removal accepted.' }
+    $changed = $program.PSObject.Copy()
+    $changed.Yayinci = 'Different publisher'
+    if ((Remove-KuruluProgram $changed).Durum -ne 'Dogrulanamadi' -or $script:TestUninstallCalls) { throw 'Changed publisher accepted after confirmation.' }
+    if ((Remove-KuruluProgram $program).Durum -ne 'Tamam' -or $script:TestUninstallCalls -ne 1) { throw 'Validated MSI removal flow failed.' }
+    $cases = @{Present='KayitDuruyor'; Denied='Dogrulanamadi'; Reboot='YenidenBaslat'; Cancel='Iptal'}
+    foreach ($mode in $cases.Keys) {
+        $script:TestInstalled = $program
+        $script:TestUninstallMode = $mode
+        $r = Remove-KuruluProgram $program
+        if ($r.Durum -ne $cases[$mode] -or $r.YenidenBaslat -ne ($mode -eq 'Reboot')) { throw "Unexpected removal verification for $mode." }
+    }
+    function Get-AppxPackage { [pscustomobject]@{ PackageFullName='Fixture_2'; PackageFamilyName='Fixture_abc' } }
+    if (-not (Test-KuruluProgramKaydi @{ Yontem='Store'; Pfn='Fixture_abc'; Paket='Fixture_1' })) { throw 'Updated Store package family was not detected.' }
 }
 Write-Host 'Installed application inventory and mocked uninstall passed.'
+& (Get-Module UptodayMotoru) {
+    function Find-ProgramKalintiKlasorleri($Aranan) {
+        [pscustomobject]@{ Kismi=$true; Liste=@(
+            [pscustomobject]@{ Ad='Fixture'; Konum='C:\Fixture'; Bilgi='10 MB' }
+            [pscustomobject]@{ Ad='Fixture Cache'; Konum='C:\Fixture Cache'; Bilgi='1 MB' }
+        ) }
+    }
+    function Get-Item {
+        [CmdletBinding()]param($LiteralPath,[switch]$Force)
+        if ($LiteralPath -ne 'c:\fixture') { throw 'Unexpected residue lookup.' }
+        [pscustomobject]@{ Name='fixture'; FullName='c:\fixture'; Attributes=[IO.FileAttributes]::Directory }
+    }
+    $r = Find-KaldirmaKalintilari ([pscustomobject]@{ Ad='Fixture'; Yontem='MSI'; KurulumYolu='c:\fixture' })
+    if (-not $r.Kismi -or $r.Liste.Count -ne 2 -or $r.Liste[0].Neden -notmatch 'kayıtlı kurulum yolu' -or
+        $r.Liste[1].Neden -notmatch 'adıyla eşleşen') { throw 'Removal review lost its evidence, deduplication or partial state.' }
+}
+Write-Host 'Read-only uninstall residue review passed.'
 Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | ForEach-Object {
     $t = $null; $e = $null
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)

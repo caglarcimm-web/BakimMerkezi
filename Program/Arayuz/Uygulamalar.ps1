@@ -117,33 +117,55 @@ function Start-KuruluKalinti {
 
 function Start-KuruluKaldir {
     if ($script:Is -or $script:FarkliHesap) { return }
-    $p=$UI.KuruluGrid.SelectedItem
+    $p = $UI.KuruluGrid.SelectedItem
     if (-not $p -or $p.Yontem -notin 'MSI','Store') { return }
-    if (-not (Confirm-Kutu -Tehlikeli "'$($p.Ad)' kaldırılacak. Uygulama verileri de kaybolabilir. İşlem geri alınamayabilir. Devam edilsin mi?")) { return }
-    $UI.KuruluOzet.Text="Kaldırılıyor: $($p.Ad)"
+    $yayinci = if ($p.Yayinci) { $p.Yayinci } else { 'Bilinmiyor' }
+    $surum = if ($p.Surum) { $p.Surum } else { 'Bilinmiyor' }
+    $yontem = if ($p.Yontem -eq 'MSI') { 'Windows Installer (MSI, bilgisayar genelinde)' } else { 'Microsoft Store (yalnızca bu kullanıcı)' }
+    $onay = "Uygulama: $($p.Ad)`nYayıncı: $yayinci`nSürüm: $surum`nKaldırma yöntemi: $yontem`n`nKaldırıcı uygulama verilerini de silebilir. Devam edilsin mi?"
+    if (-not (Confirm-Kutu -Tehlikeli $onay)) { return }
+
+    $UI.KuruluSonucPanel.Visibility = 'Collapsed'
+    $UI.KuruluOzet.Text = "Kaldırılıyor: $($p.Ad)"
     [void](Start-Is -Baslik 'Uygulama kaldırılıyor' -Parametre $p -Kod {
-        $durum=Remove-KuruluProgram $P
-        $envanter=Get-KuruluProgramlar
-        $kalintilar=@(); $kalintiHata=$false
-        if ($durum -eq 'Tamam' -and $P.Ad.Length -ge 3) {
-            try { $kalintilar=@(Find-ProgramKalinti -Aranan $P.Ad) }
-            catch { $kalintiHata=$true }
+        $sonuc = Remove-KuruluProgram $P
+        $envanter = try { Get-KuruluProgramlar } catch { $null }
+        $kalintilar = if ($sonuc.Durum -eq 'Tamam') {
+            try { Find-KaldirmaKalintilari $sonuc.Uygulama } catch { [pscustomobject]@{ Liste=@(); Kismi=$true } }
         }
-        $Sync.Sonuc=[pscustomobject]@{Durum=$durum;Envanter=$envanter;Kalintilar=$kalintilar;Ad=$P.Ad;KalintiHata=$kalintiHata}
+        $Sync.Sonuc = [pscustomobject]@{ Islem=$sonuc; Ad=$P.Ad; Envanter=$envanter; Kalintilar=$kalintilar }
     } -Bitince {
         if (-not $Sync.Sonuc) { return }
-        $r=$Sync.Sonuc
-        Set-KuruluTablosu $r.Envanter
-        if ($r.Durum -eq 'Tamam') {
-            $script:SonArama=$r.Ad; $script:SonTaramaTuru='Arama'; $UI.AramaKutusu.Text=$r.Ad
-            $UI.MenuArac.IsChecked=$true
-            $UI.AracSekmeKalinti.IsSelected=$true
-            Set-AramaTablosu $r.Kalintilar
-            $UI.AramaGrid.BringIntoView()
-            if ($r.KalintiHata) { Show-Kutu "Uygulama kaldırıldı ancak kalıntı taraması tamamlanamadı. Yeniden tarayabilirsiniz." 'Warning' }
-            else { Show-Kutu "Uygulama kaldırıldı. Kalıntı incelemesi tamamlandı; hiçbir kalıntı otomatik silinmedi." }
-        } elseif ($r.Durum -eq 'Iptal') { Show-Kutu 'Kaldırma iptal edildi.' }
-        else { Show-Kutu "Kaldırma doğrulanamadı ($($r.Durum)). Listeyi yenileyip kontrol edin." 'Warning' }
+        $r = $Sync.Sonuc
+        if ($r.Envanter) { Set-KuruluTablosu $r.Envanter }
+        else { $UI.KuruluOzet.Text = 'Kurulu uygulama listesi yenilenemedi. Tara / Yenile düğmesine basın.' }
+        $durum = switch ($r.Islem.Durum) {
+            'Tamam' { 'Kaldırıldığı doğrulandı' }
+            'Iptal' { 'Kaldırma iptal edildi' }
+            'YenidenBaslat' { 'Yeniden başlatma bekleniyor' }
+            'KayitDuruyor' { 'Uygulama kaydı hâlâ var' }
+            'Hata' { 'Kaldırma başarısız' }
+            default { 'Kaldırma doğrulanamadı' }
+        }
+        $UI.KuruluSonucBaslik.Text = "$($r.Ad) · $durum"
+        $UI.KuruluSonucNedeni.Text = $r.Islem.Neden
+        if ($r.Islem.Durum -eq 'Tamam' -and $r.Islem.YenidenBaslat) {
+            $UI.KuruluSonucNedeni.Text += ' Windows Installer yeniden başlatma istiyor.'
+        }
+        $adaylar = @($r.Kalintilar.Liste | Where-Object { $_ })
+        $UI.KuruluKalintiGrid.ItemsSource = $adaylar
+        $UI.KuruluKalintiGrid.Visibility = if ($adaylar.Count) { 'Visible' } else { 'Collapsed' }
+        $UI.KuruluSonucKalinti.Visibility = if ($r.Kalintilar) { 'Visible' } else { 'Collapsed' }
+        if ($r.Kalintilar) {
+            $UI.KuruluSonucKalinti.Header = if ($adaylar.Count) { "Kalan dosya ve klasör adayları ($($adaylar.Count))" } else { 'Kalan dosya ve klasör incelemesi' }
+            $UI.KuruluSonucKalinti.IsExpanded = $true
+            $UI.KuruluKalintiOzet.Text = if ($r.Kalintilar.Kismi) {
+                'Bazı konumlar taranamadı. Görünen adaylar incelenebilen konumlardan geliyor.'
+            } elseif ($adaylar.Count) {
+                'Bu konumlar inceleme amacıyla listelendi. Uptoday bu adayları otomatik silmedi.'
+            } else { 'Kontrol edilen konumlarda kalıntı adayı bulunmadı.' }
+        }
+        $UI.KuruluSonucPanel.Visibility = 'Visible'
     })
 }
 

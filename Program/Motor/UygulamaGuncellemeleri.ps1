@@ -129,7 +129,7 @@ function ConvertTo-KuruluProgram($Kayit,[string]$Kapsam) {
     $msi = $Kapsam -eq 'Bilgisayar' -and $Kayit.WindowsInstaller -eq 1 -and $Kayit.PSChildName -match '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$'
     $korunan = $Kayit.NoRemove -eq 1 -or (Test-Desenle "$($Kayit.DisplayName)" '^(Microsoft Visual C\+\+|Microsoft \.NET|Microsoft Windows|Windows Driver|Windows Software Development Kit|Microsoft Edge WebView2|Uptoday|Bakim Merkezi)') -or (Test-Desenle "$($Kayit.DisplayName)" '\b(driver|chipset|firmware|bluetooth|wireless|wi-?fi|wlan|ethernet|audio|graphics|touchpad|thunderbolt|management engine|serial io|rapid storage)\b') -or (Test-Desenle "$($Kayit.Publisher)" '^(Intel|Advanced Micro Devices|AMD|NVIDIA|Realtek|Qualcomm|MediaTek|Broadcom|Synaptics|ELAN|Dolby|Waves)\b')
     $yontem = if ($korunan) { 'Korunuyor' } elseif ($msi) { 'MSI' } else { 'Ayarlar' }
-    [pscustomobject]@{Kimlik="$($Kayit.PSPath)";Ad="$($Kayit.DisplayName)";Surum="$($Kayit.DisplayVersion)";Yayinci="$($Kayit.Publisher)";Kapsam=$Kapsam;Tur=$(if ($msi) {'MSI'} else {'Masaüstü'});BoyutBayt=$boyut;Boyut=$(if($null -ne $boyut){('{0:N1} MB' -f ($boyut/1MB))}else{'Bilinmiyor'});Tarih=$tarihMetni;Yontem=$yontem;UrunKodu="$($Kayit.PSChildName)";Paket='';Pfn=''}
+    [pscustomobject]@{Kimlik="$($Kayit.PSPath)";Ad="$($Kayit.DisplayName)";Surum="$($Kayit.DisplayVersion)";Yayinci="$($Kayit.Publisher)";Kapsam=$Kapsam;Tur=$(if ($msi) {'MSI'} else {'Masaüstü'});BoyutBayt=$boyut;Boyut=$(if($null -ne $boyut){('{0:N1} MB' -f ($boyut/1MB))}else{'Bilinmiyor'});Tarih=$tarihMetni;Yontem=$yontem;UrunKodu="$($Kayit.PSChildName)";Paket='';Pfn='';KurulumYolu="$($Kayit.InstallLocation)"}
 }
 
 function Get-KuruluProgramlar {
@@ -156,28 +156,81 @@ function Get-KuruluProgramlar {
         foreach ($p in Get-AppxPackage -ErrorAction Stop | Where-Object { -not $_.IsFramework -and -not $_.IsResourcePackage }) {
             $izinli= -not $p.NonRemovable -and ($script:GereksizListe | Where-Object { Test-Desen $p.Name $_[0] } | Select-Object -First 1)
             $yontem=if ($p.NonRemovable) {'Korunuyor'} elseif ($izinli) {'Store'} else {'Ayarlar'}
-            $liste.Add([pscustomobject]@{Kimlik="Appx:$($p.PackageFullName)";Ad="$($p.Name)";Surum="$($p.Version)";Yayinci="$($p.Publisher)";Kapsam='Kullanıcı';Tur='Store';BoyutBayt=$null;Boyut='Bilinmiyor';Tarih='Bilinmiyor';Yontem=$yontem;UrunKodu='';Paket="$($p.PackageFullName)";Pfn="$($p.PackageFamilyName)"})
+            $liste.Add([pscustomobject]@{Kimlik="Appx:$($p.PackageFullName)";Ad="$($p.Name)";Surum="$($p.Version)";Yayinci="$($p.Publisher)";Kapsam='Kullanıcı';Tur='Store';BoyutBayt=$null;Boyut='Bilinmiyor';Tarih='Bilinmiyor';Yontem=$yontem;UrunKodu='';Paket="$($p.PackageFullName)";Pfn="$($p.PackageFamilyName)";KurulumYolu=""})
         }
     } catch { $kismi=$true }
     [pscustomobject]@{Liste=@($liste.ToArray() | Sort-Object Ad,Kimlik -Unique);Kismi=$kismi}
 }
 
-function Remove-KuruluProgram($Secim) {
-    # Always resolve the selected identity again. Never execute registry uninstall strings.
-    $envanter=Get-KuruluProgramlar
-    $p=@($envanter.Liste | Where-Object { $_.Kimlik -eq $Secim.Kimlik -and $_.Ad -eq $Secim.Ad -and $_.Surum -eq $Secim.Surum })
-    if ($p.Count -ne 1 -or $p[0].Yontem -notin 'MSI','Store') { return 'Dogrulanamadi' }
-    $p=$p[0]
-    if ($p.Yontem -eq 'MSI') {
-        if ($p.Kapsam -ne 'Bilgisayar' -or $p.UrunKodu -notmatch '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$') { return 'Dogrulanamadi' }
-        $kod=(Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/x',$p.UrunKodu,'/norestart') -Wait -PassThru -ErrorAction Stop).ExitCode
-        if ($kod -eq 1602) { return 'Iptal' }
-        if ($kod -notin 0,1605,3010) { return "Hata:$kod" }
-        if ($kod -eq 3010) { $script:YenidenBaslatGerekli=$true }
-    } else {
-        if (-not (Remove-GereksizUygulama -Paket $p.Paket -Ad $p.Ad -Pfn $p.Pfn)) { return 'Hata' }
+function Test-KuruluProgramKaydi($Program) {
+    if ($Program.Yontem -eq 'Store') {
+        # Paket güncellenmişse tam paket adı değişebilir; aynı aile hâlâ varsa kaldırılmış sayılmaz.
+        return [bool](Get-AppxPackage -ErrorAction Stop | Where-Object {
+            -not $_.IsResourcePackage -and -not $_.IsFramework -and $_.PackageFamilyName -eq $Program.Pfn
+        } | Select-Object -First 1)
     }
-    $son=Get-KuruluProgramlar
-    if ($son.Kismi -or ($son.Liste | Where-Object Kimlik -eq $p.Kimlik)) { return 'Dogrulanamadi' }
-    return 'Tamam'
+    try {
+        [void](Get-Item -LiteralPath $Program.Kimlik -ErrorAction Stop)
+        return $true
+    } catch {
+        if ($_.CategoryInfo.Category -eq 'ObjectNotFound') { return $false }
+        throw
+    }
+}
+
+function Remove-KuruluProgram($Secim) {
+    $sonuc = [pscustomobject]@{
+        Durum='Dogrulanamadi'; Neden='Seçilen uygulama güncel envanterde aynı kimlik, yayıncı, sürüm ve yöntemle doğrulanamadı.'
+        YenidenBaslat=$false; Uygulama=$null
+    }
+    # Seçilen kayıt yeniden çözülür; kayıt defterindeki kaldırma komutları çalıştırılmaz.
+    $envanter = Get-KuruluProgramlar
+    $eslesen = @($envanter.Liste | Where-Object {
+        $_.Kimlik -eq $Secim.Kimlik -and $_.Ad -eq $Secim.Ad -and $_.Surum -eq $Secim.Surum -and
+        $_.Yayinci -eq $Secim.Yayinci -and $_.Yontem -eq $Secim.Yontem
+    })
+    if ($eslesen.Count -ne 1 -or $eslesen[0].Yontem -notin 'MSI','Store') { return $sonuc }
+    $p = $eslesen[0]
+    $sonuc.Uygulama = $p
+    try {
+        if ($p.Yontem -eq 'MSI') {
+            if ($p.Kapsam -ne 'Bilgisayar' -or $p.UrunKodu -notmatch '^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$') { return $sonuc }
+            $kod = (Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/x',$p.UrunKodu,'/norestart') -Wait -PassThru -ErrorAction Stop).ExitCode
+            if ($kod -eq 1602) {
+                $sonuc.Durum = 'Iptal'
+                $sonuc.Neden = 'Windows Installer işlemi iptal edildi olarak bildirdi.'
+                return $sonuc
+            }
+            if ($kod -notin 0,1605,3010) {
+                $sonuc.Durum = 'Hata'
+                $sonuc.Neden = "Windows Installer kaldırmayı tamamlayamadı (kod $kod)."
+                return $sonuc
+            }
+            if ($kod -eq 3010) {
+                $script:YenidenBaslatGerekli = $true
+                $sonuc.YenidenBaslat = $true
+            }
+        } elseif (-not $p.Pfn -or -not (Remove-GereksizUygulama -Paket $p.Paket -Ad $p.Ad -Pfn $p.Pfn)) {
+            $sonuc.Durum = 'Hata'
+            $sonuc.Neden = 'Store paketi kaldırılamadı. Ayrıntılar işlem kaydında.'
+            return $sonuc
+        }
+    } catch {
+        $sonuc.Durum = 'Hata'
+        $sonuc.Neden = "Kaldırma işlemi tamamlanamadı: $($_.Exception.Message)"
+        return $sonuc
+    }
+
+    try {
+        if (Test-KuruluProgramKaydi $p) {
+            $sonuc.Durum = if ($sonuc.YenidenBaslat) { 'YenidenBaslat' } else { 'KayitDuruyor' }
+            $sonuc.Neden = if ($sonuc.YenidenBaslat) { 'Uygulama kaydı hâlâ var. Windows Installer yeniden başlatma istiyor. Yeniden başlattıktan sonra listeyi tarayın.' }
+                else { 'Uygulama kaydı hâlâ var. Windows uygulama ayarlarından kaldırma durumunu kontrol edin.' }
+        } else {
+            $sonuc.Durum = 'Tamam'
+            $sonuc.Neden = if ($p.Yontem -eq 'Store') { 'Paket ailesi geçerli kullanıcının kurulu Store paketlerinde bulunamadı.' }
+                else { 'Uygulamanın Windows Installer envanter kaydı artık bulunmuyor.' }
+        }
+    } catch { $sonuc.Neden = "Uygulamanın kaldırıldığı doğrulanamadı: $($_.Exception.Message)" }
+    $sonuc
 }
