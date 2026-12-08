@@ -48,7 +48,7 @@ function Start-DiskInceleme {
 function Update-TemizlikSecim {
     $secili = @($UI.TemizlikGrid.SelectedItems)
     $bayt = ($secili | Measure-Object -Property Bayt -Sum).Sum
-    $UI.TemizlikSecim.Text = if ($secili.Count) { ('{0} dosya seçildi · yaklaşık {1:N2} MB' -f $secili.Count,($bayt/1MB)) } else { 'Seçili dosya yok.' }
+    $UI.TemizlikSecim.Text = if ($secili.Count) { "$($secili.Count) kategori seçildi · yaklaşık $(Format-Boyut $bayt)" } else { 'Seçili kategori yok.' }
     $hazir = -not $script:Is -and -not $script:FarkliHesap
     $UI.BtnTemizlikTum.IsEnabled = [bool]($hazir -and $UI.TemizlikGrid.Items.Count -gt 0)
     $UI.BtnTemizlikSecimYok.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
@@ -56,41 +56,53 @@ function Update-TemizlikSecim {
 }
 
 function Set-TemizlikTablosu($Sonuc) {
-    $UI.TemizlikGrid.ItemsSource = @($Sonuc.Dosyalar)
+    $UI.TemizlikGrid.ItemsSource = @($Sonuc.Kategoriler)
     $UI.TemizlikGrid.UnselectAll()
-    $bayt = ($Sonuc.Dosyalar | Measure-Object -Property Bayt -Sum).Sum
-    $UI.TemizlikOzet.Text = ('{0} uygun dosya · yaklaşık {1:N2} MB' -f @($Sonuc.Dosyalar).Count,($bayt/1MB))
-    if ($Sonuc.Kismi) { $UI.TemizlikOzet.Text += ' · Tarama kısmi; erişilemeyen veya sınır dışında kalan konumlar olabilir.' }
+    $bayt = ($Sonuc.Kategoriler | Measure-Object -Property Bayt -Sum).Sum
+    $UI.TemizlikOzet.Text = if (@($Sonuc.Kategoriler).Count) { "Toplam yaklaşık $(Format-Boyut $bayt) temizlenebilir." } else { 'Temizlenecek bir şey bulunmadı.' }
+    if ($Sonuc.Kismi) { $UI.TemizlikOzet.Text += ' Bazı konumlara erişilemedi.' }
     Update-TemizlikSecim
 }
 
 function Start-TemizlikTarama {
     if ($script:Is -or $script:FarkliHesap) { return }
     $UI.TemizlikGrid.ItemsSource = $null
-    $UI.TemizlikOzet.Text = 'Adaylar taranıyor...'
-    [void](Start-Is -Baslik 'Gelişmiş temizlik taraması' -Kod { $Sync.Sonuc = Find-TemizlikDosyalari } -Bitince { if ($Sync.Sonuc) { Set-TemizlikTablosu $Sync.Sonuc } })
+    $UI.TemizlikOzet.Text = 'Taranıyor...'
+    [void](Start-Is -Baslik 'Gelişmiş temizlik taraması' -Kod { $Sync.Sonuc = Find-TemizlikKategorileri } -Bitince { if ($Sync.Sonuc) { Set-TemizlikTablosu $Sync.Sonuc } })
+}
+
+function Get-TemizlikOnayMetni($Secili) {
+    $bayt = ($Secili | Measure-Object -Property Bayt -Sum).Sum
+    @(
+        "Şunlar KALICI olarak silinecek (yaklaşık $(Format-Boyut $bayt)):"
+        foreach ($s in $Secili) { "• $($s.Ad) ($($s.Boyut))" }
+        if ($Secili | Where-Object Kod -eq 'EskiWindows') { ''; 'Önceki Windows kurulumu silinince eski Windows sürümüne geri dönülemez. Bu işlem birkaç dakika sürebilir.' }
+        ''; 'Kullanımda olan dosyalar atlanır. Devam edilsin mi?'
+    ) -join "`n"
 }
 
 function Start-SeciliTemizlik {
     if ($script:Is -or $script:FarkliHesap) { return }
     $secili = @($UI.TemizlikGrid.SelectedItems)
     if (-not $secili.Count) { return }
-    $bayt = ($secili | Measure-Object -Property Bayt -Sum).Sum
-    if (-not (Confirm-Kutu -Tehlikeli ('{0} seçili geçici dosya (yaklaşık {1:N2} MB) KALICI olarak silinecek. Değişen veya kullanımda olan dosyalar atlanacak. Devam edilsin mi?' -f $secili.Count,($bayt/1MB)))) { return }
+    if (-not (Confirm-Kutu -Tehlikeli (Get-TemizlikOnayMetni $secili))) { return }
     $UI.TemizlikGrid.ItemsSource = $null
-    $UI.TemizlikOzet.Text = 'Seçili dosyalar işleniyor...'
-    [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -Parametre $secili -Kod {
-        $sonuc = Remove-TemizlikDosyalari -Secilen $P
-        $Sync.Sonuc = [pscustomobject]@{ Islem=$sonuc; Tarama=(Find-TemizlikDosyalari) }
+    $UI.TemizlikOzet.Text = 'Temizleniyor...'
+    [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -Parametre @($secili | ForEach-Object Kod) -Kod {
+        $sonuc = Remove-TemizlikKategorileri -Kodlar $P
+        $Sync.Sonuc = [pscustomobject]@{ Islem=$sonuc; Tarama=(Find-TemizlikKategorileri) }
     } -Bitince {
         if ($Sync.Sonuc) {
             Set-TemizlikTablosu $Sync.Sonuc.Tarama
             $r = $Sync.Sonuc.Islem
-            Show-Kutu ('{0} dosya silindi, {1} atlandı. Silinen dosyaların toplam boyutu: {2:N2} MB.' -f $r.Silinen,$r.Atlanan,($r.Bayt/1MB))
+            $metin = "$(Format-Boyut $r.Bayt) yer açıldı ($($r.Silinen) dosya)."
+            if ($r.Atlanan) { $metin += "`n$($r.Atlanan) dosya kullanımda olduğu için atlandı." }
+            $notlar = @($r.Sonuclar | Where-Object Durum | ForEach-Object { "• $($_.Ad): $($_.Durum)" })
+            if ($notlar.Count) { $metin += "`n`n" + ($notlar -join "`n") }
+            Show-Kutu $metin
         }
     })
 }
-
 function Get-SeciliArama {
     $s = $UI.AramaGrid.SelectedItem
     if (-not $s) { Show-Kutu 'Önce listeden bir satır seçin.' 'Warning'; return $null }

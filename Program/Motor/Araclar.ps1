@@ -194,92 +194,6 @@ function Get-GelismisDiskIncelemesi {
     }
 }
 
-# Advanced cleanup: a deliberately narrow, explicit file-only allowlist.
-function Get-TemizlikKokleri {
-    if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Temp' }
-    if ($env:SystemRoot) { Join-Path $env:SystemRoot 'Temp' }
-}
-
-function Test-TemizlikYolu([string]$Yol) {
-    try {
-        $tam = [IO.Path]::GetFullPath($Yol)
-        if ($tam -notmatch '^[A-Za-z]:\\' -or $tam.Substring(2).Contains(':')) { return $false }
-        $kok = @(Get-TemizlikKokleri | Where-Object { $tam.StartsWith(([IO.Path]::GetFullPath($_).TrimEnd('\') + '\'),[StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
-        if (-not $kok) { return $false }
-        $dizin = [IO.Path]::GetDirectoryName($tam)
-        while ($dizin) {
-            $oge = Get-Item -LiteralPath $dizin -Force -ErrorAction Stop
-            if (-not $oge.PSIsContainer -or ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { return $false }
-            $dizin = [IO.Path]::GetDirectoryName($dizin)
-        }
-        return $true
-    } catch { return $false }
-}
-
-function Get-TemizlikDosya([string]$Yol, $Beklenen = $null, [ref]$AtlamaNedeni) {
-    if (-not (Test-TemizlikYolu $Yol)) {
-        if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Konum güvenli temizlik kapsamına uygun bulunmadı.' }
-        return
-    }
-    try {
-        $f = Get-Item -LiteralPath $Yol -Force -ErrorAction Stop
-        $yasak = [IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline -bor [IO.FileAttributes]::System -bor [IO.FileAttributes]::ReadOnly
-        if ($f.PSIsContainer -or ($f.Attributes -band $yasak) -or $f.Extension -notin '.tmp','.temp') {
-            if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Dosya türü veya öznitelikleri temizliğe uygun değil.' }
-            return
-        }
-        if ($Beklenen -and ($f.Length -ne $Beklenen.Bayt -or $f.LastWriteTimeUtc.Ticks -ne $Beklenen.SonYazma -or $f.CreationTimeUtc.Ticks -ne $Beklenen.Olusturma)) {
-            if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Dosya taramadan sonra değişti.' }
-            return
-        }
-        if ($f.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) {
-            if ($AtlamaNedeni) { $AtlamaNedeni.Value = 'Dosya yakın zamanda değiştirildi.' }
-            return
-        }
-        [pscustomobject]@{ Konum=$f.FullName; Ad=$f.Name; Bayt=[int64]$f.Length; SonYazma=$f.LastWriteTimeUtc.Ticks; Olusturma=$f.CreationTimeUtc.Ticks; Boyut=('{0:N2} MB' -f ($f.Length/1MB)) }
-    } catch {
-        if ($AtlamaNedeni) { $AtlamaNedeni.Value = Get-AtlamaNedeni $_ 'Dosya okunamadı.' }
-    }
-}
-
-function Find-TemizlikDosyalari {
-    $liste = New-Object 'System.Collections.Generic.List[object]'
-    $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
-    $atlananlar = New-Object 'System.Collections.Generic.List[object]'
-    $sinir = $false; $sayac = 0
-    foreach ($kok in @(Get-TemizlikKokleri)) {
-        try {
-            $oge = Get-Item -LiteralPath $kok -Force -ErrorAction Stop
-            if ($oge.PSIsContainer) { $kuyruk.Enqueue($kok) }
-            else { Add-AtlananKayit $atlananlar $kok 'Bu konum klasör değil.' }
-        } catch {
-            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { Add-AtlananKayit $atlananlar $kok (Get-AtlamaNedeni $_ 'Klasör okunamadı.') }
-        }
-    }
-    while ($kuyruk.Count -gt 0 -and $liste.Count -lt 1000) {
-        $dizin = $kuyruk.Dequeue()
-        # Validate all ancestors, including the root, before enumerating.
-        if (-not (Test-TemizlikYolu (Join-Path $dizin 'Kontrol.tmp'))) {
-            Add-AtlananKayit $atlananlar $dizin 'Konum güvenli tarama kapsamına uygun bulunmadı.'
-            continue
-        }
-        try {
-            foreach ($oge in Get-ChildItem -LiteralPath $dizin -Force -ErrorAction Stop) {
-                if (++$sayac -gt 20000 -or $liste.Count -ge 1000) { $sinir=$true; $kuyruk.Clear(); break }
-                if ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { continue }
-                if ($oge.PSIsContainer) { $kuyruk.Enqueue($oge.FullName); continue }
-                if ($oge.Extension -notin '.tmp','.temp' -or $oge.LastWriteTimeUtc -gt [datetime]::UtcNow.AddDays(-7)) { continue }
-                $neden = 'Dosyanın temizliğe uygunluğu doğrulanamadı.'
-                $aday = Get-TemizlikDosya $oge.FullName -AtlamaNedeni ([ref]$neden)
-                if ($aday) { $liste.Add($aday) }
-                else { Add-AtlananKayit $atlananlar $oge.FullName $neden }
-            }
-        } catch { Add-AtlananKayit $atlananlar $dizin (Get-AtlamaNedeni $_ 'Klasör listelenemedi.') }
-    }
-    if ($sinir -or $kuyruk.Count -gt 0) { Add-AtlananKayit $atlananlar 'Tarama sınırı' 'İncelenecek başka öğeler var. Tarama sınırına ulaşıldı.' }
-    [pscustomobject]@{ Dosyalar=$liste.ToArray(); Kismi=($atlananlar.Count -gt 0); Atlananlar=$atlananlar.ToArray() }
-}
-
 # Delete by a locked handle, not by a path that can change after validation.
 function Initialize-GuvenliSilme {
     if (-not ('Uptoday.SafeTempFile' -as [type])) {
@@ -331,25 +245,6 @@ namespace Uptoday {
 }
 '@
     }
-}
-
-function Remove-TemizlikDosyalari {
-    param([Parameter(Mandatory)]$Secilen)
-    Initialize-GuvenliSilme
-    $silinen=0; $atlanan=0; $bayt=[int64]0
-    $atlananlar = New-Object 'System.Collections.Generic.List[object]'
-    foreach ($kayit in @($Secilen | Select-Object -First 1000)) {
-        $neden = 'Dosyanın uygunluğu doğrulanamadı.'
-        $f = Get-TemizlikDosya $kayit.Konum -Beklenen $kayit -AtlamaNedeni ([ref]$neden)
-        if (-not $f) { $atlanan++; Add-AtlananKayit $atlananlar $kayit.Konum $neden; continue }
-        try {
-            if (-not [Uptoday.SafeTempFile]::Remove($f.Konum,$f.Bayt,$f.SonYazma,$f.Olusturma)) {
-                $atlanan++; Add-AtlananKayit $atlananlar $f.Konum 'Dosya güvenli biçimde silinemedi.'; continue
-            }
-            $silinen++; $bayt += $f.Bayt
-        } catch { $atlanan++; Add-AtlananKayit $atlananlar $kayit.Konum (Get-AtlamaNedeni $_ 'Dosya silinemedi.') }
-    }
-    [pscustomobject]@{ Silinen=$silinen; Atlanan=$atlanan; Bayt=$bayt; Atlananlar=$atlananlar.ToArray() }
 }
 
 # Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,

@@ -5,11 +5,14 @@ function Update-BakimOnizlemeSecim {
     $hazir = -not $script:Is -and -not $script:FarkliHesap
     $UI.BtnOnizlemeUygula.IsEnabled = [bool]($hazir -and $script:BakimOnizleme -and (
         ($UI.OnizlemeUygulamaSec.IsChecked -and @($script:BakimOnizleme.Uygulamalar).Count) -or
-        ($UI.OnizlemeTemizlikSec.IsChecked -and @($script:BakimOnizleme.Temizlik.Dosyalar).Count)
+        ($UI.OnizlemeTemizlikSec.IsChecked -and @(Get-OnizlemeTemizligi).Count)
     ))
     $UI.BtnOnizlemeUygulamaDetay.IsEnabled = -not $script:Is
     $UI.BtnOnizlemeTemizlikDetay.IsEnabled = $hazir
 }
+
+# Önizlemeden tek tıkla temizlenenler: Geri Dönüşüm Kutusu ve önceki Windows kurulumu yalnızca Temizlik sekmesinden, ayrıca seçilerek silinir
+function Get-OnizlemeTemizligi { @($script:BakimOnizleme.Temizlik.Kategoriler | Where-Object { $_ -and $_.Kod -notin 'GeriDonusum', 'EskiWindows' -and -not $_.Durum }) }
 
 function Reset-BakimOnizleme {
     $script:BakimOnizleme = $null
@@ -27,20 +30,20 @@ function Show-BakimOnizleme($Sonuc) {
     $script:BakimOnizleme = $Sonuc
     $script:BakimOnizlemeZamani = Get-Date
     $uygulamalar = @($Sonuc.Uygulamalar | Where-Object { $_ })
-    $dosyalar = @($Sonuc.Temizlik.Dosyalar | Where-Object { $_ })
+    $dosyalar = @(Get-OnizlemeTemizligi)
     $bayt = ($dosyalar | Measure-Object -Property Bayt -Sum).Sum
     $satirlar = @(
         if ($Sonuc.UygulamaNotu) { $Sonuc.UygulamaNotu }
         elseif (-not $uygulamalar.Count) { 'Uygulama güncellemesi bulunamadı.' }
         if ($Sonuc.TemizlikNotu) { $Sonuc.TemizlikNotu }
-        elseif (-not $dosyalar.Count) { 'Temizlenebilir geçici dosya bulunamadı.' }
-        if ($Sonuc.Temizlik.Kismi) { 'Geçici dosya taraması kısmi. Bazı konumlara erişilememiş veya tarama sınırına ulaşılmış olabilir.' }
+        elseif (-not $dosyalar.Count) { 'Temizlenecek geçici dosya veya önbellek bulunamadı.' }
+        if ($Sonuc.Temizlik.Kismi) { 'Temizlik taraması kısmi: bazı konumlara erişilemedi.' }
         if ($uygulamalar.Count -or $dosyalar.Count) { 'Uygulamak istediğiniz işlemi işaretleyin veya ayrıntılarından tek tek seçin.' }
     )
     $UI.BakimOnizlemeMetni.Text = $satirlar -join "`n"
     Set-AtlananAyrintilari $UI.OnizlemeAtlananBolum $UI.OnizlemeAtlananMetni $Sonuc.Temizlik.Atlananlar
     $UI.OnizlemeUygulamaMetni.Text = "$($uygulamalar.Count) uygulama güncellemesini kur"
-    $UI.OnizlemeTemizlikMetni.Text = '{0} geçici dosyayı temizle · yaklaşık {1:N2} MB' -f $dosyalar.Count,($bayt/1MB)
+    $UI.OnizlemeTemizlikMetni.Text = "Geçici dosyaları ve önbellekleri temizle · yaklaşık $(Format-Boyut $bayt) ($(($dosyalar | ForEach-Object Ad) -join ', '))"
     $UI.OnizlemeUygulamaSec.Visibility = if ($uygulamalar.Count) { 'Visible' } else { 'Collapsed' }
     $UI.OnizlemeTemizlikSec.Visibility = if ($dosyalar.Count) { 'Visible' } else { 'Collapsed' }
     $UI.BtnOnizlemeUygulamaDetay.Visibility = $UI.OnizlemeUygulamaSec.Visibility
@@ -62,7 +65,7 @@ function Start-BakimOnizleme {
             try { $sonuc.Uygulamalar = @(Get-UygulamaGuncellemeleri) }
             catch { $sonuc.UygulamaNotu = 'Uygulama güncellemeleri denetlenemedi.' }
         } else { $sonuc.UygulamaNotu = 'Uygulama Yükleyicisi (winget) bulunamadı.' }
-        try { $sonuc.Temizlik = Find-TemizlikDosyalari }
+        try { $sonuc.Temizlik = Find-TemizlikKategorileri }
         catch { $sonuc.TemizlikNotu = 'Geçici dosyalar denetlenemedi.' }
         $Sync.Sonuc = $sonuc
     } -Bitince { Show-BakimOnizleme $Sync.Sonuc })
@@ -72,24 +75,24 @@ function Start-BakimOnizlemeUygula {
     if ($script:Is -or $script:FarkliHesap -or -not $script:BakimOnizleme) { return }
     $secim = @{
         Uygulamalar = @(if ($UI.OnizlemeUygulamaSec.IsChecked) { $script:BakimOnizleme.Uygulamalar })
-        Dosyalar = @(if ($UI.OnizlemeTemizlikSec.IsChecked) { $script:BakimOnizleme.Temizlik.Dosyalar })
+        Temizlik = @(if ($UI.OnizlemeTemizlikSec.IsChecked) { Get-OnizlemeTemizligi })
     }
-    if (-not ($secim.Uygulamalar.Count -or $secim.Dosyalar.Count)) { return }
+    if (-not ($secim.Uygulamalar.Count -or $secim.Temizlik.Count)) { return }
     $onay = @(
         if ($secim.Uygulamalar.Count) { "Tarama listesindeki $($secim.Uygulamalar.Count) uygulama güncellenecek." }
-        if ($secim.Dosyalar.Count) { "Tarama listesindeki $($secim.Dosyalar.Count) geçici dosya kalıcı olarak silinecek." }
+        if ($secim.Temizlik.Count) { "Geçici dosyalar ve önbellekler kalıcı olarak silinecek: $(($secim.Temizlik | ForEach-Object Ad) -join ', ')." }
         'Değişen öğeler atlanacak. Devam edilsin mi?'
     ) -join "`n"
-    if (-not (Confirm-Kutu -Tehlikeli:($secim.Dosyalar.Count -gt 0) $onay)) { return }
+    if (-not (Confirm-Kutu -Tehlikeli:($secim.Temizlik.Count -gt 0) $onay)) { return }
     Reset-BakimOnizleme
     if ($secim.Uygulamalar.Count) {
         $script:UygulamaTablosu = $null
         $UI.UygulamaGrid.ItemsSource = $null
         $UI.UygulamaOzet.Text = 'Güncel liste için Tara düğmesine basın.'
     }
-    if ($secim.Dosyalar.Count) {
+    if ($secim.Temizlik.Count) {
         $UI.TemizlikGrid.ItemsSource = $null
-        $UI.TemizlikOzet.Text = 'Güncel dosya listesi için yeniden tarayın.'
+        $UI.TemizlikOzet.Text = 'Güncel durum için yeniden tarayın.'
         Update-TemizlikSecim
     }
     $UI.BakimOnizlemeBant.Visibility = 'Visible'
@@ -121,10 +124,10 @@ function Start-BakimOnizlemeUygula {
             }
             $rapor += "$guncellenen / $($P.Uygulamalar.Count) uygulama güncellemesi tamamlandı."
         }
-        if ($P.Dosyalar.Count) {
+        if ($P.Temizlik.Count) {
             try {
-                $r = Remove-TemizlikDosyalari -Secilen $P.Dosyalar
-                $rapor += '{0} dosya silindi, {1} atlandı. Silinen dosya boyutu: {2:N2} MB.' -f $r.Silinen,$r.Atlanan,($r.Bayt/1MB)
+                $r = Remove-TemizlikKategorileri -Kodlar @($P.Temizlik | ForEach-Object Kod)
+                $rapor += "$(Format-Boyut $r.Bayt) yer açıldı ($($r.Silinen) dosya silindi, $($r.Atlanan) dosya kullanımda olduğu için atlandı)."
                 foreach ($oge in $r.Atlananlar) { Add-AtlananKayit $atlananlar $oge.Oge $oge.Neden }
             } catch { $rapor += 'Temizlik tamamlanamadı. Kalan dosyalar için yeniden tarayın.' }
         }

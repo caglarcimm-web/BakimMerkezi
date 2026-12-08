@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.6.18
+﻿UPTODAY - Sürüm 5.6.19
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
@@ -48,7 +48,7 @@ SAYFALAR
   Bakım        Adımları seçip başlatın; canlı işlem kaydı ve ilerleme çubuğu
   Uygulamalar  Güncellemesi olan uygulamalar ve kurulu uygulamalar listesi (MSI ve izinli Store uygulamaları kaldırılabilir)
   Başlangıç    Bilgisayarla birlikte açılan programlar; gereksizleri kapatın (silinmez, geri açılabilir)
-  Araçlar      Gereksiz Windows uygulamaları, gelişmiş temizlik (7 günden eski .tmp dosyaları), program / kalıntı arama
+  Araçlar      Gereksiz Windows uygulamaları, disk temizliği (geçici dosyalar, tarayıcı önbellekleri, hata raporları, Windows.old), program / kalıntı arama
               Sistem denetimi ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)
               Doğrulanmış başlangıç onay kalıntıları, onay ve JSON yedeği ile kaldırılabilir.
   Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır

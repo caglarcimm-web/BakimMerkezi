@@ -406,32 +406,47 @@ Write-Host 'Hardware inventory persistence passed.'
 }
 Write-Host 'Read-only disk inspection passed.'
 $cleanupRoot=Join-Path ([IO.Path]::GetTempPath()) ('BakimCleanup-' + [guid]::NewGuid().ToString('N'))
-$cleanupInside=Join-Path $cleanupRoot 'Allowed'
-$cleanupNested=Join-Path $cleanupInside 'Nested'
-[void][IO.Directory]::CreateDirectory($cleanupNested)
-$cleanupFiles=@((Join-Path $cleanupInside 'old.tmp'),(Join-Path $cleanupNested 'changed.temp'),(Join-Path $cleanupNested 'locked.tmp'),(Join-Path $cleanupInside 'fresh.tmp'),(Join-Path $cleanupInside 'data.txt'),(Join-Path $cleanupRoot 'outside.tmp'))
 try {
-    foreach ($p in $cleanupFiles) { [IO.File]::WriteAllText($p,'test'); [IO.File]::SetLastWriteTimeUtc($p,[datetime]::UtcNow.AddDays(-10)) }
-    [IO.File]::SetLastWriteTimeUtc($cleanupFiles[3],[datetime]::UtcNow)
+    $ic = Join-Path $cleanupRoot 'Kok'; $alt = Join-Path $ic 'Alt'; $bos = Join-Path $ic 'EskiBos'; $disari = Join-Path $cleanupRoot 'Disari'; $gunluk = Join-Path $cleanupRoot 'Gunluk'
+    foreach ($k in $alt, $bos, $disari, $gunluk) { [void][IO.Directory]::CreateDirectory($k) }
+    $eski = [datetime]::UtcNow.AddDays(-10)
+    $f = @{ Eski = (Join-Path $ic 'eski.tmp'); AltEski = (Join-Path $alt 'eski.dat'); Yeni = (Join-Path $ic 'yeni.tmp'); Kilitli = (Join-Path $ic 'kilitli.tmp')
+            SaltOkunur = (Join-Path $ic 'salt.tmp'); Disari = (Join-Path $disari 'disari.tmp'); Log = (Join-Path $gunluk 'a.log'); Txt = (Join-Path $gunluk 'b.txt') }
+    foreach ($p in $f.Values) { [IO.File]::WriteAllText($p, 'test') }
+    foreach ($p in $f.Values) { if ($p -ne $f.Yeni) { [IO.File]::SetLastWriteTimeUtc($p, $eski) } }
+    [IO.File]::SetAttributes($f.SaltOkunur, 'ReadOnly')
+    $bag = Join-Path $ic 'Baglanti'
+    cmd /c mklink /J "$bag" "$disari" | Out-Null
+    foreach ($k in $alt, $bos) { [IO.Directory]::SetLastWriteTimeUtc($k, $eski) }
     & (Get-Module UptodayMotoru) {
-        param($root,$files)
-        function Get-TemizlikKokleri { $root }
-        $scan=Find-TemizlikDosyalari
-        if ($scan.Dosyalar.Count -ne 3 -or ($scan.Dosyalar | Where-Object { $_.Konum -eq $files[5] })) { throw 'Cleanup scanner expanded beyond its allowlist.' }
-        [IO.File]::AppendAllText($files[1],'modified')
-        $lock=[IO.File]::Open($files[2],[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
-        try {
-            $r=Remove-TemizlikDosyalari -Secilen $scan.Dosyalar
-            if ($r.Silinen -ne 1 -or $r.Atlanan -ne 2 -or $r.Bayt -ne 4) { throw "Cleanup safety failed: deleted=$($r.Silinen) skipped=$($r.Atlanan) bytes=$($r.Bayt)" }
-            if ($r.Atlananlar.Count -ne 2 -or -not ($r.Atlananlar | Where-Object { $_.Oge -eq $files[1] -and $_.Neden -like '*taramadan sonra*' })) { throw 'Changed file details were not recorded.' }
-        } finally { $lock.Dispose() }
-        if ([IO.File]::Exists($files[0]) -or -not ([IO.File]::Exists($files[1]) -and [IO.File]::Exists($files[2]) -and [IO.File]::Exists($files[3]) -and [IO.File]::Exists($files[4]) -and [IO.File]::Exists($files[5]))) { throw 'Cleanup file preservation failed.' }
-    } $cleanupInside $cleanupFiles
+        param($ic, $gunluk, $f, $bag)
+        function Get-TemizlikKategorileri { @(
+            @{ Kod = 'Deneme'; Ad = 'Deneme'; Kokler = @($ic, 'goreli\yol'); Gun = 2; Otomatik = $true }
+            @{ Kod = 'Gunluk'; Ad = 'Gunluk'; Kokler = @($gunluk); Desen = @('*.log'); Gun = 2; Otomatik = $true }
+            @{ Kod = 'Tarayici'; Ad = 'Tarayici'; Kokler = @($gunluk); Gun = 0; Surec = 'powershell' }
+        ) }
+        $on = Find-TemizlikKategorileri
+        $d = $on.Kategoriler | Where-Object Kod -eq 'Deneme'
+        if ($d.Sayi -ne 4 -or $d.Bayt -ne 16) { throw "Cleanup preview wrong: $($d.Sayi) files / $($d.Bayt) bytes (junction or fresh file counted?)" }
+        if (($on.Kategoriler | Where-Object Kod -eq 'Gunluk').Sayi -ne 1) { throw 'Cleanup pattern filter failed.' }
+        if (-not ($on.Kategoriler | Where-Object Kod -eq 'Tarayici').Durum) { throw 'Running browser not reported.' }
+        if (@($f.Values | Where-Object { [IO.File]::Exists($_) }).Count -ne 8) { throw 'Preview deleted files.' }
+        $kilit = [IO.File]::Open($f.Kilitli, 'Open', 'Read', 'Read')
+        try { $r = Remove-TemizlikKategorileri -Kodlar 'Deneme', 'Gunluk', 'Tarayici' } finally { $kilit.Dispose() }
+        if ($r.Silinen -ne 3 -or $r.Atlanan -lt 3) { throw "Cleanup counts wrong: deleted=$($r.Silinen) skipped=$($r.Atlanan)" }
+        foreach ($p in $f.Eski, $f.AltEski, $f.Log) { if ([IO.File]::Exists($p)) { throw "Old file not cleaned: $p" } }
+        foreach ($p in $f.Yeni, $f.Kilitli, $f.SaltOkunur, $f.Disari, $f.Txt) { if (-not [IO.File]::Exists($p)) { throw "Protected file deleted: $p" } }
+        if ([IO.Directory]::Exists((Join-Path $ic 'EskiBos')) -or [IO.Directory]::Exists((Join-Path $ic 'Alt'))) { throw 'Old empty folders were not removed.' }
+        if (-not [IO.Directory]::Exists($ic) -or -not [IO.Directory]::Exists($bag)) { throw 'Cleanup removed a root folder or junction.' }
+    } $ic $gunluk $f $bag
+    $kategoriler = & (Get-Module UptodayMotoru) { Get-TemizlikKategorileri }
+    foreach ($kod in 'KullaniciTemp','WindowsTemp','HataRaporlari','Gunlukler','TeslimIyilestirme') { if (-not ($kategoriler | Where-Object { $_.Kod -eq $kod -and $_.Otomatik })) { throw "Automatic cleanup category missing: $kod" } }
+    foreach ($kod in 'GeriDonusum','EskiWindows','Dokumler','Golgelendirici') { if (-not ($kategoriler | Where-Object { $_.Kod -eq $kod -and -not $_.Otomatik })) { throw "Opt-in cleanup category wrong: $kod" } }
+    if ($kategoriler | Where-Object { $_.Kod -like 'Tarayici*' -and ($_.Otomatik -or @($_.Kokler | Where-Object { $_ -notmatch '\\(Cache|Code Cache|GPUCache|ShaderCache|GrShaderCache|GraphiteDawnCache|cache2)$' }).Count) }) { throw 'Browser cleanup reaches beyond cache folders.' }
 } finally {
-    foreach ($p in $cleanupFiles) { [IO.File]::Delete($p) }
-    [IO.Directory]::Delete($cleanupNested)
-    [IO.Directory]::Delete($cleanupInside)
-    [IO.Directory]::Delete($cleanupRoot)
+    if (Test-Path (Join-Path $cleanupRoot 'Kok\Baglanti')) { [IO.Directory]::Delete((Join-Path $cleanupRoot 'Kok\Baglanti')) }
+    Get-ChildItem $cleanupRoot -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Attributes = 'Normal' } catch {} }
+    Remove-Item -LiteralPath $cleanupRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host 'Isolated advanced cleanup passed.'
 
@@ -616,8 +631,8 @@ if ((Get-Command Get-SistemOzeti).Definition -notmatch 'SecurityCenter2') { thro
 if (-not (Get-Command Get-SonSilmeMesaji -ErrorAction SilentlyContinue)) { throw 'Klasor silme sonucu arayuze iletilmiyor.' }
 Write-Host 'CPU vendor, SFC encoding, third-party antivirus and folder deletion feedback passed.'
 # Haftalık temizlik de dosyaları yol adıyla değil, doğrulanmış tutamaçla silmeli (gerçek Temp klasörlerine dokunmadan denetlenir)
-$temizlikGovde = (Get-Command Invoke-Temizlik).Definition
-if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$dosya' -or $temizlikGovde -match 'Remove-Item\s+-LiteralPath\s+\$dosya') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }
+$temizlikGovde = (Get-Command Invoke-TemizlikTaramasi).Definition
+if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$f\.FullName' -or $temizlikGovde -match 'Remove-Item') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }
 # Veri klasoru korumasi: yalnizca yonetici olarak (CI) gecici klasorlerde denenir; gercek ProgramData'ya dokunulmaz
 $veriTestKok = Join-Path ([IO.Path]::GetTempPath()) ('UptodayVeri-' + [guid]::NewGuid().ToString('N'))
 if (& (Get-Module UptodayMotoru) { Test-Yonetici }) {
