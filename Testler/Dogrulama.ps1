@@ -156,6 +156,7 @@ $modul = Get-Module UptodayMotoru
     function Write-BakimRaporu { throw 'Test rapor hatasi' }
     function Save-SonBakimDurumu { param($Sonuc) }
     function Send-BakimOzeti { param($Sonuc) $false }   # testten hiçbir zaman ağa gönderme
+    function Send-HataRaporu { param($Bolum, $Kod, $Hata, [switch]$Bekle) $false }
     $script:TestMesajlari = New-Object 'System.Collections.Generic.List[object]'
     $oncekiCikis = $script:Cikis
     try {
@@ -209,7 +210,8 @@ try {
         $oldData=$script:Veri
         try {
             $script:Veri=$dir
-            if ((Get-BakimAyarlari).HataRaporuIzni) { throw 'Telemetry enabled by default.' }
+            if ((Get-BakimAyarlari).GeriBildirimIzni -ne ($env:GITHUB_ACTIONS -ne 'true')) { throw 'Feedback default is wrong (on for users, off in CI).' }
+            $ayar = Get-BakimAyarlari; $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
             if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Telemetry sent without consent.' }
             $envelope = (New-HataRaporu -Bolum Test -Kod 123) -split "`n"
             $header = $envelope[0] | ConvertFrom-Json
@@ -218,6 +220,14 @@ try {
             if ($header.event_id -ne $event.event_id -or $item.length -ne [Text.Encoding]::UTF8.GetByteCount($envelope[2]) -or $event.tags.hata_kodu -ne '123' -or $event.user.ip_address) { throw 'Invalid telemetry envelope.' }
             if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
             if ($event.message -ne 'Uptoday: Test (123)' -or $event.release -ne "Uptoday@$script:Surum") { throw 'Unexpected Uptoday error event identity.' }
+            # Gercek hata kaydi: tur, konum ve yigin gider; dosya yolu kalir, e-posta ayiklanir
+            $kayit = try { throw "Dosya acilamadi: C:\Users\deneme\x.log ad@ornek.com" } catch { $_ }
+            $hz = (New-HataRaporu -Bolum Test -Hata $kayit) -split "`n"
+            $ho = $hz[2] | ConvertFrom-Json
+            if (($hz[1] | ConvertFrom-Json).length -ne [Text.Encoding]::UTF8.GetByteCount($hz[2]) -or $ho.tags.hata_turu -ne 'System.Management.Automation.RuntimeException' -or -not $ho.exception.values[0].value -or -not $ho.tags.konum) { throw 'Hata kaydi zarfi hatali.' }
+            if ($ho.exception.values[0].value -ne 'Dosya acilamadi: C:\Users\deneme\x.log <e-posta>') { throw 'Hata mesaji beklenen bicimde degil (e-posta ayiklanmali, yol kalmali).' }
+            if ($ho.extra.yigin -match '[a-zA-Z]:[\\]') { throw 'Hata yigininda tam yol kaldi.' }
+            if ((Hide-KisiselBilgi ('x' * 400)).Length -gt 301) { throw 'Uzun metin kisaltilmadi.' }
             $summaryEnvelope = (New-BakimOzeti ([pscustomobject]@{
                 Hata=0;Uyari=0;Ozet=@();Adimlar=@();Sure='0 dk';YenidenBaslat=$false
                 Atlananlar=@([pscustomobject]@{Oge='private-skipped-item.tmp';Neden='Test'})
@@ -230,14 +240,17 @@ try {
             }
             # Bakim ozeti: varsayilan acik, kapatilinca gonderilmez, zarf gecerli ve IP icermez
             $ayar = Get-BakimAyarlari
-            if (-not $ayar.BakimOzetiIzni) { throw 'Bakim ozeti varsayilanlari hatali.' }
-            $ayar.BakimOzetiIzni=$false; Save-BakimAyarlari $ayar
-            if ((Get-BakimAyarlari).BakimOzetiIzni -or (Send-BakimOzeti ([pscustomobject]@{}))) { throw 'Kapatilan bakim ozeti gonderildi.' }
+            $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
+            if ((Get-BakimAyarlari).GeriBildirimIzni -or (Send-BakimOzeti ([pscustomobject]@{}))) { throw 'Kapatilan bakim ozeti gonderildi.' }
             # Yarim kalmis / bozuk ayar dosyasi izni kendiliginden acmamali; sayi olmayan saklama gunu bakimi bozmamali
             $ayarYolu = Join-Path (Get-VeriKlasoru) 'Ayarlar.json'
             $ayarYedek = [IO.File]::ReadAllText($ayarYolu)
             [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":')
-            if ((Get-BakimAyarlari).BakimOzetiIzni) { throw 'Bozuk ayar dosyasi bakim ozetini acti.' }
+            if ((Get-BakimAyarlari).GeriBildirimIzni) { throw 'Bozuk ayar dosyasi gonderim iznini acti.' }
+            [IO.File]::WriteAllText($ayarYolu, '{"BakimOzetiIzni":false,"HataRaporuIzni":true}')
+            if ((Get-BakimAyarlari).GeriBildirimIzni) { throw 'Eski bakim ozeti tercihi tasinmadi.' }
+            [IO.File]::WriteAllText($ayarYolu, '{"BakimOzetiIzni":true,"HataRaporuIzni":false}')
+            if (-not (Get-BakimAyarlari).GeriBildirimIzni) { throw 'Eski bakim ozeti izni tasinmadi.' }
             [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":"abc","BakimOzetiIzni":false}')
             if ((Get-BakimAyarlari).RaporSaklamaGun -ne 60) { throw 'Gecersiz saklama gunu kabul edildi.' }
             # Bos veya gecersiz adim listesi otomatik bakimi durdurmamali; gecerli secim sirasiyla korunmali
@@ -260,14 +273,16 @@ try {
             $oz = (New-BakimOzeti $ozetSonuc) -split "`n"
             $ozOlay = $oz[2] | ConvertFrom-Json
             if (($oz[1] | ConvertFrom-Json).length -ne [Text.Encoding]::UTF8.GetByteCount($oz[2]) -or $ozOlay.level -ne 'info' -or $ozOlay.tags.bilgisayar -ne $env:COMPUTERNAME -or $ozOlay.extra.sonuclar -ne '[OK] Test' -or $ozOlay.user.ip_address) { throw 'Bakim ozeti zarfi hatali.' }
-            $ayar = Get-BakimAyarlari; $ayar.HataRaporuIzni=$true; Save-BakimAyarlari $ayar
-            if (-not (Get-BakimAyarlari).HataRaporuIzni) { throw 'Consent not persisted.' }
+            $ozGizli = (New-BakimOzeti ([pscustomobject]@{ Ozet=@([pscustomobject]@{Tur='UYARI';Metin="Silinemedi: C:\Users\deneme\a.tmp (ad@ornek.com)"}); Adimlar=@(); Hata=0; Uyari=1 })) -split "`n"
+            if (($ozGizli[2] | ConvertFrom-Json).extra.sonuclar -ne '[UYARI] Silinemedi: C:\Users\deneme\a.tmp (<e-posta>)') { throw 'Bakim ozetinde e-posta ayiklanmadi.' }
+            $ayar = Get-BakimAyarlari; $ayar.GeriBildirimIzni=$true; Save-BakimAyarlari $ayar
+            if (-not (Get-BakimAyarlari).GeriBildirimIzni) { throw 'Consent not persisted.' }
             # Synthetic event only, on the dedicated development PR, never on release or normal CI.
             if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_HEAD_REF -eq 'donanim-kalici-envanter') {
                 if (-not (Send-HataRaporu -Bolum Test -Kod 49 -Bekle)) { throw 'Sentry synthetic event delivery failed.' }
                 Write-Host 'Sentry synthetic event accepted.'
             }
-            $ayar.HataRaporuIzni=$false; Save-BakimAyarlari $ayar
+            $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
             if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Revoked consent ignored.' }
             if (Get-DonanimKaydi) { throw 'Unexpected initial inventory.' }
             $sample=@([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='First';Bilgi='8 cores'})})

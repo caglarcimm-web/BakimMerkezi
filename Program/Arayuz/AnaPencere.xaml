@@ -1330,13 +1330,9 @@
                                 <TextBox x:Name="AyarRaporGun" AutomationProperties.Name="Raporları kaç gün sonra sil" Width="60" Margin="8,0" Text="60"/>
                                 <TextBlock Text="gün sonra sil (0 = hiç silme)" VerticalAlignment="Center"/>
                             </StackPanel>
-                            <TextBlock Text="Bakım özeti" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
-                            <CheckBox x:Name="AyarBakimOzeti" Content="Bakım bitince özetini geliştiriciye gönder"/>
-                            <TextBlock Text="Bilgisayar adı, Windows ve program sürümü, yapılan adımlar ve sonuçları, C: diskinin doluluğu gönderilir (Sentry üzerinden). Dosyalarınız ve kullanıcı adınız gönderilmez. İstediğiniz zaman kapatabilirsiniz." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                            <TextBlock Text="Hata raporlama" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
-                            <CheckBox x:Name="AyarHataRaporu" Content="Hata raporlarının Sentry'ye gönderilmesine izin ver"/>
-                            <TextBlock Text="Yalnızca uygulama ve Windows sürümü, işlem kategorisi, sayısal hata kodu ve zaman gönderilir. Kişisel dosya yolları, kullanıcı adı ve hata günlüğü gönderilmez. Sentry bağlantı sırasında IP adresini görebilir. İzni istediğiniz zaman kaldırabilirsiniz." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,8"/>
-                            <Button x:Name="BtnHataTest" Content="Test bildirimi gönder" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Geri bildirim" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
+                            <CheckBox x:Name="AyarGeriBildirim" Content="Geri bildirim gönder"/>
+                            <TextBlock Text="Bir şeyler ters giderse ya da bir bakım bittiğinde bize kısa bir geri bildirim gelir; Uptoday'i bunlarla geliştiriyoruz. Dosyalarınızın içeriği gönderilmez. Desteğiniz için teşekkürler!" Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <Button x:Name="BtnAyarKaydet" Content="Ayarları kaydet" Style="{StaticResource AnaDugme}" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                         </StackPanel>
                     </Border>

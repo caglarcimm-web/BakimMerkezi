@@ -161,7 +161,8 @@ if ($Otomatik) {
     # Haftalık görev her zaman tam bakımdır; elle seçilen adımlar (ör. yalnızca sağlık) haftalık kapsamı daraltmasın
     try { $sonuc = Invoke-BakimAdimlari -Adimlar (Get-VarsayilanAdimlar) -RaporSaklamaGun $ayar.RaporSaklamaGun }
     catch {
-        # Bakım yarıda kalırsa sessizce kapanmasın: kullanıcıya bildir, hatayı kayda yaz
+        # Bakım yarıda kalırsa sessizce kapanmasın: kullanıcıya bildir, hatayı kayda yaz, geliştiriciye bildir (süreç kapanacağı için bekle)
+        [void](Send-HataRaporu -Bolum Otomatik -Hata $_ -Bekle)
         Write-Host "Bakım tamamlanamadı: $($_.Exception.Message)" -ForegroundColor Red
         Show-WindowsBildirimi -Baslik 'Haftalık bakım tamamlanamadı' -Metin "$($_.Exception.Message) Ayrıntı: $kayit"
         try { Stop-Transcript | Out-Null } catch {}
@@ -184,7 +185,7 @@ if ($Otomatik) {
 try {
     . (Join-Path $Kok 'Arayuz\Arayuz.ps1')
 } catch {
-    [void](Send-HataRaporu -Bolum Baslangic -Kod $_.Exception.HResult -Bekle)
+    [void](Send-HataRaporu -Bolum Baslangic -Hata $_ -Bekle)
     Show-BaslangicHatasi ("Arayüz açılamadı:`n$($_.Exception.Message)`n`n$($_.InvocationInfo.PositionMessage)`n`n" +
                           "Arayüzsüz bakım için: Uptoday.exe -Otomatik")
     exit 1

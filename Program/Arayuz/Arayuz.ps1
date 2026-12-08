@@ -203,7 +203,7 @@ function Write-HataGunlugu([string]$Metin) {
 function Invoke-Guvenli([scriptblock]$Blok) {
     try { & $Blok }
     catch {
-        [void](Send-HataRaporu -Bolum Arayuz -Kod $_.Exception.HResult)
+        [void](Send-HataRaporu -Bolum Arayuz -Hata $_)
         Write-HataGunlugu ($_ | Out-String)
         Show-Kutu "Beklenmeyen bir hata oluştu:`n`n$($_.Exception.Message)`n`nSorun sürerse bu mesajın ekran görüntüsünü geliştiriciye gönderin." 'Error'
     }
@@ -267,7 +267,7 @@ function Start-Is {
 
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
-    $betik = "try {`n" + $IsOnEki + "`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String); [void](Send-HataRaporu -Bolum ArkaPlan -Kod `$_.Exception.HResult) }"
+    $betik = "try {`n" + $IsOnEki + "`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String); [void](Send-HataRaporu -Bolum ArkaPlan -Hata `$_) }"
     [void]$ps.AddScript($betik)
 
     $script:Is = @{ PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Bitince = $Bitince; Baslik = $Baslik; Durduruldu = $false }
@@ -336,7 +336,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnBakimBaslat', 'BtnBakimTara', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnKlasorSil', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnHataTest', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -618,13 +618,6 @@ $UI.BtnHaftalikKaldir.Add_Click({
     }
 })
 $UI.BtnAyarKaydet.Add_Click({ Invoke-Guvenli { Save-Secenekler } })
-$UI.BtnHataTest.Add_Click({ Invoke-Guvenli {
-    if (-not (Get-BakimAyarlari).HataRaporuIzni) { Show-Kutu 'Önce hata raporlama iznini etkinleştirip ayarları kaydedin.'; return }
-    [void](Start-Is -Baslik 'Hata raporlama testi' -Kod { $Sync.Sonuc = Send-HataRaporu -Bolum Test -Bekle } -Bitince {
-        if ($Sync.Sonuc) { Show-Kutu 'Test bildirimi Sentry tarafından kabul edildi.' }
-        else { Show-Kutu 'Test bildirimi gönderilemedi. İnternet bağlantısını kontrol edin.' 'Warning' }
-    })
-} })
 $UI.BtnTemelListe.Add_Click({ Invoke-Guvenli { Open-ListeDosyasi 'TemelGuncellemeler.txt' } })
 $UI.BtnHaricListe.Add_Click({ Invoke-Guvenli { Open-ListeDosyasi 'HaricTutulanlar.txt' } })
 $UI.BtnKlasorAc.Add_Click({   Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-VeriKlasoru)`"" } })

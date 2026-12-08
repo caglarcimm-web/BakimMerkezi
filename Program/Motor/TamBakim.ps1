@@ -32,7 +32,7 @@ function Invoke-BakimAdimlari {
             }
             }
         } catch {
-            [void](Send-HataRaporu -Bolum $sira[$i] -Kod $_.Exception.HResult)
+            [void](Send-HataRaporu -Bolum $sira[$i] -Hata $_)
             Hata "$($adlar[$sira[$i]]) adımında beklenmeyen hata: $($_.Exception.Message)"
         }
         $adimSonuc = @($script:Ozet.ToArray() | Select-Object -Skip $once)
@@ -60,7 +60,7 @@ function Invoke-BakimAdimlari {
         Sure          = ('{0} dk {1} sn' -f [int][math]::Floor($sure.TotalMinutes), $sure.Seconds)
         RaporYolu     = $null
     }
-    try { $sonuc.RaporYolu = Write-BakimRaporu -Sonuc $sonuc } catch { [void](Send-HataRaporu -Bolum Rapor -Kod $_.Exception.HResult); Uyari "Rapor yazılamadı: $($_.Exception.Message)" }
+    try { $sonuc.RaporYolu = Write-BakimRaporu -Sonuc $sonuc } catch { [void](Send-HataRaporu -Bolum Rapor -Hata $_); Uyari "Rapor yazılamadı: $($_.Exception.Message)" }
     $sonuc.Uyari = @($script:Ozet.ToArray() | Where-Object Tur -eq 'UYARI').Count
     $sonuc.Ozet = $script:Ozet.ToArray()
     try { Save-SonBakimDurumu $sonuc } catch { Uyari "Son bakım durumu kaydedilemedi: $($_.Exception.Message)" }
