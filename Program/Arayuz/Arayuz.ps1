@@ -105,7 +105,7 @@ foreach ($nesne in ([System.Collections.IDictionary]$UI).Values) {
     }
 }
 
-function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switch]$Onay) {
+function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switch]$Onay, [switch]$Tehlikeli) {
     $d = [System.Windows.Window]::new()
     $d.Title = 'Uptoday'
     if ($Pencere.IsVisible) { $d.Owner = $Pencere }
@@ -136,7 +136,9 @@ function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switc
     $ok = [System.Windows.Controls.Button]::new()
     $ok.Content = if ($Onay) { 'Evet' } else { 'Tamam' }
     $ok.Style = $Pencere.FindResource('AnaDugme')
-    $ok.IsDefault = -not $Onay
+    # Enter yalnızca geri alınamaz işlemlerde "Hayır"a gider; bilgi kutusu Esc ile de kapanır
+    $ok.IsDefault = -not ($Onay -and $Tehlikeli)
+    $ok.IsCancel = -not $Onay
     $ok.Add_Click({ param($sender,$eventArgs) [System.Windows.Window]::GetWindow($sender).DialogResult = $true })
     [void]$buttons.Children.Add($ok)
     $no = $null
@@ -145,10 +147,10 @@ function New-UptodayDialog([string]$Metin, [string]$Ikon = 'Information', [switc
         $no.Content = 'Hayır'
         $no.Style = $Pencere.FindResource('IkincilDugme')
         $no.Margin = [System.Windows.Thickness]::new(8,0,0,0)
-        $no.IsDefault = $true
+        $no.IsDefault = [bool]$Tehlikeli
         $no.IsCancel = $true
         [void]$buttons.Children.Add($no)
-        $d.Add_Loaded({ param($sender,$eventArgs) $cancel = $sender.Content.Children[0].Children[1]; [void]$cancel.Focus() })
+        if ($Tehlikeli) { $d.Add_Loaded({ param($sender,$eventArgs) $cancel = $sender.Content.Children[0].Children[1]; [void]$cancel.Focus() }) }
     }
     $card = [System.Windows.Controls.Border]::new()
     $card.Style = $Pencere.FindResource('Kart')
@@ -185,10 +187,11 @@ function Show-Kutu([string]$Metin, [string]$Ikon = 'Information') {
 function Confirm-Kutu([string]$Metin, [switch]$Tehlikeli) {
     $ikon = if ($Tehlikeli) { 'Warning' } else { 'Question' }
     if (-not [System.Windows.SystemParameters]::HighContrast) {
-        try { $d = New-UptodayDialog $Metin $ikon -Onay; return ($d.Window.ShowDialog() -eq $true) }
+        try { $d = New-UptodayDialog $Metin $ikon -Onay -Tehlikeli:$Tehlikeli; return ($d.Window.ShowDialog() -eq $true) }
         catch {}
     }
-    $c = [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]$ikon, [System.Windows.MessageBoxResult]::No)
+    $varsayilan = if ($Tehlikeli) { [System.Windows.MessageBoxResult]::No } else { [System.Windows.MessageBoxResult]::Yes }
+    $c = [System.Windows.MessageBox]::Show($Pencere, $Metin, 'Uptoday', [System.Windows.MessageBoxButton]::YesNo, [System.Windows.MessageBoxImage]$ikon, $varsayilan)
     return ($c -eq [System.Windows.MessageBoxResult]::Yes)
 }
 
@@ -1575,7 +1578,12 @@ try {
     $yol = Get-PencereKayitYolu
     if ([IO.File]::Exists($yol)) {
         $kayit = [IO.File]::ReadAllText($yol,[Text.Encoding]::UTF8) | ConvertFrom-Json
-        $konum = Get-GuvenliPencereKonumu $kayit $alan $Pencere.MinWidth $Pencere.MinHeight
+        # İkinci ekranda kapatılan pencere orada açılsın: tüm ekranları kapsayan alana göre sınırla.
+        # shortcut: farklı boyutlu ekranlar arasındaki boşluğa denk gelen konum düzeltilmez; şikâyet gelirse ekran bazlı denetime geç
+        $sanal = [System.Windows.Rect]::new([System.Windows.SystemParameters]::VirtualScreenLeft, [System.Windows.SystemParameters]::VirtualScreenTop,
+                                            [System.Windows.SystemParameters]::VirtualScreenWidth, [System.Windows.SystemParameters]::VirtualScreenHeight)
+        if ($sanal.Width -lt $alan.Width -or $sanal.Height -lt $alan.Height) { $sanal = $alan }
+        $konum = Get-GuvenliPencereKonumu $kayit $sanal $Pencere.MinWidth $Pencere.MinHeight
         if ($konum) {
             $Pencere.WindowStartupLocation = 'Manual'
             $Pencere.Left = $konum.Left; $Pencere.Top = $konum.Top

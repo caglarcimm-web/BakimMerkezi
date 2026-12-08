@@ -62,8 +62,10 @@ function Close-AcikProgram {
     if ($Sessiz) { throw 'Uptoday henüz kapanmadı; güncelleme ertelendi.' }
     if ($Sihirbaz) { throw 'Uptoday şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
     if (-not $Sessiz -and (Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
-    foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction Stop }
-    foreach ($s in $acik) { if (Get-Process -Id $s.ProcessId -ErrorAction SilentlyContinue) { Wait-Process -Id $s.ProcessId -Timeout 10 -ErrorAction Stop } }
+    # Soru açıkken kullanıcı programı kendisi kapatmış olabilir: zaten kapanmış işlem hata sayılmaz
+    foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($s in $acik) { try { Wait-Process -Id $s.ProcessId -Timeout 10 -ErrorAction Stop } catch {} }
+    if (@($acik | Where-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }).Count) { throw 'Uptoday kapatılamadı. Programı kapatıp yeniden deneyin.' }
     Start-Sleep -Seconds 1
     return $true
 }
@@ -115,6 +117,21 @@ function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
     [pscustomobject]@{Hazirlik=$hazirlik;Yedek=$yedek}
 }
 
+# Dosyalar yerleştikten sonraki bir adım (kısayol, kayıt, görev) başarısız olursa önceki sürüme dön
+function Undo-UptodayDosyalari($Kurulum,[string]$Hedef) {
+    $sorun=$false
+    foreach ($d in 'Program','Uptoday.exe','OKUBENI.txt') {
+        $hedefOge=Join-Path $Hedef $d
+        $yedekOge=Join-Path $Kurulum.Yedek $d
+        try {
+            if (Test-Path -LiteralPath $hedefOge) { Move-Item -LiteralPath $hedefOge -Destination (Join-Path $Kurulum.Hazirlik $d) -ErrorAction Stop }
+            if (Test-Path -LiteralPath $yedekOge) { Move-Item -LiteralPath $yedekOge -Destination $hedefOge -ErrorAction Stop }
+        } catch { $sorun=$true }
+    }
+    if (-not $sorun) { Remove-Item -LiteralPath $Kurulum.Hazirlik,$Kurulum.Yedek -Recurse -Force -ErrorAction SilentlyContinue }
+    -not $sorun
+}
+
 try {
     # ================================================================ KALDIRMA ===
     if ($Kaldir) {
@@ -162,6 +179,7 @@ try {
 
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
     # Önce yanına kopyala, sonra değiştir: kopyalama yarıda kalırsa eski kurulum bozulmaz
+    $anahtarVardi = Test-Path -Path $Anahtar
     $kurulumDosyalari = Install-UptodayDosyalari $kaynak $Hedef
     # Önceki uygulama içi güncellemelerin indirme klasörleri (ProgramData\Uptoday\Guncelleme-<guid>) birikmesin; bu betiğin çalıştığı klasör kalır
     if (Test-Path -LiteralPath $Veri) {
@@ -206,10 +224,11 @@ try {
         Import-Module (Join-Path $Hedef 'Program\Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
         Initialize-Bakim -Kok (Join-Path $Hedef 'Program')
         $h = Get-HaftalikBakim -GorevAdi $(if ($eskiGorev) { $EskiGorevAdi } else { $GorevAdi })
-        if ($null -ne $h.Gun -and $h.Saat) {
-            Set-HaftalikBakim -Gun $h.Gun -Saat $h.Saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1')
-            if ($eskiGorev) { Unregister-ScheduledTask -TaskName $EskiGorevAdi -Confirm:$false -ErrorAction SilentlyContinue }
-        }
+        # Tetikleyici okunamazsa görev silinmiş eski betiği göstermeye devam etmesin: programın varsayılanıyla (Pazar 20:00) yeniden kur
+        $gun = if ($null -ne $h.Gun) { $h.Gun } else { [System.DayOfWeek]::Sunday }
+        $saat = if ($h.Saat) { $h.Saat } else { '20:00' }
+        Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1')
+        if ($eskiGorev) { Unregister-ScheduledTask -TaskName $EskiGorevAdi -Confirm:$false -ErrorAction SilentlyContinue }
     }
 
     # Eski kurulum kaydını ve klasörünü kaldır (program dosyaları artık yeni klasörde)
@@ -222,6 +241,7 @@ try {
         }
     }
     # Only the staging directories created by this successful transaction are removed.
+    $kurulumTamam = $true
     Remove-Item -LiteralPath $kurulumDosyalari.Hazirlik,$kurulumDosyalari.Yedek -Recurse -Force -ErrorAction SilentlyContinue
 
     if ($Sessiz) { Start-Process -FilePath $exe; exit 0 }
@@ -231,8 +251,16 @@ try {
     }
 } catch {
     $hataMetni = $_.Exception.Message
-    if ($kurulumDosyalari -and $kurulumDosyalari.Yedek -and (Test-Path -LiteralPath $kurulumDosyalari.Yedek)) {
-        $hataMetni += "`n`nÖnceki kurulum dosyaları korundu: $($kurulumDosyalari.Yedek)"
+    if ($kurulumDosyalari -and -not $kurulumTamam) {
+        if (Undo-UptodayDosyalari $kurulumDosyalari $Hedef) {
+            if (-not $anahtarVardi) {
+                Remove-Item -Path $Anahtar -Recurse -Force -ErrorAction SilentlyContinue
+                if (-not $eski) { foreach ($k in $Kisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue } }
+            } elseif ($eski) { Set-ItemProperty -Path $Anahtar -Name DisplayVersion -Value $eski -ErrorAction SilentlyContinue }
+            $hataMetni += "`n`nÖnceki sürüm geri yüklendi."
+        } elseif (Test-Path -LiteralPath $kurulumDosyalari.Yedek) {
+            $hataMetni += "`n`nÖnceki kurulum dosyaları korundu: $($kurulumDosyalari.Yedek)"
+        }
     }
     if ($Sihirbaz) {
         if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $hataMetni -Encoding UTF8 } catch {} }

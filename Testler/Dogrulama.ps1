@@ -369,6 +369,9 @@ $kurulumAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Pa
 $kurulumFn = $kurulumAst.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-UptodayDosyalari'},$true)
 if (-not $kurulumFn) { throw 'Installer transaction missing.' }
 . ([scriptblock]::Create($kurulumFn.Extent.Text))
+$geriAlFn = $kurulumAst.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Undo-UptodayDosyalari'},$true)
+if (-not $geriAlFn) { throw 'Installer post-install rollback missing.' }
+. ([scriptblock]::Create($geriAlFn.Extent.Text))
 $kurulumTest = Join-Path ([IO.Path]::GetTempPath()) ('UptodayKurulum-' + [guid]::NewGuid().ToString('N'))
 try {
     $src=Join-Path $kurulumTest 'Source'; $dst=Join-Path $kurulumTest 'Target'
@@ -392,6 +395,13 @@ try {
     foreach ($f in 'Uptoday.exe','OKUBENI.txt','Program\marker.txt') {
         if ([IO.File]::ReadAllText((Join-Path $dst $f)) -ne 'new') { throw 'Old installation was not restored after failure.' }
     }
+    # Dosyalar yerleştikten sonraki bir adım başarısız olursa önceki sürüm geri gelmeli
+    $r=Install-UptodayDosyalari $src $dst
+    if (-not (Undo-UptodayDosyalari $r $dst)) { throw 'Post-install rollback reported failure.' }
+    foreach ($f in 'Uptoday.exe','OKUBENI.txt','Program\marker.txt') {
+        if ([IO.File]::ReadAllText((Join-Path $dst $f)) -ne 'new') { throw 'Post-install rollback did not restore previous version.' }
+    }
+    if ((Test-Path -LiteralPath $r.Hazirlik) -or (Test-Path -LiteralPath $r.Yedek)) { throw 'Post-install rollback left staging folders.' }
 } finally {
     Remove-Item -LiteralPath $kurulumTest -Recurse -Force -ErrorAction SilentlyContinue
 }

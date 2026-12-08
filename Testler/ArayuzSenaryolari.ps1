@@ -129,14 +129,16 @@ try {
     Assert-Test ($Pencere.FontSize -eq 14 -and $UI.MenuGenel.FontSize -eq 15 -and $UI.SayfaBaslik.FontSize -eq 22) 'Global typography scale incorrect.'
     Assert-Test ((New-Metin 'Typography test').FontSize -eq 14 -and (New-Metin 'Typography test' '#1A1A1A' 11).FontSize -eq 13) 'Dynamic text scale incorrect.'
     Assert-Test ($UI.GereksizGrid.FontSize -eq 14 -and $UI.GereksizGrid.RowHeight -eq 30) 'Table typography scale incorrect.'
-    $dialog = New-UptodayDialog 'Test confirmation' 'Warning' -Onay
+    $dialog = New-UptodayDialog 'Normal confirmation' 'Question' -Onay
+    Assert-Test ($dialog.Yes.IsDefault -and -not $dialog.No.IsDefault -and $dialog.No.IsCancel) 'Normal confirmation default is incorrect.'
+    $dialog = New-UptodayDialog 'Test confirmation' 'Warning' -Onay -Tehlikeli
     Assert-Test ($dialog.Window.FontSize -eq 15) 'Dialog typography scale incorrect.'
     Assert-Test ($dialog.No.IsDefault -and $dialog.No.IsCancel -and -not $dialog.Yes.IsDefault) 'Dangerous confirmation default is unsafe.'
     Assert-Test ($dialog.Message.Text -eq 'Test confirmation' -and $dialog.Window.Content.Children.Count -eq 2) 'Styled dialog content did not load.'
     $dialog.Window.Add_Loaded({ param($sender,$eventArgs) $sender.DialogResult = $false })
     Assert-Test ($dialog.Window.ShowDialog() -eq $false) 'Cancelled dialog returned approval.'
     $dialog = New-UptodayDialog 'Test information'
-    Assert-Test ($dialog.Yes.IsDefault -and -not $dialog.No) 'Information dialog default is incorrect.'
+    Assert-Test ($dialog.Yes.IsDefault -and $dialog.Yes.IsCancel -and -not $dialog.No) 'Information dialog default is incorrect.'
     $dialog.Window.Add_Loaded({ param($sender,$eventArgs) $sender.Content.Children[0].Children[0].RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent)) })
     Assert-Test ($dialog.Window.ShowDialog() -eq $true) 'Dialog OK action did not close.'
     foreach ($page in $script:Sayfalar.Keys) {
