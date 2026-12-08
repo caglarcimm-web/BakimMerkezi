@@ -1315,7 +1315,7 @@
                                 <Button x:Name="BtnHaftalikKaldir" Content="Otomatik bakımı kapat" Style="{StaticResource IkincilDugme}" Margin="0"/>
                             </WrapPanel>
                             <TextBlock Style="{StaticResource Soluk}" FontSize="14" Margin="0,12,0,0"
-                                       Text="Seçilen saatte bilgisayar kapalıysa bakım ilk açılışta yapılır. Bitince Windows bildirimi gösterilir ve rapor açılır."/>
+                                       Text="Seçilen saatte bilgisayar kapalıysa bakım ilk açılışta yapılır. Bakım yalnızca yönetici bir hesap oturum açıkken çalışır; bilgisayar standart bir hesapla kullanılıyorsa o sırada bakım yapılmaz. Uptoday penceresi açıksa bakım pencere kapanınca başlar. Bitince Windows bildirimi gösterilir ve rapor açılır."/>
                         </StackPanel>
                     </Border>
 

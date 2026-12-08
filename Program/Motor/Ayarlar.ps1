@@ -27,6 +27,9 @@ function Get-BakimAyarlari {
             $varsayilan.BakimOzetiIzni = $false   # dosya var ama okunamıyor: kullanıcının kapattığı gönderim kendiliğinden açılmasın
         }
     }
+    # Arayüz boş seçimi kaydetmez; elle düzenlenmiş veya bozuk liste otomatik bakımı durdurmasın, varsayılana dönsün
+    $gecerli = @(Get-VarsayilanAdimlar | Where-Object { @($varsayilan.SeciliAdimlar) -contains $_ })
+    $varsayilan.SeciliAdimlar = if ($gecerli.Count) { $gecerli } else { Get-VarsayilanAdimlar }
     $varsayilan.SeciliAdimlar = @($varsayilan.SeciliAdimlar)
     return $varsayilan
 }

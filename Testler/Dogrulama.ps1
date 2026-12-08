@@ -216,6 +216,13 @@ try {
             if ((Get-BakimAyarlari).BakimOzetiIzni) { throw 'Bozuk ayar dosyasi bakim ozetini acti.' }
             [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":"abc","BakimOzetiIzni":false}')
             if ((Get-BakimAyarlari).RaporSaklamaGun -ne 60) { throw 'Gecersiz saklama gunu kabul edildi.' }
+            # Bos veya gecersiz adim listesi otomatik bakimi durdurmamali; gecerli secim sirasiyla korunmali
+            foreach ($bozuk in '{"SeciliAdimlar":[]}', '{"SeciliAdimlar":["Yok"]}', '{"SeciliAdimlar":null}') {
+                [IO.File]::WriteAllText($ayarYolu, $bozuk)
+                if ((@((Get-BakimAyarlari).SeciliAdimlar) -join ',') -ne ((Get-VarsayilanAdimlar) -join ',')) { throw "Gecersiz adim listesi varsayilana donmedi: $bozuk" }
+            }
+            [IO.File]::WriteAllText($ayarYolu, '{"SeciliAdimlar":["Temizlik","Yok","Saglik"]}')
+            if ((@((Get-BakimAyarlari).SeciliAdimlar) -join ',') -ne 'Saglik,Temizlik') { throw 'Gecerli adim secimi korunmadi.' }
             [IO.File]::WriteAllText($ayarYolu, $ayarYedek)
             # Joker karakterli arama her klasoru eslestirmemeli; Turkce I kucuk/buyuk harf eslesmesini bozmamali
             if (@(Find-ProgramKalinti -Aranan '***').Count -or @(Find-ProgramKalinti -Aranan 'a?b?c').Count -or @(Find-ProgramKalinti -Aranan '-.-').Count) { throw 'Joker karakterli arama reddedilmedi.' }
@@ -297,6 +304,20 @@ try {
     [IO.Directory]::Delete($cleanupRoot)
 }
 Write-Host 'Isolated advanced cleanup passed.'
+# Tek kopya kilidi: yonetici izinleriyle acilir, baska is parcacigi ayni kilidi alamaz (sistemde kalici bir sey olusturmaz)
+$baslaticiAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $kok 'Program\Uptoday.ps1'), [ref]$null, [ref]$null)
+$kilitFn = $baslaticiAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Open-TekKopyaKilidi' }, $true)
+if (-not $kilitFn) { throw 'Tek kopya kilidi islevi eksik.' }
+. ([scriptblock]::Create($kilitFn.Extent.Text))
+$kilitAdi = 'Local\UptodayTest-' + [guid]::NewGuid().ToString('N')
+$kilit = Open-TekKopyaKilidi $kilitAdi
+try {
+    if (-not $kilit.WaitOne(0)) { throw 'Bos tek kopya kilidi alinamadi.' }
+    $digerIs = [powershell]::Create().AddScript({ param($ad) $m = [System.Threading.Mutex]::OpenExisting($ad); try { $m.WaitOne(0) } finally { $m.Dispose() } }).AddArgument($kilitAdi)
+    try { if (@($digerIs.Invoke())[0]) { throw 'Tutulan tek kopya kilidi ikinci kez alindi.' } } finally { $digerIs.Dispose() }
+    $kilit.ReleaseMutex()
+} finally { $kilit.Dispose() }
+Write-Host 'Single instance lock passed.'
 # Haftalık temizlik de dosyaları yol adıyla değil, doğrulanmış tutamaçla silmeli (gerçek Temp klasörlerine dokunmadan denetlenir)
 $temizlikGovde = (Get-Command Invoke-Temizlik).Definition
 if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$dosya' -or $temizlikGovde -match 'Remove-Item\s+-LiteralPath\s+\$dosya') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }
