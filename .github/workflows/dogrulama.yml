@@ -23,6 +23,7 @@ jobs:
           .\Kaynak\Derle.ps1
           Import-Module .\Program\Motor\UptodayMotoru.psm1 -Force -DisableNameChecking
           $version = [version](Get-BakimSurumu)
+          if (-not (Test-Path -LiteralPath "Belgeler\SurumNotlari\$version.md" -PathType Leaf)) { throw 'Surum notlari eksik' }
           $expected = '{0}.{1}.{2}.0' -f $version.Major, $version.Minor, [Math]::Max(0,$version.Build)
           if ((Get-Item .\Uptoday.exe).VersionInfo.FileVersion -ne $expected) { throw 'EXE surumu uyusmuyor' }
       - name: Kurulum sihirbazi
@@ -40,6 +41,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: .\Testler\GuncellemeSenaryosu.ps1
+      - name: Uygulama ici guncelleme hata testi
+        shell: powershell
+        run: .\Testler\UygulamaIciGuncellemeSenaryosu.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kurulum-deneme

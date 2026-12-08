@@ -54,27 +54,40 @@ function Get-GuncellemePaketi {
 
     $klasor = Join-Path $script:Veri ('Guncelleme-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $klasor -ErrorAction Stop | Out-Null
-    $zip = Join-Path $klasor 'paket.zip'
-    Bilgi "İndiriliyor: Uptoday $($Yeni.Surum)"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $eskiIlerleme = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirmeyi çok yavaşlatır
-    try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'Uptoday' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }
-    finally { $ProgressPreference = $eskiIlerleme }
+    try {
+        $zip = Join-Path $klasor 'paket.zip'
+        Bilgi "İndiriliyor: Uptoday $($Yeni.Surum)"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $eskiIlerleme = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirmeyi çok yavaşlatır
+        try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'Uptoday' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }
+        finally { $ProgressPreference = $eskiIlerleme }
 
-    $ozet = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-    if ($ozet -ne $Yeni.ZipOzet.ToUpperInvariant()) { Remove-Item -LiteralPath $zip -Force; throw 'İndirilen dosya doğrulanamadı (SHA-256 eşleşmedi). Güncelleme kurulmadı.' }
-    Tamam 'İndirilen dosya doğrulandı.'
+        $ozet = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+        if ($ozet -ne $Yeni.ZipOzet.ToUpperInvariant()) { throw 'İndirilen dosya doğrulanamadı (SHA-256 eşleşmedi). Güncelleme kurulmadı.' }
+        Tamam 'İndirilen dosya doğrulandı.'
 
-    $acik = Join-Path $klasor 'dosyalar'
-    Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force -ErrorAction Stop
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\Uptoday.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
-        if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw "Güncelleme paketi eksik: $gerekli" }
+        $acik = Join-Path $klasor 'dosyalar'
+        Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force -ErrorAction Stop
+        foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\Uptoday.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
+            if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw "Güncelleme paketi eksik: $gerekli" }
+        }
+        $surum = ConvertTo-UcParcaliSurum $Yeni.Surum
+        $motorMetni = Get-Content -LiteralPath (Join-Path $acik 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8 -ErrorAction Stop
+        if (-not $surum -or $motorMetni -notmatch '\$script:Surum\s*=\s*''([^'']+)''' -or (ConvertTo-UcParcaliSurum $Matches[1]) -ne $surum) { throw 'Güncelleme paketinin sürümü uyuşmuyor.' }
+        $beklenen = '{0}.{1}.{2}.0' -f $surum.Major,$surum.Minor,$surum.Build
+        if ((Get-Item -LiteralPath (Join-Path $acik 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Güncelleme EXE sürümü uyuşmuyor.' }
+        Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
+        return (Join-Path $acik 'Program\Kurulum.ps1')
+    } catch {
+        Remove-GuncellemeKlasoru $klasor
+        throw
     }
-    $surum = ConvertTo-UcParcaliSurum $Yeni.Surum
-    $motorMetni = Get-Content -LiteralPath (Join-Path $acik 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8 -ErrorAction Stop
-    if (-not $surum -or $motorMetni -notmatch '\$script:Surum\s*=\s*''([^'']+)''' -or (ConvertTo-UcParcaliSurum $Matches[1]) -ne $surum) { throw 'Güncelleme paketinin sürümü uyuşmuyor.' }
-    $beklenen = '{0}.{1}.{2}.0' -f $surum.Major,$surum.Minor,$surum.Build
-    if ((Get-Item -LiteralPath (Join-Path $acik 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Güncelleme EXE sürümü uyuşmuyor.' }
-    Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
-    return (Join-Path $acik 'Program\Kurulum.ps1')
+}
+
+function Remove-GuncellemeKlasoru([string]$Klasor) {
+    $oge = Get-Item -LiteralPath $Klasor -Force -ErrorAction SilentlyContinue
+    if ($oge -and $oge.PSIsContainer -and $oge.Parent.FullName -ieq $script:Veri -and
+        $oge.Name -match '^Guncelleme-[0-9a-f]{32}$' -and -not ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Remove-Item -LiteralPath $oge.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

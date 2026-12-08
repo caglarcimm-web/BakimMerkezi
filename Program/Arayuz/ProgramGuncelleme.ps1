@@ -31,8 +31,15 @@ function Start-GuncellemeKurulumu($Yeni) {
         } -Bitince {
             if ($Sync.GuncellemeHatasi) { Show-Kutu "Güncelleme yapılamadı:`n`n$($Sync.GuncellemeHatasi)`n`nDaha sonra tekrar deneyin." 'Warning'; return }
             if (-not $Sync.GuncellemeBetigi) { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu 'Uptoday zaten güncel.'; return }
-            Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden `
-                -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($Sync.GuncellemeBetigi)`" -Sessiz -BekleId $PID"
+            try {
+                Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden `
+                    -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($Sync.GuncellemeBetigi)`" -Sessiz -BekleId $PID" -ErrorAction Stop
+            } catch {
+                $paketKlasoru = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Sync.GuncellemeBetigi))
+                Remove-GuncellemeKlasoru $paketKlasoru
+                Show-Kutu "Güncelleme kurulumu başlatılamadı: $($_.Exception.Message)" 'Warning'
+                return
+            }
             $Pencere.Close()
         })
 }

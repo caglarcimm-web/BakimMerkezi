@@ -10,6 +10,7 @@ on:
       - 'OKUBENI.txt'
       - '.github/workflows/yayin.yml'
       - 'Testler/**'
+      - 'Belgeler/SurumNotlari/**'
   workflow_dispatch:
 
 permissions:
@@ -109,6 +110,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: .\Testler\GuncellemeSenaryosu.ps1
+      - name: Uygulama ici guncelleme hata testi
+        shell: powershell
+        run: .\Testler\UygulamaIciGuncellemeSenaryosu.ps1
+      - name: Surum notlarini pakete ekle
+        shell: powershell
+        env:
+          VERSION: ${{ steps.paket.outputs.version }}
+        run: Copy-Item -LiteralPath "Belgeler/SurumNotlari/$env:VERSION.md" -Destination surum-notlari.md -ErrorAction Stop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bakim-merkezi-paket
@@ -116,6 +125,7 @@ jobs:
             Uptoday-*.zip
             BakimMerkezi-*.zip
             Uptoday-Kurulum-*.exe
+            surum-notlari.md
           if-no-files-found: error
           retention-days: 7
 
@@ -168,6 +178,8 @@ jobs:
             exit 1
           fi
           printf 'Windows PowerShell 5.1 otomatik testleri basarili.\n\nKurulum: Uptoday-Kurulum-%s.exe\n\nSHA-256 (zip): `%s`\n\nKaynak commit: `%s`\n' "$VERSION" "$EXPECTED_SHA" "$GITHUB_SHA" > release-notes.md
+          printf '\n' >> release-notes.md
+          cat surum-notlari.md >> release-notes.md
           gh release create "$TAG" "$ZIP" "$LEGACY_ZIP" "$SETUP" --title "Uptoday $VERSION" --notes-file release-notes.md --generate-notes --target "$GITHUB_SHA" --latest
           ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           grep -Fx "$ZIP" <<< "$ASSETS"
