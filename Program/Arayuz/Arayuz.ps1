@@ -280,6 +280,8 @@ function Stop-Is {
     $script:Is.Durduruldu = $true
     $UI.DurumMetni.Text = 'Durduruluyor... (çalışan Windows aracı kendi adımını bitirince durur)'
     $UI.BtnDurdur.IsEnabled = $false
+    # Disk tarayıcı derlenmiş kod içinde döner; PowerShell durdurması ona ulaşmaz
+    if ('Uptoday.DiskTarayici' -as [type]) { [Uptoday.DiskTarayici]::Iptal = $true }
     [void]$script:Is.PS.BeginStop($null, $null)
 }
 
@@ -292,7 +294,7 @@ $script:IsOzetleri = @{
     'Gelişmiş temizlik taraması' = 'TemizlikOzet'; 'Gelişmiş temizlik uygulanıyor' = 'TemizlikOzet'
     'Gereksiz uygulamalar taranıyor' = 'GereksizOzet'; 'Uygulamalar kaldırılıyor' = 'GereksizOzet'
     'Başlangıç programları okunuyor' = 'BaslangicOzet'; 'Sistem denetimi' = 'SistemDenetimOzet'
-    'Bilgisayar taranıyor' = 'PuanAciklama'
+    'Bilgisayar taranıyor' = 'PuanAciklama'; 'Disk alanı çözümleniyor' = 'DiskCozumOzet'
 }
 # Bitince Genel Bakış'taki bilgiyi eskiten işler (disk alanı, kurulu yazılım, güncellemeler)
 $script:DurumDegistirenIsler = @('Bakım', 'Sürücüler kuruluyor', 'Bakım önizlemesi uygulanıyor', 'Uygulamalar güncelleniyor', 'Uygulama kaldırılıyor', 'Uygulamalar kaldırılıyor', 'Gelişmiş temizlik uygulanıyor', 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor', 'Başlangıç kalıntısı kaldırılıyor')
@@ -341,13 +343,14 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnBakimTara', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnSistemDenetimi', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnDiskIncele', 'BtnTemizlikTara', 'BtnKuruluTara', 'BtnYenidenBaslat', 'BtnDiskCozumle')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
     Update-KalintiSilDugmesi
     Update-KalintiTasimaSecimi
     Update-TemizlikSecim
+    Update-DiskSecim
     Update-UygulamaTekrar
     Update-KuruluSecim
     Update-GereksizSecim
@@ -504,6 +507,7 @@ function Show-Sayfa([string]$Ad) {
 . (Join-Path $PSScriptRoot 'Bakim.ps1')
 . (Join-Path $PSScriptRoot 'Uygulamalar.ps1')
 . (Join-Path $PSScriptRoot 'Araclar.ps1')
+. (Join-Path $PSScriptRoot 'DiskAlani.ps1')
 . (Join-Path $PSScriptRoot 'GereksizUygulamalar.ps1')
 . (Join-Path $PSScriptRoot 'Baslangic.ps1')
 . (Join-Path $PSScriptRoot 'ProgramGuncelleme.ps1')
@@ -584,6 +588,14 @@ $UI.BtnTemizlikTekrar.Add_Click({ Invoke-Guvenli { Set-TemizlikKategoriSecimi -T
 $UI.BtnTemizlikSecimYok.Add_Click({ Invoke-Guvenli { $UI.TemizlikGrid.UnselectAll() } })
 $UI.BtnTemizlikUygula.Add_Click({ Invoke-Guvenli { Start-SeciliTemizlik } })
 $UI.TemizlikGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-TemizlikSecim } })
+$UI.BtnDiskCozumle.Add_Click({ Invoke-Guvenli { Start-DiskCozumleme } })
+$UI.BtnDiskUst.Add_Click({ Invoke-Guvenli { if ($script:DiskGecerli.Ust) { Show-DiskKlasoru $script:DiskGecerli.Ust } } })
+$UI.BtnDiskKonumAc.Add_Click({ Invoke-Guvenli { Open-DiskKonumu } })
+$UI.BtnDiskTasi.Add_Click({ Invoke-Guvenli { Start-DiskTasima } })
+$UI.DiskKlasorGrid.Add_MouseDoubleClick({ Invoke-Guvenli { Enter-DiskKlasoru } })
+$UI.DiskKlasorGrid.Add_PreviewKeyDown({ param($kaynak, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Guvenli { Enter-DiskKlasoru } } elseif ($e.Key -eq 'Back' -and $script:DiskGecerli.Ust) { Invoke-Guvenli { Show-DiskKlasoru $script:DiskGecerli.Ust } } })
+# Tablo seçimleri de TabControl'a kabarır; hepsi aynı düğme durumunu günceller
+$UI.DiskSekmeler.Add_SelectionChanged({ Invoke-Guvenli { Update-DiskSecim } })
 $UI.AramaGrid.Add_SelectionChanged({ Invoke-Guvenli { Update-KalintiTasimaSecimi } })
 $UI.BtnKlasorSil.Add_Click({ Invoke-Guvenli { Start-KalintiTasima } })
 foreach ($dugme in $UI.AracPanel.Children) {
@@ -688,7 +700,7 @@ $Pencere.Add_PreviewKeyDown({
 # Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
 # uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
 $script:FarkliHesap = $null
-$script:KisiselDugmeler = @('BtnBakimTara', 'BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti')
+$script:KisiselDugmeler = @('BtnBakimTara', 'BtnGereksizKaldir', 'BtnKlasorSil', 'BtnHaftalikKur', 'BtnHaftalikKaldir', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula','BtnKuruluTara','BtnKuruluKaldir','BtnKuruluKalinti','BtnDiskTasi')
 function Test-HesapUyumu {
     $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -Property UserName -ErrorAction Stop).UserName)" } catch { '' }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -705,6 +717,7 @@ $Pencere.Add_Loaded({
     Invoke-Guvenli {
         $UI.HakkindaSurum.Text = "Sürüm $(Get-BakimSurumu)"
         Test-HesapUyumu
+        Update-DiskSurucuListesi
         $UI.AramaKutusu.Text = ''
         $kayitli = @((Get-BakimAyarlari).SeciliAdimlar)
         foreach ($k in $script:AdimKutulari.Keys) { $UI[$script:AdimKutulari[$k]].IsChecked = ($kayitli -contains $k) }

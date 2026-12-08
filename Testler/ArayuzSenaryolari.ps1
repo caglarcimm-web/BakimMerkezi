@@ -19,13 +19,13 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Get-OnizlemeTemizligi','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Get-OnizlemeTemizligi','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
-foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri') {
+foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri','$script:DiskKlasorNotlari') {
     $assignment = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $assignment) { throw "Assignment missing: $name" }
     . ([scriptblock]::Create($assignment.Extent.Text))
@@ -203,7 +203,7 @@ try {
     Assert-Test ($script:TestAyarKaydi -eq 1 -and $UI.SayfaArac.Visibility -eq 'Visible') 'Unsaved settings were discarded without asking.'
     $script:TestConfirm = $false
     Show-Sayfa 'Arac'
-    Assert-Test ($UI.SayfaArac.Items.Count -eq 5 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeSistem -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[3] -eq $UI.AracSekmeKalinti -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeHizli) 'Tools tabs order incorrect.'
+    Assert-Test ($UI.SayfaArac.Items.Count -eq 6 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeSistem -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[3] -eq $UI.AracSekmeDisk -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeKalinti -and $UI.SayfaArac.Items[5] -eq $UI.AracSekmeHizli) 'Tools tabs order incorrect.'
     foreach ($test in @(
         @{Tab='AracSekmeWindows';Grid='GereksizGrid'},
         @{Tab='AracSekmeSistem';Grid='HizmetGrid'},
@@ -554,6 +554,52 @@ try {
         & (Get-Module UptodayMotoru) { param($onceki) $script:Veri = $onceki } $oncekiVeri
         [IO.Directory]::Delete($raporTest, $true)
         $script:TestConfirm = $false
+    }
+    & {
+        # Disk alanı: sahte ağaç; çözümleme, klasöre girme, seçim ve taşıma onayı
+        function New-TestDugum($Ad, $Yol, $Bayt, $Ust, [switch]$Baglanti) {
+            $d = [pscustomobject]@{ Ad=$Ad; Yol=$Yol; Ust=$Ust; Bayt=[long]$Bayt; DosyaSayisi=3; DogrudanBayt=0; DogrudanSayi=0
+                                    SonDegisiklik=(Get-Date); Erisilemedi=$false; Baglanti=[bool]$Baglanti; Altlar=(New-Object System.Collections.Generic.List[object]) }
+            if ($Ust) { $Ust.Altlar.Add($d) }
+            $d
+        }
+        $kokD = New-TestDugum 'C:\' 'C:\' 300 $null
+        $kokD.DogrudanBayt = 20; $kokD.DogrudanSayi = 2
+        $kullanici = New-TestDugum 'Users' 'C:\Users' 200 $kokD
+        [void](New-TestDugum 'Belgeler' 'C:\Users\Belgeler' 200 $kullanici)
+        [void](New-TestDugum 'Bag' 'C:\Bag' 0 $kokD -Baglanti)
+        [void](New-TestDugum 'Windows' 'C:\Windows' 80 $kokD)
+        function Get-DiskSuruculeri { @([pscustomobject]@{ Kok='C:\'; Toplam=1000; Bos=400; Metin='C: test' }) }
+        $tarih = Get-Date
+        Set-DiskSonucu ([pscustomobject]@{ Kok=$kokD; Durduruldu=$false; Erisilemeyen=1; Klasor=5; Dosya=9; Sure=[timespan]::FromSeconds(3)
+            Dosyalar=@([pscustomobject]@{ Tur='Eski indirme'; Ad='kur.exe'; Yol='C:\Users\Downloads\kur.exe'; Klasor='C:\Users\Downloads'; Bayt=150MB; Boyut='150 MB'; SonDegisiklik=$tarih; Tarih=''; Not=''; KutuyaUygun=$true; Engel=$null }
+                       [pscustomobject]@{ Tur='Büyük dosya'; Ad='pagefile.sys'; Yol='C:\pagefile.sys'; Klasor='C:\'; Bayt=900MB; Boyut='900 MB'; SonDegisiklik=$tarih; Tarih=''; Not=''; KutuyaUygun=$false; Engel='Kişisel klasör dışında.' }) })
+        $satirlar = @($UI.DiskKlasorGrid.ItemsSource)
+        Assert-Test ($satirlar.Count -eq 4 -and $satirlar[0].Ad -eq 'Users' -and [math]::Floor($satirlar[0].Oran) -eq 66) "Disk folder rows wrong: $(@($satirlar | ForEach-Object Ad) -join ',')"
+        Assert-Test (($satirlar | Where-Object Ad -eq 'Bag').Not -match 'Bağlantı' -and ($satirlar | Where-Object Ad -eq 'Windows').Not) 'Disk folder notes missing.'
+        Assert-Test ($UI.DiskCozumOzet.Text -match 'erişilemedi' -and $UI.DiskDoluluk.Value -eq 60 -and -not $UI.BtnDiskUst.IsEnabled) 'Disk summary or usage bar wrong.'
+        $UI.DiskKlasorGrid.SelectedIndex = 0
+        Enter-DiskKlasoru
+        Assert-Test ($UI.DiskYol.Text -match '^C:.Users' -and @($UI.DiskKlasorGrid.ItemsSource).Count -eq 1 -and $UI.BtnDiskUst.IsEnabled) 'Entering a disk folder failed.'
+        $UI.DiskKlasorGrid.SelectedItem = @($UI.DiskKlasorGrid.ItemsSource)[0]
+        Show-DiskKlasoru $script:DiskGecerli.Ust
+        $UI.DiskKlasorGrid.SelectedItem = @($UI.DiskKlasorGrid.ItemsSource | Where-Object Ad -eq 'Bag')[0]
+        Enter-DiskKlasoru
+        Assert-Test ($script:DiskGecerli -eq $kokD) 'Junction row was entered.'
+        $UI.DiskSekmeDosya.IsSelected = $true
+        $UI.DiskDosyaGrid.SelectAll()
+        Update-DiskSecim
+        Assert-Test ($UI.BtnDiskTasi.IsEnabled -and $UI.DiskSecim.Text -match 'taşınamaz' -and $UI.DiskSekmeDosya.Header -match '\(2\)') 'Disk file selection state wrong.'
+        $script:TestTasinan = @()
+        function Move-DiskDosyasiGeriDonusume($Aday) { $script:TestTasinan += $Aday.Yol; [pscustomobject]@{ Yol=$Aday.Yol; Tamam=$true; Mesaj='Taşındı.' } }
+        $script:TestConfirm = $false
+        Start-DiskTasima
+        Assert-Test (-not $script:TestTasinan.Count) 'Disk files moved without consent.'
+        $script:TestConfirm = $true
+        Start-DiskTasima
+        $script:TestConfirm = $false
+        Assert-Test ((@($script:TestTasinan) -join ',') -eq'C:\Users\Downloads\kur.exe' -and @($UI.DiskDosyaGrid.ItemsSource).Count -eq 1 -and $script:TestOnayMetni -match 'kur\.exe') 'Disk move sent ineligible files or did not refresh.'
+        $UI.DiskSekmeKlasor.IsSelected = $true
     }
     & {
         function Start-SurucuTarama { $script:TestF5 = 'Surucu' }

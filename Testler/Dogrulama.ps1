@@ -536,6 +536,38 @@ try {
     }
 }
 Write-Host 'Residue search and recycle-only validation passed.'
+$diskKok = Join-Path ([IO.Path]::GetTempPath()) ('UptodayDisk-' + [guid]::NewGuid().ToString('N'))
+try {
+    $diskA = Join-Path $diskKok 'A'; $diskB = Join-Path $diskKok 'B'; $diskDis = Join-Path ([IO.Path]::GetTempPath()) ('UptodayDiskDis-' + [guid]::NewGuid().ToString('N'))
+    foreach ($k in $diskA, $diskB, $diskDis) { [void][IO.Directory]::CreateDirectory($k) }
+    $ornek = New-Object byte[] (3MB); (New-Object Random 7).NextBytes($ornek)
+    [IO.File]::WriteAllBytes((Join-Path $diskA 'bir.bin'), $ornek); [IO.File]::WriteAllBytes((Join-Path $diskB 'iki.bin'), $ornek)
+    $ornek[1MB + 5] = [byte](($ornek[1MB + 5] + 1) % 256)   # yalnızca orta örnekte fark
+    [IO.File]::WriteAllBytes((Join-Path $diskB 'farkli.bin'), $ornek)
+    [IO.File]::WriteAllBytes((Join-Path $diskDis 'dis.bin'), (New-Object byte[] 4MB))
+    cmd /c mklink /J "$(Join-Path $diskKok 'Bag')" "$diskDis" | Out-Null
+    & (Get-Module UptodayMotoru) {
+        param($diskKok, $diskA, $diskB)
+        $r = Invoke-DiskCozumlemesi -Yol $diskKok -BuyukEsik 2MB -KopyaEsik 2MB
+        if ($r.Kok.Bayt -ne 9MB -or $r.Dosya -ne 3) { throw "Disk analyzer counted junction or wrong size: $($r.Kok.Bayt) / $($r.Dosya)" }
+        $bag = $r.Kok.Altlar | Where-Object Ad -eq 'Bag'
+        if (-not $bag.Baglanti -or $bag.Bayt -ne 0 -or ($r.Kok.Altlar | Select-Object -First 1).Ad -ne 'B') { throw 'Disk analyzer junction or ordering wrong.' }
+        if (@($r.Dosyalar).Count -ne 3 -or @($r.Dosyalar | Where-Object KutuyaUygun).Count) { throw 'Disk analyzer big files wrong or temp files marked movable.' }
+        $kopya = @(Find-MuhtemelKopyalar @($r.Dosyalar | ForEach-Object { [pscustomobject]@{ Ad=$_.Ad; Yol=$_.Yol; Klasor=$_.Klasor; Bayt=$_.Bayt; SonDegisiklik=$_.SonDegisiklik } }))
+        if ((@($kopya | ForEach-Object Ad | Sort-Object) -join ',') -ne 'bir.bin,iki.bin') { throw "Duplicate detection wrong: $(@($kopya | ForEach-Object Ad) -join ',')" }
+        $kisisel = @("$diskA\")
+        if (Get-DiskDosyaEngeli (Join-Path $diskA 'bir.bin') $kisisel) { throw 'Personal file rejected.' }
+        foreach ($yol in (Join-Path $diskB 'iki.bin'), (Join-Path $diskA '.gizli\x.bin'), (Join-Path $diskA 'arac.exe')) {
+            if (-not (Get-DiskDosyaEngeli $yol $kisisel)) { throw "Unsafe disk move allowed: $yol" }
+        }
+        $sonuc = Move-DiskDosyasiGeriDonusume ([pscustomobject]@{ Yol = (Join-Path $diskB 'iki.bin'); Bayt = 3MB; SonDegisiklik = (Get-Date) })
+        if ($sonuc.Tamam -or -not [IO.File]::Exists((Join-Path $diskB 'iki.bin'))) { throw 'Disk move outside personal folders was not refused.' }
+    } $diskKok $diskA $diskB
+} finally {
+    if ([IO.Directory]::Exists($diskKok)) { [IO.Directory]::Delete((Join-Path $diskKok 'Bag')); [IO.Directory]::Delete($diskKok, $true) }
+    if ($diskDis -and [IO.Directory]::Exists($diskDis)) { [IO.Directory]::Delete($diskDis, $true) }
+}
+Write-Host 'Disk space analyzer passed.'
 $cleanupRoot=Join-Path ([IO.Path]::GetTempPath()) ('BakimCleanup-' + [guid]::NewGuid().ToString('N'))
 try {
     $ic = Join-Path $cleanupRoot 'Kok'; $alt = Join-Path $ic 'Alt'; $bos = Join-Path $ic 'EskiBos'; $disari = Join-Path $cleanupRoot 'Disari'; $gunluk = Join-Path $cleanupRoot 'Gunluk'
