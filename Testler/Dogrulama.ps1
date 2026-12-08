@@ -57,8 +57,27 @@ Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | 
     [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$t, [ref]$e)
     if ($e.Count) { throw "Sozdizimi hatasi: $($_.FullName)" }
 }
+# Yükseltilmiş çalışan giriş betikleri modül yolunu ilk iş sistem klasörleriyle sınırlar; winget PATH'ten çağrılmaz
+foreach ($giris in 'Program\Uptoday.ps1', 'Program\Kurulum.ps1') {
+    $ilk = @(Get-Content (Join-Path $kok $giris) -Encoding UTF8 | Where-Object { $_ -match '^\$|^[A-Za-z]' -and $_ -notmatch '^param\(' })[0]
+    if ($ilk -notmatch '^\$env:PSModulePath = ') { throw "Modul yolu ilk satirda sinirlanmiyor: $giris" }
+}
+if (Get-ChildItem (Join-Path $kok 'Program') -Recurse -File -Include *.ps1,*.psm1 | Select-String -Pattern "&\s*winget|'winget\.exe'\s*@\(|Get-Command\s+winget") { throw 'winget PATH uzerinden cagriliyor.' }
 $modul = Get-Module UptodayMotoru
 & $modul {
+    # winget yalnızca korumalı WindowsApps klasöründen kabul edilir
+    function Get-AppxPackage { [pscustomobject]@{ Version = '9.0'; InstallLocation = 'C:\Users\Public\Sahte' } }
+    $script:WingetYolu = $null
+    if (Get-WingetYolu) { throw 'Korumasiz klasordeki winget kabul edildi.' }
+    $korumali = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsApps')
+    $gercek = @(Get-ChildItem -LiteralPath $korumali -Directory -Filter 'Microsoft.DesktopAppInstaller_*' -ErrorAction SilentlyContinue |
+                Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'winget.exe') })
+    if ($gercek) {
+        function Get-AppxPackage { [pscustomobject]@{ Version = '9.0'; InstallLocation = $gercek[0].FullName } }
+        if ((Get-WingetYolu) -ne (Join-Path $gercek[0].FullName 'winget.exe')) { throw 'Korumali winget bulunamadi.' }
+    }
+    Remove-Item function:\Get-AppxPackage
+    function Get-WingetYolu { 'winget.exe' }
     function winget.exe { $global:LASTEXITCODE = 1; 'Unavailable' }
     $hata = $false
     try { Get-WingetTablosu | Out-Null } catch { $hata = $true }

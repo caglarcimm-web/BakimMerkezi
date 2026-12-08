@@ -103,7 +103,20 @@ function Uyari($m)  { Yaz 'UYARI' $m }
 function Hata($m)   { Yaz 'HATA' $m }
 function Bildir($m) { Yaz 'NOT' $m }
 
-function Test-Winget { [bool](Get-Command winget.exe -ErrorAction SilentlyContinue) }
+# winget PATH'ten değil, yalnızca yöneticinin yazabildiği WindowsApps klasöründeki Uygulama Yükleyicisi
+# paketinden çağrılır: kullanıcının yazabildiği bir PATH klasörüne konan sahte winget.exe yönetici olarak çalışmasın.
+function Get-WingetYolu {
+    if ($script:WingetYolu) { return $script:WingetYolu }
+    $kok = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsApps') + '\'
+    $paketler = @(Get-AppxPackage -Name Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue)
+    if (-not $paketler) { $paketler = @(try { Get-AppxPackage -AllUsers -Name Microsoft.DesktopAppInstaller -ErrorAction Stop } catch { }) }
+    foreach ($p in @($paketler | Where-Object { $_.InstallLocation } | Sort-Object { [version]$_.Version } -Descending)) {
+        $yol = [IO.Path]::GetFullPath([IO.Path]::Combine($p.InstallLocation, 'winget.exe'))
+        if ($yol.StartsWith($kok, [StringComparison]::OrdinalIgnoreCase) -and [IO.File]::Exists($yol)) { return ($script:WingetYolu = $yol) }
+    }
+    return $null
+}
+function Test-Winget { [bool](Get-WingetYolu) }
 
 # Harici bir programı çalıştırır, çıktısını satır satır HAM mesaj olarak iletir, çıkış kodunu döndürür.
 # İlerleme çubukları, dönen çizgiler ve SFC'nin UTF-16 boşlukları temizlenir.
