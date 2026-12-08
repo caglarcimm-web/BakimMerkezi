@@ -13,7 +13,7 @@ $kaynak = Get-Content (Join-Path $kok 'Program\Motor\UptodayMotoru.psm1') -Raw -
 if ($kaynak -notmatch "\`$script:Surum\s*=\s*'(\d+\.\d+(\.\d+)?)'") { throw 'Sürüm okunamadı.' }
 $surum = $Matches[1]
 
-& $iscc /Q "/DSurum=$surum" (Join-Path $PSScriptRoot 'Kurulum.iss')
+& $iscc /Q "/DSurum=$surum" (Join-Path $PSScriptRoot 'Kurulum\Uptoday.iss')
 if ($LASTEXITCODE -ne 0) { throw "Kurulum derlenemedi (ISCC kodu $LASTEXITCODE)." }
 $cikti = Join-Path $kok "cikti\Uptoday-Kurulum-$surum.exe"
 if (-not (Test-Path -LiteralPath $cikti)) { throw "Kurulum dosyası oluşmadı: $cikti" }

@@ -25,15 +25,13 @@ $EskiHedef    = Join-Path $env:ProgramFiles 'Bakim Merkezi'
 $EskiVeri     = Join-Path $env:ProgramData 'BakimMerkezi'
 $EskiAnahtar  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BakimMerkezi'
 $EskiGorevAdi = 'Bilgisayar Bakim Araci'
-$Kisayollar = @(
-    (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$KisaAd.lnk"),
-    (Join-Path $env:PUBLIC "Desktop\$KisaAd.lnk")
+$KisayolKlasorleri = @(
+    [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonPrograms),
+    [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
 )
-# 5.3'ten önceki adla ("Bakım Merkezi") oluşturulmuş kısayollar; kurulum ve kaldırmada silinir
-$EskiKisayollar = @(
-    (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Bakım Merkezi.lnk"),
-    (Join-Path $env:PUBLIC "Desktop\Bakım Merkezi.lnk")
-)
+$Kisayollar = @($KisayolKlasorleri | Where-Object { $_ } | ForEach-Object { Join-Path $_ "$KisaAd.lnk" })
+# 5.3 ve öncesinde kullanılan kısayol adı.
+$EskiKisayollar = @($KisayolKlasorleri | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Bakım Merkezi.lnk' })
 
 Add-Type -AssemblyName PresentationFramework
 function Show-Mesaj([string]$Metin, [string]$Ikon = 'Information', [string]$Dugme = 'OK') {
@@ -151,6 +149,7 @@ try {
             elseif ($eski -and $eskiV -and $yeniV -and $eskiV -gt $yeniV) { "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" }
             elseif ($eski) { "$UrunAdi $eski kurulu. Sürüm $surum ile güncellensin mi? (Ayarlarınız korunur.)" } else { "$UrunAdi $surum şu klasöre kurulacak:`n$Hedef`n`nBaşlat menüsüne ve masaüstüne kısayol eklenecek. Devam edilsin mi?" }
     if (-not ($Sessiz -or $Sihirbaz) -and (Show-Mesaj $soru 'Question' 'YesNo') -ne 'Yes') { exit }
+    if ($Kisayollar.Count -ne 2) { throw 'Windows Başlat menüsü veya ortak masaüstü klasörü bulunamadı.' }
     if (-not (Close-AcikProgram)) { exit }
 
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
@@ -175,6 +174,7 @@ try {
         $l.TargetPath = $exe; $l.WorkingDirectory = $Hedef; $l.IconLocation = "$exe,0"
         $l.Description = 'Windows güncelleme, sağlık kontrolü ve temizlik'
         $l.Save()
+        if (-not (Test-Path -LiteralPath $k -PathType Leaf)) { throw "Uptoday kısayolu oluşturulamadı: $k" }
     }
 
     # "Yüklü uygulamalar" kaydı
