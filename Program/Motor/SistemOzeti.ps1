@@ -116,6 +116,7 @@ function Get-SistemOzeti {
         Derleme        = $derleme
         Islemci        = "$($cpu.Name)".Trim()
         IslemciUretici = "$($cpu.Manufacturer)"
+        SurucuUreticisi = $(try { Get-SurucuUreticisi -Sistem $cs } catch { $null })
         RamGB          = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
         RamKullanim    = $(if ($null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) { [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100) } else { $null })
         EkranKartlari  = $ekranKartlari

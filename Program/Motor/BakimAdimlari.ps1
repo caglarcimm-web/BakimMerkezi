@@ -30,13 +30,16 @@ function Invoke-WindowsUpdate {
         $sonuc = $oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0")
         if ($sonuc.ResultCode -ne 2) { Uyari "Windows Update taraması tam doğrulanamadı (kod $($sonuc.ResultCode))."; return }
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl
+        $istegeBagliSurucu = 0
         foreach ($g in $sonuc.Updates) {
-            if ($g.BrowseOnly) { Bilgi "Atlandı (isteğe bağlı/önizleme): $($g.Title)"; continue }
+            if ($g.BrowseOnly) { if ($g.Type -eq 2) { $istegeBagliSurucu++ }; Bilgi "Atlandı (isteğe bağlı/önizleme): $($g.Title)"; continue }
             if (-not $g.EulaAccepted) { try { $g.AcceptEula() } catch {} }
             $tur = if ($g.Type -eq 2) { 'Sürücü' } else { 'Güncelleme' }
             Bilgi "[$tur] $($g.Title)"
             [void]$liste.Add($g)
         }
+        # Üretici sürücüleri çoğu zaman isteğe bağlı gelir; mevcut sürücünün yerine geçebileceği için sormadan kurulmaz
+        if ($istegeBagliSurucu) { Bildir "$istegeBagliSurucu isteğe bağlı sürücü güncellemesi var. Otomatik kurulmadı; Uygulamalar > Sürücüler sekmesinden inceleyip seçtiklerinizi kurabilirsiniz." }
         if ($liste.Count -eq 0) { Tamam 'Windows güncel, yüklenecek güncelleme yok.'; return }
 
         Bilgi "$($liste.Count) güncelleme indiriliyor..."
@@ -70,37 +73,51 @@ function Invoke-WindowsUpdate {
 function Invoke-SurucuKontrolu {
     Yaz 'ADIM' 'Sürücü kontrolü'
 
+    $uretici = Get-SurucuUreticisi
     try {
         $sorunlu = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Status -eq 'Error' })
-        if ($sorunlu.Count) { foreach ($a in $sorunlu) { Uyari "Sorunlu aygıt: $($a.FriendlyName) [$($a.Class)]" } }
-        else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
+        foreach ($a in $sorunlu) {
+            $ad = if ($a.FriendlyName) { $a.FriendlyName } else { 'Adı bilinmeyen aygıt' }
+            $kod = [int]$a.ConfigManagerErrorCode
+            # Kullanıcının kapattığı aygıt sorun sayılmaz (Aygıt Yöneticisi bunu da "hata" durumunda gösterir)
+            if ($kod -eq 22) { Bilgi "Devre dışı bırakılmış aygıt: $ad [$($a.Class)]"; continue }
+            $firma = Get-DonanimFirmasi $a.InstanceId
+            $donanim = if ($firma) { "; donanım: $firma" } else { '' }
+            Uyari "Sorunlu aygıt: $ad [$($a.Class)] — $(Get-AygitSorunu $kod)$donanim. Sürücü için: $(Get-SurucuKaynagi $firma $uretici)"
+        }
+        if (-not $sorunlu.Count) { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
     } catch { Uyari "Aygıtlar denetlenemedi: $($_.Exception.Message)" }
 
     $cpu = try { Get-CimInstance Win32_Processor -Property Name, Manufacturer -ErrorAction Stop | Select-Object -First 1 } catch { $null }
-    $sistem = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
-    $pil = try { @(Get-CimInstance Win32_Battery -ErrorAction Stop).Count -gt 0 } catch { $false }
     if ($cpu) { Bilgi "İşlemci: $("$($cpu.Name)".Trim())" }
     else { Bildir 'İşlemci bilgisi doğrulanamadı.' }
-    if ($pil -and $sistem.Manufacturer) { Bildir "Dizüstü bilgisayar: $($sistem.Manufacturer) $($sistem.Model). Öncelikle cihaz üreticisinin model uyumlu sürücülerini kontrol edin." }
+    if (-not $uretici) { Bildir 'Bilgisayar üreticisi doğrulanamadı. Model uyumlu sürücüler için bilgisayarın ya da anakartın üreticisinin destek sayfasına bakın.' }
+    elseif ($uretici.Sanal) { Bilgi 'Sanal makine: üretici sürücüsü gerekmez; sanal makine araçlarını (Guest Additions / VMware Tools) güncel tutun.' }
+    else {
+        $tur = if ($uretici.Kaynak -eq 'Anakart') { 'Anakart' } else { 'Bilgisayar' }
+        $yer = if ($uretici.Arac) { "$($uretici.Arac) ($($uretici.Adres))" } else { 'üreticinin destek sayfası' }
+        Bildir "$tur üreticisi: $("$($uretici.Ad) $($uretici.Model)".Trim()). Model uyumlu sürücüler için: $yer"
+    }
     if ($cpu.Manufacturer -match 'AMD') {
         Bildir 'AMD yonga seti (chipset) sürücüsü Windows Update ile gelmeyebilir; yılda 1-2 kez amd.com/support adresinden kontrol edin.'
     }
 
     $intelVar = $cpu.Manufacturer -match 'Intel'
-    $gpuListe = try { @(Get-CimInstance Win32_VideoController -ErrorAction Stop) } catch { @() }
+    # @() dışarıda olmalı: try içindeki tek sonuç dizi olarak kalmaz ve .Count tek ekran kartında boş döner
+    $gpuListe = @(try { Get-CimInstance Win32_VideoController -ErrorAction Stop } catch { })
     if (-not $gpuListe.Count) { Bildir 'Ekran kartı bilgisi doğrulanamadı.' }
     foreach ($gpu in $gpuListe) {
         $ad = "$($gpu.Name)".Trim()
-        if ($ad -match 'Microsoft Basic Display|Microsoft Temel') { Hata "Ekran kartı için doğru sürücü kurulu değil ($ad)."; continue }
+        if (Test-TemelEkranSurucusu $gpu) { Hata "Ekran kartı için doğru sürücü kurulu değil ($ad). Sürücü için: $(Get-SurucuKaynagi (Get-DonanimFirmasi $gpu.PNPDeviceID) $uretici)"; continue }
         if ($ad -match 'Intel') { $intelVar = $true }
         $gun = 0; $tarihMetin = '?'
         if ($gpu.DriverDate) { $gun = [int]((Get-Date) - $gpu.DriverDate).TotalDays; $tarihMetin = $gpu.DriverDate.ToString('dd.MM.yyyy') }
         Bilgi "Ekran kartı: $ad | sürücü $($gpu.DriverVersion) ($tarihMetin)"
 
-        $kaynak = 'üreticinin sitesi'
         if     ($ad -match 'NVIDIA')     { $kaynak = 'NVIDIA App' }
         elseif ($ad -match 'AMD|Radeon') { $kaynak = 'AMD Software: Adrenalin Edition' }
         elseif ($ad -match 'Intel')      { $kaynak = 'Intel Driver & Support Assistant' }
+        else { $kaynak = Get-SurucuKaynagi (Get-DonanimFirmasi $gpu.PNPDeviceID) $uretici }
 
         if ($gun -gt 180) { Bildir "Ekran kartı sürücüsü $gun günlük ($ad). Güncel sürücü için: $kaynak" }
         else { Bildir "Ekran kartı sürüm tarihi: $tarihMetin ($ad). En yeni sürüm üretici üzerinden doğrulanabilir." }

@@ -269,6 +269,41 @@ try {
                 if (-not (Test-Desenle 'CONTOSO WIRELESS LAN DRIVER' '\b(driver|wireless)\b') -or -not (Test-Desenle 'INTEL' '^(Intel)')) { throw 'Turkce I eslesmesi hatali.' }
             } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $eskiKultur }
             if ((ConvertTo-UcParcaliSurum 'v5.5.0') -gt (ConvertTo-UcParcaliSurum '5.5') -or -not ((ConvertTo-UcParcaliSurum '5.4.10') -gt (ConvertTo-UcParcaliSurum '5.4.9'))) { throw 'Surum karsilastirmasi hatali.' }
+            # Surucu kaynaklari: markali bilgisayar, yer tutucu adli toplama masaustu (anakart), sanal makine, bilinmeyen marka
+            $sis = { param($u,$m) [pscustomobject]@{Manufacturer=$u;Model=$m} }
+            $ak = { param($u,$p) [pscustomobject]@{Manufacturer=$u;Product=$p} }
+            $u = Get-SurucuUreticisi -Sistem (& $sis 'Dell Inc.' 'Latitude 5440')
+            if ($u.Ad -ne 'Dell' -or $u.Kaynak -ne 'Sistem' -or -not $u.Adres -or $u.Model -ne 'Latitude 5440') { throw 'Dell taninmadi.' }
+            foreach ($hp in 'HP','Hewlett-Packard') { if ((Get-SurucuUreticisi -Sistem (& $sis $hp 'X')).Ad -ne 'HP') { throw "HP taninmadi: $hp" } }
+            $u = Get-SurucuUreticisi -Sistem (& $sis 'System manufacturer' 'System Product Name') -Anakart (& $ak 'Micro-Star International Co., Ltd.' 'MAG B550 TOMAHAWK')
+            if ($u.Ad -ne 'MSI' -or $u.Kaynak -ne 'Anakart' -or $u.Model -ne 'MAG B550 TOMAHAWK') { throw 'Anakart ureticisi (MSI) taninmadi.' }
+            $u = Get-SurucuUreticisi -Sistem (& $sis 'To Be Filled By O.E.M.' 'To Be Filled By O.E.M.') -Anakart (& $ak 'ASRock' 'B450M Pro4')
+            if ($u.Ad -ne 'ASRock' -or $u.Kaynak -ne 'Anakart') { throw 'Anakart ureticisi (ASRock) taninmadi.' }
+            if (-not (Get-SurucuUreticisi -Sistem (& $sis 'Microsoft Corporation' 'Virtual Machine')).Sanal) { throw 'Hyper-V sanal makinesi taninmadi.' }
+            if ((Get-SurucuUreticisi -Sistem (& $sis 'Microsoft Corporation' 'Surface Laptop 5')).Ad -ne 'Microsoft Surface') { throw 'Surface taninmadi.' }
+            $u = Get-SurucuUreticisi -Sistem (& $sis 'Acme Computers' 'X1')
+            if ($u.Ad -ne 'Acme Computers' -or $u.Arac -or $u.Sanal) { throw 'Bilinmeyen marka yanlis eslesti.' }
+            if (Get-SurucuUreticisi -Sistem (& $sis 'Default string' 'Default string') -Anakart (& $ak 'Default string' '')) { throw 'Yer tutucu marka uretici sayildi.' }
+            $firmalar = [ordered]@{
+                'PCI\VEN_10EC&DEV_8168&SUBSYS_86771043&REV_15\4&1' = 'Realtek'; 'HDAUDIO\FUNC_01&VEN_10EC&DEV_0897&SUBSYS_1043' = 'Realtek'
+                'USB\VID_8087&PID_0026\5&2' = 'Intel'; 'ACPI\INT33A1\1' = 'Intel'; 'ACPI\VEN_ELAN&DEV_0001\0' = 'Elan'; 'ACPI\10EC5280\0' = 'Realtek'
+                'PCI\VEN_10DE&DEV_2204' = 'NVIDIA'; 'USB\VID_27C6&PID_5395' = 'Goodix'; 'ROOT\LEGACY_X\0000' = $null; 'PCI\VEN_ABCD&DEV_0001' = $null
+            }
+            # Turkce Windows'ta da (I harfi) dogru calismali; CI Ingilizce oldugu icin kultur burada zorlanir
+            $eskiKultur = [Threading.Thread]::CurrentThread.CurrentCulture
+            try {
+                foreach ($kultur in 'tr-TR','en-US') {
+                    [Threading.Thread]::CurrentThread.CurrentCulture = $kultur
+                    foreach ($k in $firmalar.Keys) { if ((Get-DonanimFirmasi $k) -ne $firmalar[$k]) { throw "Donanim firmasi yanlis ($kultur): $k -> $(Get-DonanimFirmasi $k)" } }
+                    if ((Get-SurucuUreticisi -Sistem (& $sis 'MICRO-STAR INTERNATIONAL CO., LTD' 'MS-7C91')).Ad -ne 'MSI') { throw "Buyuk harfli MSI taninmadi ($kultur)." }
+                }
+            } finally { [Threading.Thread]::CurrentThread.CurrentCulture = $eskiKultur }
+            $dell = Get-SurucuUreticisi -Sistem (& $sis 'Dell Inc.' 'XPS 13')
+            if ((Get-SurucuKaynagi 'Realtek' $dell) -notmatch 'Dell Command' -or (Get-SurucuKaynagi 'Intel' $dell) -notmatch '^Intel Driver' -or
+                (Get-SurucuKaynagi 'Realtek' $null) -notmatch 'anakart') { throw 'Surucu kaynagi onerisi hatali.' }
+            if (-not (Test-TemelEkranSurucusu ([pscustomobject]@{InfFilename='display.inf';Name='Microsoft Basisanzeigeadapter'})) -or
+                (Test-TemelEkranSurucusu ([pscustomobject]@{InfFilename='oem12.inf';Name='NVIDIA GeForce RTX 3090'}))) { throw 'Temel ekran surucusu tespiti hatali.' }
+            if ((Get-AygitSorunu 28) -ne 'sürücüsü kurulu değil' -or (Get-AygitSorunu 43) -notmatch 'kod 43' -or (Get-AygitSorunu 999) -ne 'sorun kodu 999') { throw 'Aygit sorun aciklamasi hatali.' }
             $ozetSonuc = [pscustomobject]@{ Ozet=@([pscustomobject]@{Tur='OK';Metin='Test'}); Adimlar=@('Saglik'); Hata=0; Uyari=1; YenidenBaslat=$false; Sure='1 dk 0 sn' }
             $oz = (New-BakimOzeti $ozetSonuc) -split "`n"
             $ozOlay = $oz[2] | ConvertFrom-Json
