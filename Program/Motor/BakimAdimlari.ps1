@@ -76,7 +76,7 @@ function Invoke-SurucuKontrolu {
         else { Tamam 'Aygıt Yöneticisi''nde hatalı aygıt yok.' }
     } catch { Uyari "Aygıtlar denetlenemedi: $($_.Exception.Message)" }
 
-    $cpu = try { Get-CimInstance Win32_Processor -Property Name -ErrorAction Stop | Select-Object -First 1 } catch { $null }
+    $cpu = try { Get-CimInstance Win32_Processor -Property Name, Manufacturer -ErrorAction Stop | Select-Object -First 1 } catch { $null }
     $sistem = try { Get-CimInstance Win32_ComputerSystem -ErrorAction Stop } catch { $null }
     $pil = try { @(Get-CimInstance Win32_Battery -ErrorAction Stop).Count -gt 0 } catch { $false }
     if ($cpu) { Bilgi "İşlemci: $("$($cpu.Name)".Trim())" }

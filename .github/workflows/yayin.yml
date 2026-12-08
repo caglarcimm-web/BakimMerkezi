@@ -96,7 +96,12 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
+          # Sürüm sabit: her derlemede aynı derleyici; indirilen kurulumun sağlama toplamını Chocolatey paketi doğrular
+          choco install innosetup --version 6.7.1 -y --no-progress --allow-downgrade | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup kurulamadi ($LASTEXITCODE)" }
+          $iscc = (Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe").VersionInfo.ProductVersion
+          Write-Host "Inno Setup: $iscc"
+          if ($iscc -notlike '6.7.1*') { throw "Beklenmeyen Inno Setup surumu: $iscc" }
           $setup = (.\Kaynak\KurulumDerle.ps1 | Select-Object -Last 1)
           Copy-Item -LiteralPath $setup -Destination .
           $sha = (Get-FileHash -LiteralPath (Split-Path $setup -Leaf) -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
+$functions = 'Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -171,6 +171,12 @@ try {
         $Pencere.Content.UpdateLayout()
         Assert-Test ([System.Windows.Controls.Grid]::GetColumnSpan($UI.SayfaBaslikAlani) -eq 2) 'Idle header did not reclaim progress space.'
     }
+    function Save-Secenekler { $script:TestAyarKaydi++ }
+    $script:TestAyarKaydi = 0; $script:TestConfirm = $true
+    $UI.AyarRaporAc.IsChecked = $true
+    Show-Sayfa 'Arac'
+    Assert-Test ($script:TestAyarKaydi -eq 1 -and $UI.SayfaArac.Visibility -eq 'Visible') 'Unsaved settings were discarded without asking.'
+    $script:TestConfirm = $false
     Show-Sayfa 'Arac'
     Assert-Test ($UI.SayfaArac.Items.Count -eq 5 -and $UI.SayfaArac.Items[0] -eq $UI.AracSekmeWindows -and $UI.SayfaArac.Items[1] -eq $UI.AracSekmeSistem -and $UI.SayfaArac.Items[2] -eq $UI.AracSekmeTemizlik -and $UI.SayfaArac.Items[3] -eq $UI.AracSekmeKalinti -and $UI.SayfaArac.Items[4] -eq $UI.AracSekmeHizli) 'Tools tabs order incorrect.'
     foreach ($test in @(

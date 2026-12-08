@@ -977,7 +977,7 @@
                         </Grid.RowDefinitions>
                         <Border Style="{StaticResource Kart}" Margin="0,0,0,8">
                             <StackPanel>
-                                <TextBlock x:Name="KuruluOzet" Text="Kurulu uygulamaları görmek için tara." FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="KuruluOzet" Text="Kurulu uygulamaları görmek için &quot;Tara / Yenile&quot; düğmesine basın." FontWeight="SemiBold" TextWrapping="Wrap"/>
                                 <DockPanel Margin="0,8,0,0">
                                     <Button x:Name="BtnKuruluTara" DockPanel.Dock="Right" Content="Tara / Yenile" Style="{StaticResource IkincilDugme}" Margin="8,0,0,0"/>
                                     <TextBox x:Name="KuruluFiltre" AutomationProperties.Name="Kurulu uygulamaları ad veya yayıncıya göre filtrele" ToolTip="Ad veya yayıncı ile filtrele"/>

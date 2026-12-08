@@ -36,6 +36,17 @@ function Save-HaftalikAyar {
     Show-Kutu "Haftalık otomatik bakım ayarlandı: her $(Get-GunAdi $gun) saat $saat."
 }
 
+# Seçenekler "Kaydet" düğmesiyle saklanır; sayfadan çıkarken kaydedilmemiş değişiklik sessizce kaybolmasın
+function Test-AyarDegisti {
+    $a = Get-BakimAyarlari
+    return ([bool]$UI.AyarRaporAc.IsChecked -ne [bool]$a.RaporuOtomatikAc -or [bool]$UI.AyarHataRaporu.IsChecked -ne [bool]$a.HataRaporuIzni -or
+            [bool]$UI.AyarBakimOzeti.IsChecked -ne [bool]$a.BakimOzetiIzni -or $UI.AyarRaporGun.Text.Trim() -ne "$($a.RaporSaklamaGun)")
+}
+function Confirm-AyarKaydi {
+    if ($UI.SayfaAyar.Visibility -ne 'Visible' -or -not (Test-AyarDegisti)) { return }
+    if (Confirm-Kutu "Ayarlar sayfasındaki değişiklikler kaydedilmedi.`n`nKaydedilsin mi? Hayır derseniz değişiklikler geri alınır.") { Save-Secenekler } else { Update-AyarSayfasi }
+}
+
 function Save-Secenekler {
     $gun = 0
     if (-not [int]::TryParse($UI.AyarRaporGun.Text.Trim(), [ref]$gun) -or $gun -lt 0 -or $gun -gt 3650) {

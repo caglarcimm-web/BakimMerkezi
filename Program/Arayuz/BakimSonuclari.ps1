@@ -25,7 +25,7 @@ function Show-BakimSonucKarti($Sonuc, [ValidateSet('Tamam','Durduruldu','Hata')]
     if ($Durum -eq 'Durduruldu') {
         $baslik = 'Bakım durduruldu'
         $zemin = '#FFFBEB'; $kenarlik = '#FDE68A'
-        $satirlar = @('Uygulanan adımları aşağıdaki işlem kaydında görebilirsin.')
+        $satirlar = @('Uygulanan adımları aşağıdaki işlem kaydında görebilirsiniz.')
     } elseif ($Durum -eq 'Hata') {
         $baslik = 'Bakım tamamlanamadı'
         $zemin = '#FEF2F2'; $kenarlik = '#FECACA'

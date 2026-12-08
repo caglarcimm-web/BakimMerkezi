@@ -35,7 +35,7 @@ function Show-BakimOnizleme($Sonuc) {
         if ($Sonuc.TemizlikNotu) { $Sonuc.TemizlikNotu }
         elseif (-not $dosyalar.Count) { 'Temizlenebilir geçici dosya bulunamadı.' }
         if ($Sonuc.Temizlik.Kismi) { 'Geçici dosya taraması kısmi. Bazı konumlara erişilememiş veya tarama sınırına ulaşılmış olabilir.' }
-        if ($uygulamalar.Count -or $dosyalar.Count) { 'Uygulamak istediğin işlemi işaretle veya ayrıntılarından tek tek seç.' }
+        if ($uygulamalar.Count -or $dosyalar.Count) { 'Uygulamak istediğiniz işlemi işaretleyin veya ayrıntılarından tek tek seçin.' }
     )
     $UI.BakimOnizlemeMetni.Text = $satirlar -join "`n"
     Set-AtlananAyrintilari $UI.OnizlemeAtlananBolum $UI.OnizlemeAtlananMetni $Sonuc.Temizlik.Atlananlar

@@ -490,6 +490,25 @@ if ($kurulumMetni -notmatch "Show-Mesaj ""Ayarlar ve bakım raporları da silins
 $anaBetik = [IO.File]::ReadAllText((Join-Path $kok 'Program\Uptoday.ps1'))
 if ($anaBetik -notmatch 'Invoke-BakimAdimlari -Adimlar \(Get-VarsayilanAdimlar\)' -or $anaBetik -match 'Adimlar \$ayar\.SeciliAdimlar') { throw 'Haftalik bakim elle secilen adimlara bagli.' }
 Write-Host 'Weekly task state and scope passed.'
+# Sürücü adımı işlemci üreticisini okumalı; SFC çıktısı UTF-16 olarak çözülmeli ve kodlama geri alınmalı
+if ((Get-Command Invoke-SurucuKontrolu).Definition -notmatch 'Win32_Processor -Property Name, Manufacturer') { throw 'Islemci ureticisi okunmuyor.' }
+if ((Get-Command Invoke-SaglikKontrolu).Definition -notmatch "sfc\.exe`" @\('/scannow'\) -Utf16") { throw 'SFC ciktisi UTF-16 okunmuyor.' }
+& (Get-Module UptodayMotoru) {
+    $mesajlar = New-Object 'System.Collections.Generic.List[object]'
+    $oncekiCikis = $script:Cikis
+    try {
+        $script:Cikis = { param($o) $mesajlar.Add($o) }
+        $once = try { [Console]::OutputEncoding.WebName } catch { $null }
+        [void](Invoke-Harici "$env:SystemRoot\System32\cmd.exe" @('/u', '/c', 'echo Doğrulama çalıştı') -Utf16)
+        $sonra = try { [Console]::OutputEncoding.WebName } catch { $null }
+        if ($once -ne $sonra) { throw "Konsol kodlamasi geri alinmadi: $once -> $sonra" }
+        if ($once -and -not ($mesajlar | Where-Object { $_.Metin -eq 'Doğrulama çalıştı' })) { throw "UTF-16 cikti bozuk: $(($mesajlar | ForEach-Object Metin) -join ' | ')" }
+    } finally { $script:Cikis = $oncekiCikis }
+}
+# Başka bir etkin antivirüs varken Defender kapalı sayılıp puan düşmemeli
+if ((Get-Command Get-SistemOzeti).Definition -notmatch 'SecurityCenter2') { throw 'Diger antivirus denetlenmiyor.' }
+if (-not (Get-Command Get-SonSilmeMesaji -ErrorAction SilentlyContinue)) { throw 'Klasor silme sonucu arayuze iletilmiyor.' }
+Write-Host 'CPU vendor, SFC encoding, third-party antivirus and folder deletion feedback passed.'
 # Haftalık temizlik de dosyaları yol adıyla değil, doğrulanmış tutamaçla silmeli (gerçek Temp klasörlerine dokunmadan denetlenir)
 $temizlikGovde = (Get-Command Invoke-Temizlik).Definition
 if ($temizlikGovde -notmatch '\[Uptoday\.SafeTempFile\]::Remove\(\$dosya' -or $temizlikGovde -match 'Remove-Item\s+-LiteralPath\s+\$dosya') { throw 'Haftalik temizlik guvenli silme kullanmiyor.' }

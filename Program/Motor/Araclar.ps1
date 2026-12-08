@@ -366,15 +366,17 @@ function Get-GeriDonusumKapasitesi([string]$Yol) {
     return [int64]($hacim.Capacity * 0.05)
 }
 
+function Get-SonSilmeMesaji { $script:SonSilmeMesaji }   # arayüz sonucu kullanıcıya göstersin
 # Dönüş: 'Tamam', 'Hata' ya da 'Buyuk' (geri dönüşüm kutusuna sığmaz; -Kalici ile ve kullanıcı onayıyla silinebilir)
 function Remove-KalintiKlasoru {
     param([Parameter(Mandatory)][string]$Yol, [switch]$Kalici)
+    $script:SonSilmeMesaji = ''
     $izinli = @($env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
     $tam = [System.IO.Path]::GetFullPath($Yol).TrimEnd('\')
     $ust = [System.IO.Path]::GetDirectoryName($tam)
-    if (-not ($izinli | Where-Object { $_.TrimEnd('\') -ieq $ust })) { Hata "Bu klasör güvenlik nedeniyle silinemez: $tam"; return 'Hata' }
+    if (-not ($izinli | Where-Object { $_.TrimEnd('\') -ieq $ust })) { $script:SonSilmeMesaji = "Bu klasör güvenlik nedeniyle silinemez: $tam"; Hata $script:SonSilmeMesaji; return 'Hata' }
     $neden = Get-KlasorKorumaNedeni -Yol $tam
-    if ($neden) { Hata "Bu klasör silinemez ($neden): $tam"; return 'Hata' }
+    if ($neden) { $script:SonSilmeMesaji = "Bu klasör silinemez ($neden): $tam"; Hata $script:SonSilmeMesaji; return 'Hata' }
     try {
         $kok = Get-Item -LiteralPath $ust -Force -ErrorAction Stop
         if ($kok.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Üst klasör bağlantı içeriyor.' }
@@ -385,7 +387,7 @@ function Remove-KalintiKlasoru {
         if ($baglantilar | Where-Object { $_ -and ($_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase) -or $_ -ieq $tam) } | Select-Object -First 1) { throw 'Klasör çalışan yazılım, hizmet veya başlangıç kaydı tarafından kullanılıyor.' }
         $ozet = Get-KalintiKlasorOzeti -Yol $tam -AzamiOge 200000
         if ($ozet.Eksik -or $ozet.SonDegisiklik -eq [datetime]::MinValue) { throw 'Klasör içeriği tam doğrulanamadı.' }
-    } catch { Hata "Silme güvenlik kontrolü başarısız: $($_.Exception.Message)"; return 'Hata' }
+    } catch { $script:SonSilmeMesaji = "Silme güvenlik kontrolü başarısız: $($_.Exception.Message)"; Hata $script:SonSilmeMesaji; return 'Hata' }
     # Geri dönüşüm kutusuna sığmayan klasörü Windows sormadan kalıcı siler; bunu önceden yakala
     if (-not $Kalici) {
         $boyut = $ozet.Bayt
@@ -395,7 +397,7 @@ function Remove-KalintiKlasoru {
         Add-Type -AssemblyName Microsoft.VisualBasic
         $nereye = if ($Kalici) { 'DeletePermanently' } else { 'SendToRecycleBin' }
         [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($tam, 'OnlyErrorDialogs', $nereye)
-        if ($Kalici) { Tamam "Kalıcı olarak silindi: $tam" } else { Tamam "Geri Dönüşüm Kutusu'na taşındı: $tam" }
+        $script:SonSilmeMesaji = if ($Kalici) { "Kalıcı olarak silindi: $tam" } else { "Geri Dönüşüm Kutusu'na taşındı: $tam" }; Tamam $script:SonSilmeMesaji
         return 'Tamam'
-    } catch { Hata "Silinemedi: $tam ($($_.Exception.Message))"; return 'Hata' }
+    } catch { $script:SonSilmeMesaji = "Silinemedi: $tam ($($_.Exception.Message))"; Hata $script:SonSilmeMesaji; return 'Hata' }
 }

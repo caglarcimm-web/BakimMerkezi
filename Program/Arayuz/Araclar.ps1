@@ -25,7 +25,7 @@ function Start-GelismisKalintiTarama {
     })
 }
 
-function Set-AramaTablosu($Liste) {
+function Set-AramaTablosu($Liste, [switch]$Sessiz) {
     $t = New-Object System.Data.DataTable
     foreach ($k in 'Tur', 'Ad', 'Bilgi', 'Konum') { [void]$t.Columns.Add($k, [string]) }
     foreach ($p in @($Liste)) {
@@ -35,7 +35,7 @@ function Set-AramaTablosu($Liste) {
     }
     $script:AramaTablosu = $t
     $UI.AramaGrid.ItemsSource = $t.DefaultView
-    if ($t.Rows.Count -eq 0) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
+    if ($t.Rows.Count -eq 0 -and -not $Sessiz) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
 }
 
 function Start-DiskInceleme {
