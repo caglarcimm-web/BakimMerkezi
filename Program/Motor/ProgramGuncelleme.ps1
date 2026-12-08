@@ -1,9 +1,9 @@
 ﻿# --- Güncelleme denetimi -----------------------------------------------------------------
 # GitHub deposu ("kullanıcı/depo"). Boşsa denetim yapılmaz. Sürümler GitHub Releases'ta
 # "v4.3" gibi etiketlerle yayımlanır; program yeni sürümü kendisi indirip doğrular ve kurar.
-$script:GuncellemeKaynagi = 'caglarcimm-web/BakimMerkezi'
-# Depo "Uptoday" adına taşınınca GitHub eski adresi yönlendirir ve indirme adresleri yeni adla gelir; ikisi de kabul edilir
-$script:GuncellemeDepolari = @('caglarcimm-web/BakimMerkezi', 'caglarcimm-web/Uptoday')
+$script:GuncellemeKaynagi = 'caglarcimm-web/Uptoday'
+# Eski sürüm ve önbelleklerdeki paket adresleri GitHub yönlendirmesiyle çalışmaya devam eder.
+$script:GuncellemeDepolari = @($script:GuncellemeKaynagi, 'caglarcimm-web/BakimMerkezi')
 function Get-GuncellemeKaynagi { $script:GuncellemeKaynagi }
 
 # '5.5' ile 'v5.5.0' eşit sayılsın ([version]'5.5.0' -gt '5.5' doğru döner)
