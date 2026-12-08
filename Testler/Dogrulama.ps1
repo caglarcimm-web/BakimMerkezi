@@ -434,6 +434,10 @@ try {
         $kilit = [IO.File]::Open($f.Kilitli, 'Open', 'Read', 'Read')
         try { $r = Remove-TemizlikKategorileri -Kodlar 'Deneme', 'Gunluk', 'Tarayici' } finally { $kilit.Dispose() }
         if ($r.Silinen -ne 3 -or $r.Atlanan -lt 3) { throw "Cleanup counts wrong: deleted=$($r.Silinen) skipped=$($r.Atlanan)" }
+        $skipped = ($r.Sonuclar | Where-Object Kod -eq 'Deneme').Atlananlar
+        if (($skipped | Where-Object Oge -eq $f.Kilitli).Neden -notmatch 'kullanımda' -or
+            ($skipped | Where-Object Oge -eq $f.SaltOkunur).Neden -notmatch 'salt okunur') { throw 'Locked and protected files did not get distinct reasons.' }
+        if (-not ($r.Sonuclar | Where-Object Kod -eq 'Tarayici').YenidenDenenebilir) { throw 'Running browser should be retryable.' }
         foreach ($p in $f.Eski, $f.AltEski, $f.Log) { if ([IO.File]::Exists($p)) { throw "Old file not cleaned: $p" } }
         foreach ($p in $f.Yeni, $f.Kilitli, $f.SaltOkunur, $f.Disari, $f.Txt) { if (-not [IO.File]::Exists($p)) { throw "Protected file deleted: $p" } }
         if ([IO.Directory]::Exists((Join-Path $ic 'EskiBos')) -or [IO.Directory]::Exists((Join-Path $ic 'Alt'))) { throw 'Old empty folders were not removed.' }

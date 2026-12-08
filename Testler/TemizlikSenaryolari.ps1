@@ -14,7 +14,7 @@ Import-Module (Join-Path $PSScriptRoot '..\Program\Motor\UptodayMotoru.psm1') -D
         }
     }
     $r = Find-TemizlikKategorileri
-    if (-not $r.Kismi -or @($r.Kategoriler).Count) { throw 'Incomplete zero-byte scan was reported as complete.' }
+    if (-not $r.Kismi -or @($r.Kategoriler).Count -or $r.Atlananlar[0].Oge -ne 'C:\Denied') { throw 'Incomplete zero-byte scan was reported as complete.' }
     $r = Invoke-TemizlikTaramasi @{Kokler=@('C:\Missing');Gun=0}
     if ($r.Kismi) { throw 'A missing optional location was reported as an incomplete scan.' }
 }
@@ -29,7 +29,12 @@ Import-Module (Join-Path $PSScriptRoot '..\Program\Motor\UptodayMotoru.psm1') -D
         $other = @{ StateFlags0071 = 2; StateFlags0001 = 2 }
     }
     $calls = [Collections.Generic.List[string]]::new()
-    function Invoke-TemizlikTaramasi { [pscustomobject]@{ Bayt=10; Sayi=1; Kismi=$false; Atlanan=0; Atlananlar=@() } }
+    $scans = [Collections.Generic.List[bool]]::new()
+    function Invoke-TemizlikTaramasi {
+        $scans.Add($true)
+        $empty = $scans.Count -gt 1 -and -not $fail
+        [pscustomobject]@{ Bayt=if($empty){0}else{10}; Sayi=[int](-not $empty); Kismi=$false; Atlanan=0; Atlananlar=@() }
+    }
     function Test-Path { param($LiteralPath) return $registry.ContainsKey($LiteralPath) -or $LiteralPath -like '*\cleanmgr.exe' }
     function Get-ChildItem {
         [CmdletBinding()]param($LiteralPath)
@@ -59,6 +64,7 @@ Import-Module (Join-Path $PSScriptRoot '..\Program\Motor\UptodayMotoru.psm1') -D
     }
     foreach ($fail in '', 'Create', 'Launch') {
         $calls.Clear()
+        $scans.Clear()
         $r = Invoke-TemizlikKategorisi @{ Kod='EskiWindows'; Ad='Windows.old'; Tur='EskiWindows' } -Sil
         if ([bool]$r.Durum -ne [bool]$fail -or $calls.Count -ne [int]($fail -ne 'Create')) { throw "Unexpected result for '$fail': $($r.Durum)" }
         if ($registry[$previous].Count -ne 1 -or $registry[$previous].StateFlags0071 -ne 1 -or

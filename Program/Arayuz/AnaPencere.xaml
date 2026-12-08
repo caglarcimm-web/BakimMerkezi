@@ -1205,23 +1205,36 @@
                             <TextBlock Text="Disk temizliği" Style="{StaticResource KartBaslik}"/>
                             <TextBlock Text="Geçici dosyalar, tarayıcı önbellekleri, hata raporları, çökme dökümleri, Geri Dönüşüm Kutusu ve önceki Windows kurulumu taranır. Temizlemek istediklerinizi seçin; silme geri alınamaz. Şifreler, tarayıcı geçmişi, oturumlar ve belgeleriniz silinmez." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                             <WrapPanel>
-                                <Button x:Name="BtnTemizlikTara" Content="Temizlik taraması" Style="{StaticResource AnaDugme}"/>
-                                <Button x:Name="BtnTemizlikTum" Content="Tümünü seç" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
+                                <Button x:Name="BtnTemizlikTara" Content="Tara" Style="{StaticResource AnaDugme}"/>
+                                <Button x:Name="BtnTemizlikTum" Content="Önerilenleri seç" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
                                 <Button x:Name="BtnTemizlikSecimYok" Content="Seçimi kaldır" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
-                                <Button x:Name="BtnTemizlikUygula" Content="Seçilenleri temizle" Style="{StaticResource TehlikeDugme}" IsEnabled="False"/>
+                                <Button x:Name="BtnTemizlikUygula" Content="Önizle ve temizle" Style="{StaticResource TehlikeDugme}" IsEnabled="False"/>
                             </WrapPanel>
                             <TextBlock x:Name="TemizlikOzet" Text="Henüz taranmadı." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                            <Expander x:Name="TemizlikTaramaAyrinti" Header="Taranamayan konumlar" Visibility="Collapsed" Margin="0,0,0,6">
+                                <TextBox x:Name="TemizlikTaramaMetni" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="84"/>
+                            </Expander>
                             </StackPanel>
                             <DataGrid Grid.Row="1" x:Name="TemizlikGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Ne temizlenir" Binding="{Binding Ad}" Width="2*"/>
-                                    <DataGridTextColumn Header="Boyut" Binding="{Binding Boyut}" SortMemberPath="Bayt" Width="90"/>
+                                    <DataGridTextColumn Header="Tahmini boyut" Binding="{Binding Boyut}" SortMemberPath="Bayt" Width="115"/>
                                     <DataGridTextColumn Header="Dosya" Binding="{Binding Sayi}" Width="70"/>
                                     <DataGridTextColumn Header="Açıklama" Binding="{Binding Aciklama}" Width="3*"/>
                                     <DataGridTextColumn Header="Not" Binding="{Binding Durum}" Width="2*"/>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <TextBlock Grid.Row="2" x:Name="TemizlikSecim" Text="Seçili dosya yok." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                                <TextBlock x:Name="TemizlikSecim" Text="Seçili kategori yok." Style="{StaticResource Soluk}" TextWrapping="Wrap"/>
+                                <StackPanel x:Name="TemizlikSonucPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <TextBlock Text="Son temizlik sonucu" Style="{StaticResource KartBaslik}"/>
+                                    <TextBlock x:Name="TemizlikSonucOzet" TextWrapping="Wrap"/>
+                                    <Expander x:Name="TemizlikSonucAyrinti" Header="Kategori sonuçları ve atlanan öğeler" Margin="0,6,0,0">
+                                        <TextBox x:Name="TemizlikSonucMetni" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="130"/>
+                                    </Expander>
+                                    <Button x:Name="BtnTemizlikTekrar" Content="Yeniden denenebilenleri seç" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left" Margin="0,8,0,0" IsEnabled="False"/>
+                                </StackPanel>
+                            </StackPanel>
                         </Grid>
                     </Border>
                 </TabItem>
