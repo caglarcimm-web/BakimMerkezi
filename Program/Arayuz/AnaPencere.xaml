@@ -718,7 +718,7 @@
 
                     <Border x:Name="OneriKart" Style="{StaticResource Kart}" Margin="0,12,0,0" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock Text="Dikkat edilmesi gerekenler" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock Text="Öncelikli bakım önerileri" Style="{StaticResource KartBaslik}"/>
                             <StackPanel x:Name="OneriPanel"/>
                         </StackPanel>
                     </Border>
@@ -914,7 +914,7 @@
 
             <!-- ======================= UYGULAMALAR ======================= -->
             <TabControl x:Name="SayfaUygulama" Grid.Row="1" Margin="12,0,12,12" Visibility="Collapsed">
-                <TabItem Header="Güncellemeler">
+                <TabItem x:Name="UygulamaSekmeGuncelleme" Header="Güncellemeler">
             <Grid Margin="6">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>

@@ -217,12 +217,15 @@ try {
     Assert-Test ($UI.SonBakimDetay.Text -notmatch '\b0\b') 'Zero counters visible.'
     Assert-Test ($UI.OneriKart.Visibility -eq 'Collapsed') 'Empty recommendations visible.'
     Assert-Test ($UI.BtnSonRaporGenel.Visibility -eq 'Collapsed') 'Missing report button visible.'
-    $o.Puan=70; $o.SonBakim.BekleyenSayisi=2; $o.Oneriler=@('Test warning'); $o.FizikselDisk[0].Saglik='Unknown'; $o.DefenderAcik=$null; $o.DefenderModu='Unknown'
+    $o.Puan=70; $o.SonBakim.BekleyenSayisi=2; $o.Oneriler=@([pscustomobject]@{Oncelik=45;Baslik='İnceleyin';Neden='Test warning';Eylem='WindowsUpdate'}); $o.FizikselDisk[0].Saglik='Unknown'; $o.DefenderAcik=$null; $o.DefenderModu='Unknown'
     Update-GenelBakis $o
     Assert-Test ($UI.SonBakimDetay.Text -match '\b2\b' -and $UI.SonBakimDetay.Text -notmatch '\b0\b') 'Pending updates not shown correctly.'
     Assert-Test ($UI.OneriKart.Visibility -eq 'Visible' -and $UI.PuanHalka.StrokeDashArray.Count -eq 2) 'Warning/partial score display failed.'
-    # Öneri düğmeleri (Yeniden başlat dahil) iş sürerken kilitli olmalı
-    $o.Oneriler=@('Bilgisayari yeniden başlatın.'); Update-GenelBakis $o
+    # Öneri düğmeleri iş sürerken kilitli olmalı
+    $o.Oneriler=@([pscustomobject]@{Oncelik=15;Baslik='Diskte yer açın';Neden='3 GB boş alan kaldı.';Eylem='Temizlik'})
+    Update-GenelBakis $o
+    $ilkOneri = $UI.OneriPanel.Children[0].Children[1]
+    Assert-Test ($ilkOneri.Children[0].Text -match '^Önce.*yer açın' -and $ilkOneri.Children[1].Text -match '3 GB') 'Primary recommendation or reason missing.'
     $oneriDugmesi = { @($UI.OneriPanel.Children | ForEach-Object { if ($_ -is [System.Windows.Controls.DockPanel]) { $_.Children } } | Where-Object { $_ -is [System.Windows.Controls.Button] }) }
     Assert-Test ((& $oneriDugmesi).Count -eq 1 -and (& $oneriDugmesi)[0].IsEnabled) 'Recommendation action button missing.'
     $script:Is = @{Baslik='Test'}; Set-Mesgul $true 'Test'
@@ -231,13 +234,20 @@ try {
     Assert-Test (-not (& $oneriDugmesi)[0].IsEnabled) 'Refreshed recommendation button enabled while busy.'
     $script:Is = $null; Set-Mesgul $false
     Assert-Test ((& $oneriDugmesi)[0].IsEnabled) 'Recommendation button stays locked after job.'
-    $o.Oneriler=@('Test warning')
+    (& $oneriDugmesi)[0].RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.MenuArac.IsChecked -and $UI.AracSekmeTemizlik.IsSelected) 'Disk recommendation missed the cleanup screen.'
+    $UI.UygulamaSekmeSurucu.IsSelected = $true
+    $o.Oneriler=@([pscustomobject]@{Oncelik=65;Baslik='Taramayı tamamlayın';Neden='Bağlantı yok.';Eylem='Uygulamalar'})
+    Update-GenelBakis $o
+    (& $oneriDugmesi)[0].RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($UI.MenuUygulama.IsChecked -and $UI.UygulamaSekmeGuncelleme.IsSelected) 'Application recommendation missed the updates tab.'
+    $o.Oneriler=@([pscustomobject]@{Oncelik=45;Baslik='İnceleyin';Neden='Test warning';Eylem='WindowsUpdate'})
     $o.Puan=0; $o.SonBakim=$null; Update-GenelBakis $o
     Assert-Test ($UI.PuanHalka.Visibility -eq 'Collapsed') 'Zero score ring visible.'
     $o.Puan=100; $o.Oneriler=@(); $o.SonBakim=$null; Update-GenelBakis $o
     Assert-Test ($UI.PuanMetin.Text -eq '?' -and $UI.PuanHalka.Visibility -eq 'Collapsed' -and $UI.PuanBaslik.Text -match 'tarama yapın') 'Score shown before any scan.'
     Assert-Test ($UI.BtnSaglikTara.Visibility -eq 'Visible' -and $UI.BtnSaglikTara.Content -eq 'Taramayı başlat') 'Scan button missing before first scan.'
-    $o.Oneriler=@('Test warning'); Update-GenelBakis $o
+    $o.Oneriler=@([pscustomobject]@{Oncelik=45;Baslik='İnceleyin';Neden='Test warning';Eylem='WindowsUpdate'}); Update-GenelBakis $o
     Assert-Test ($UI.OneriKart.Visibility -eq 'Collapsed') 'Recommendations shown before any scan.'
     $o | Add-Member -NotePropertyName SonTarama -NotePropertyValue ([pscustomobject]@{Tarih=(Get-Date).ToString('o')}) -Force; $o.Puan=72; Update-GenelBakis $o
     Assert-Test ($UI.PuanMetin.Text -eq '72' -and $UI.OneriKart.Visibility -eq 'Visible' -and $UI.BtnSaglikTara.Content -eq 'Yeniden tara') 'Score hidden after scan.'
