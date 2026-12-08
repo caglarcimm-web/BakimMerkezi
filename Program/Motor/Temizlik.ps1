@@ -88,9 +88,11 @@ function Invoke-TemizlikTaramasi {
     if ($Sil) { Initialize-GuvenliSilme }
     # -cmatch: tr-TR'de büyük/küçük harf duyarsız [A-Z] aralığı güvenilmez
     foreach ($k in @($Kategori.Kokler | Where-Object { "$_" -cmatch '^[A-Za-z]:\\.' })) {
-        try { $oge = Get-Item -LiteralPath $k -Force -ErrorAction Stop; if (-not ($oge.Attributes -band $yasak)) { $yigin.Push($oge) } } catch {}
+        try { $oge = Get-Item -LiteralPath $k -Force -ErrorAction Stop; if (-not ($oge.Attributes -band $yasak)) { $yigin.Push($oge) } } catch {
+            if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $kismi = $true }
+        }
     }
-    while ($yigin.Count -and -not $kismi) {
+    while ($yigin.Count) {
         $oge = $yigin.Pop()
         $dosyalar = if ($oge -is [IO.DirectoryInfo]) {
             try { @($oge.EnumerateFileSystemInfos()) } catch { $kismi = $true; @() }   # erişilemeyen klasör
@@ -99,7 +101,7 @@ function Invoke-TemizlikTaramasi {
             if ($f.Attributes -band $yasak) { continue }
             if ($f -is [IO.DirectoryInfo]) { $yigin.Push($f); $klasorler.Add($f); continue }
             if ($f.LastWriteTimeUtc -gt $esik -or -not ($desen | Where-Object { $f.Name -like $_ })) { continue }
-            if (++$gorulen -gt $EnCokDosya) { $kismi = $true; break }
+            if (++$gorulen -gt $EnCokDosya) { $kismi = $true; $yigin.Clear(); break }
             if (-not $Sil) { $bayt += $f.Length; $sayi++; continue }
             try {
                 if ([Uptoday.SafeTempFile]::Remove($f.FullName, $f.Length, $f.LastWriteTimeUtc.Ticks, $f.CreationTimeUtc.Ticks)) { $bayt += $f.Length; $sayi++ }
@@ -148,12 +150,31 @@ function Invoke-TemizlikKategorisi {
                 $isleyiciler = @('Previous Installations', 'Temporary Setup Files' | Where-Object { Test-Path -LiteralPath "$vc\$_" })
                 $cm = Join-Path $env:SystemRoot 'System32\cleanmgr.exe'
                 if (-not $isleyiciler.Count -or -not (Test-Path -LiteralPath $cm)) { $durum = 'Disk Temizleme bu Windows''ta bulunamadı.'; $sonuc = $null; break }
+                $eklenen = New-Object 'System.Collections.Generic.List[string]'
                 try {
-                    foreach ($a in $isleyiciler) { Set-ItemProperty -LiteralPath "$vc\$a" -Name StateFlags0071 -Value 2 -Type DWord -ErrorAction Stop }
-                    $p = Start-Process -FilePath $cm -ArgumentList '/sagerun:71' -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
+                    # /sagerun aynı numarayı tüm işleyicilerde okur; kayıtlı profillere dokunma.
+                    $kullanilan = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+                    foreach ($anahtar in Get-ChildItem -LiteralPath $vc -ErrorAction Stop) {
+                        foreach ($ad in $anahtar.Property) { [void]$kullanilan.Add($ad) }
+                    }
+                    $profil = 1
+                    while ($profil -le 9999 -and $kullanilan.Contains(('StateFlags{0:D4}' -f $profil))) { $profil++ }
+                    if ($profil -gt 9999) { throw 'Boş Disk Temizleme profili bulunamadı.' }
+                    $bayrak = 'StateFlags{0:D4}' -f $profil
+                    foreach ($a in $isleyiciler) {
+                        $yol = "$vc\$a"
+                        New-ItemProperty -LiteralPath $yol -Name $bayrak -Value 2 -PropertyType DWord -ErrorAction Stop | Out-Null
+                        $eklenen.Add($yol)
+                    }
+                    $p = Start-Process -FilePath $cm -ArgumentList "/sagerun:$profil" -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
                     if ($p.ExitCode) { $durum = "Disk Temizleme kod $($p.ExitCode) ile bitti." }
                 } catch { $durum = "Disk Temizleme çalıştırılamadı: $($_.Exception.Message)" }
-                finally { foreach ($a in $isleyiciler) { Remove-ItemProperty -LiteralPath "$vc\$a" -Name StateFlags0071 -ErrorAction SilentlyContinue } }
+                finally {
+                    foreach ($yol in $eklenen) {
+                        try { Remove-ItemProperty -LiteralPath $yol -Name $bayrak -ErrorAction Stop }
+                        catch { $durum = ("$durum Geçici Disk Temizleme profili kaldırılamadı: $($_.Exception.Message)").Trim() }
+                    }
+                }
                 $kalan = Invoke-TemizlikTaramasi $Kategori
                 $sonuc = [pscustomobject]@{ Bayt = [math]::Max(0, $olcum.Bayt - $kalan.Bayt); Sayi = [math]::Max(0, $olcum.Sayi - $kalan.Sayi); Atlanan = $kalan.Sayi; Kismi = $kalan.Kismi; Atlananlar = @() }
             }
@@ -173,8 +194,11 @@ function Invoke-TemizlikKategorisi {
 # Önizleme: yalnızca okuma yapar. Boş kategoriler listelenmez.
 function Find-TemizlikKategorileri {
     $liste = @(foreach ($k in Get-TemizlikKategorileri) { Invoke-TemizlikKategorisi $k } )
-    $liste = @($liste | Where-Object { $_.Bayt -gt 0 } | Sort-Object Bayt -Descending)
-    [pscustomobject]@{ Kategoriler = $liste; Kismi = [bool]@($liste | Where-Object Kismi).Count; Atlananlar = @() }
+    [pscustomobject]@{
+        Kategoriler = @($liste | Where-Object { $_.Bayt -gt 0 } | Sort-Object Bayt -Descending)
+        Kismi = [bool]@($liste | Where-Object Kismi).Count
+        Atlananlar = @()
+    }
 }
 
 function Remove-TemizlikKategorileri {

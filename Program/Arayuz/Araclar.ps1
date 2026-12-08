@@ -59,8 +59,11 @@ function Set-TemizlikTablosu($Sonuc) {
     $UI.TemizlikGrid.ItemsSource = @($Sonuc.Kategoriler)
     $UI.TemizlikGrid.UnselectAll()
     $bayt = ($Sonuc.Kategoriler | Measure-Object -Property Bayt -Sum).Sum
-    $UI.TemizlikOzet.Text = if (@($Sonuc.Kategoriler).Count) { "Toplam yaklaşık $(Format-Boyut $bayt) temizlenebilir." } else { 'Temizlenecek bir şey bulunmadı.' }
-    if ($Sonuc.Kismi) { $UI.TemizlikOzet.Text += ' Bazı konumlara erişilemedi.' }
+    $UI.TemizlikOzet.Text = if ($Sonuc.Kismi) {
+        if (@($Sonuc.Kategoriler).Count) { "Taranabilen konumlarda yaklaşık $(Format-Boyut $bayt) temizlenebilir. Tarama tamamlanamadı." }
+        else { 'Temizlik taraması tamamlanamadı; sonuç doğrulanamadı.' }
+    } elseif (@($Sonuc.Kategoriler).Count) { "Toplam yaklaşık $(Format-Boyut $bayt) temizlenebilir." }
+    else { 'Temizlenecek bir şey bulunmadı.' }
     Update-TemizlikSecim
 }
 

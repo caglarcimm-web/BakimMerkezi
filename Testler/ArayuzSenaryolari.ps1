@@ -353,6 +353,11 @@ try {
     $script:TestConfirm=$true
     $UI.BtnTemizlikUygula.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($script:TestCleanCount -eq 1 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Confirmed cleanup failed to refresh.'
+    $partialCleanup = [pscustomobject]@{ Kategoriler=@(); Kismi=$true; Atlananlar=@() }
+    Set-TemizlikTablosu $partialCleanup
+    Assert-Test ($UI.TemizlikOzet.Text -match 'tamamlanamadı' -and $UI.TemizlikOzet.Text -notmatch 'bulunmadı') 'Incomplete cleanup was presented as an empty result.'
+    Show-BakimOnizleme ([pscustomobject]@{ Temizlik=$partialCleanup; Uygulamalar=@() })
+    Assert-Test ($UI.BakimOnizlemeMetni.Text -match 'tamamlanamadı' -and $UI.BakimOnizlemeMetni.Text -notmatch 'önbellek bulunamadı') 'Maintenance preview reported incomplete cleanup as empty.'
     $script:TestConfirm=$false
     $UI.KalintiBaslangicGrid.ItemsSource = @([pscustomobject]@{Ad='Test.lnk';Silinebilir=$false;Konum='Test:\Approval'},[pscustomobject]@{Ad='Orphan.lnk';Silinebilir=$true;Konum='Test:\Approval'})
     $UI.KalintiBaslangicGrid.SelectedIndex=0; Update-KalintiSilDugmesi
