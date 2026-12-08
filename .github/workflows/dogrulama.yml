@@ -33,9 +33,9 @@ jobs:
           # Sürüm sabit: her derlemede aynı derleyici; indirilen kurulumun sağlama toplamını Chocolatey paketi doğrular
           choco install innosetup --version 6.7.1 -y --no-progress --allow-downgrade | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup kurulamadi ($LASTEXITCODE)" }
-          $iscc = (Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe").VersionInfo.ProductVersion
+          $iscc = "$(choco list innosetup --exact --limit-output)"   # ISCC.exe dosyasında sürüm bilgisi yok
           Write-Host "Inno Setup: $iscc"
-          if ($iscc -notlike '6.7.1*') { throw "Beklenmeyen Inno Setup surumu: $iscc" }
+          if ($iscc -ne 'innosetup|6.7.1') { throw "Beklenmeyen Inno Setup surumu: $iscc" }
           .\Kaynak\KurulumDerle.ps1
       - name: Gercek kurulum ve yeniden kurulum (gecici Windows ortami)
         shell: powershell
