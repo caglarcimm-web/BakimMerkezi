@@ -283,9 +283,8 @@ try {
     $kurulumTamam = $true
     Remove-Item -LiteralPath $kurulumDosyalari.Hazirlik,$kurulumDosyalari.Yedek -Recurse -Force -ErrorAction SilentlyContinue
 
-    if ($Sessiz) { Start-Process -FilePath $exe; exit 0 }
     if ($Sihirbaz) { exit 0 }   # programı sihirbazın son sayfası açar
-    if ((Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
+    if (-not $Sessiz -and (Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
         Start-Process -FilePath $exe
     }
 } catch {
@@ -304,6 +303,12 @@ try {
             }
         }
     }
+} finally {
+    if ($paketKlasoru) {
+        Remove-Item -LiteralPath $paketKlasoru -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+if ($hataMetni) {
     if ($Sessiz -and -not $Kaldir -and -not $kurulumTamam -and $script:OncekiSurumKullanilabilir -and
         (-not $BekleId -or -not (Get-Process -Id $BekleId -ErrorAction SilentlyContinue))) {
         try {
@@ -313,16 +318,19 @@ try {
             $hataMetni += "`n`nÖnceki sürüm otomatik açılamadı. Uptoday'i Başlat menüsünden açabilirsiniz."
         }
     }
-} finally {
-    if ($paketKlasoru) {
-        Remove-Item -LiteralPath $paketKlasoru -Recurse -Force -ErrorAction SilentlyContinue
-    }
-}
-if ($hataMetni) {
     if ($Sihirbaz -or ($Sessiz -and $HataDosyasi)) {
         if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $hataMetni -Encoding UTF8 } catch {} }
     } else {
         [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$hataMetni" 'Error')
     }
     exit 1
+}
+if ($Sessiz) {
+    try {
+        Start-Process -FilePath $exe -WorkingDirectory $Hedef -ErrorAction Stop
+        exit 0
+    } catch {
+        [void](Show-Mesaj "Güncelleme kuruldu ancak Uptoday otomatik açılamadı. Başlat menüsünden açabilirsiniz.`n`n$($_.Exception.Message)" 'Warning')
+        exit 1
+    }
 }
