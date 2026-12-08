@@ -2,8 +2,7 @@
 function Update-AyarSayfasi {
     $a = Get-BakimAyarlari
     $UI.AyarRaporAc.IsChecked = [bool]$a.RaporuOtomatikAc
-    $UI.AyarHataRaporu.IsChecked = [bool]$a.HataRaporuIzni
-    $UI.AyarBakimOzeti.IsChecked = [bool]$a.BakimOzetiIzni
+    $UI.AyarGeriBildirim.IsChecked = [bool]$a.GeriBildirimIzni
     $UI.AyarRaporGun.Text = "$($a.RaporSaklamaGun)"
 
     $h = Get-HaftalikBakim
@@ -39,8 +38,8 @@ function Save-HaftalikAyar {
 # Seçenekler "Kaydet" düğmesiyle saklanır; sayfadan çıkarken kaydedilmemiş değişiklik sessizce kaybolmasın
 function Test-AyarDegisti {
     $a = Get-BakimAyarlari
-    return ([bool]$UI.AyarRaporAc.IsChecked -ne [bool]$a.RaporuOtomatikAc -or [bool]$UI.AyarHataRaporu.IsChecked -ne [bool]$a.HataRaporuIzni -or
-            [bool]$UI.AyarBakimOzeti.IsChecked -ne [bool]$a.BakimOzetiIzni -or $UI.AyarRaporGun.Text.Trim() -ne "$($a.RaporSaklamaGun)")
+    return ([bool]$UI.AyarRaporAc.IsChecked -ne [bool]$a.RaporuOtomatikAc -or [bool]$UI.AyarGeriBildirim.IsChecked -ne [bool]$a.GeriBildirimIzni -or
+            $UI.AyarRaporGun.Text.Trim() -ne "$($a.RaporSaklamaGun)")
 }
 function Confirm-AyarKaydi {
     if ($UI.SayfaAyar.Visibility -ne 'Visible' -or -not (Test-AyarDegisti)) { return }
@@ -55,8 +54,7 @@ function Save-Secenekler {
     $a = Get-BakimAyarlari
     $a.RaporuOtomatikAc = [bool]$UI.AyarRaporAc.IsChecked
     $a.RaporSaklamaGun = $gun
-    $a.HataRaporuIzni = [bool]$UI.AyarHataRaporu.IsChecked
-    $a.BakimOzetiIzni = [bool]$UI.AyarBakimOzeti.IsChecked
+    $a.GeriBildirimIzni = [bool]$UI.AyarGeriBildirim.IsChecked
     Save-BakimAyarlari $a
     Show-Kutu 'Ayarlar kaydedildi.'
 }

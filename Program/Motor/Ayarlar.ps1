@@ -8,10 +8,9 @@ function Get-BakimAyarlari {
         RaporuOtomatikAc = $true
         RaporSaklamaGun  = 60
         SeciliAdimlar    = Get-VarsayilanAdimlar
-        # Hata raporları programı geliştirmek için önemli: varsayılan açık, Ayarlar'dan kapatılabilir.
+        # Tek izin: hata raporları ve bakım özeti geliştiriciye gider; varsayılan açık, Ayarlar'dan kapatılabilir.
         # GitHub Actions'taki test kurulumları gerçek rapor göndermesin.
-        HataRaporuIzni  = ($env:GITHUB_ACTIONS -ne 'true')
-        BakimOzetiIzni  = $true    # bakım özeti geliştiriciye gider; Ayarlar'dan kapatılabilir
+        GeriBildirimIzni = ($env:GITHUB_ACTIONS -ne 'true')
     }
     $yol = Join-Path $script:Veri 'Ayarlar.json'
     if (Test-Path $yol) {
@@ -23,11 +22,12 @@ function Get-BakimAyarlari {
             }
             $gun = 0
             if ([int]::TryParse("$($okunan.RaporSaklamaGun)", [ref]$gun)) { $varsayilan.RaporSaklamaGun = [math]::Max(0, [math]::Min(3650, $gun)) }
-            if ($okunan.HataRaporuIzni -is [bool]) { $varsayilan.HataRaporuIzni = $okunan.HataRaporuIzni }
-            if ($okunan.BakimOzetiIzni -is [bool]) { $varsayilan.BakimOzetiIzni = $okunan.BakimOzetiIzni }
+            if ($okunan.GeriBildirimIzni -is [bool]) { $varsayilan.GeriBildirimIzni = $okunan.GeriBildirimIzni }
+            # 5.6.15 ve öncesi: bakım özetini kapatmış kullanıcının tercihi yeni tek izne taşınır
+            elseif ($okunan.BakimOzetiIzni -is [bool]) { $varsayilan.GeriBildirimIzni = $okunan.BakimOzetiIzni }
         } catch {
             # dosya var ama okunamıyor: kullanıcının kapattığı gönderimler kendiliğinden açılmasın
-            $varsayilan.BakimOzetiIzni = $false; $varsayilan.HataRaporuIzni = $false
+            $varsayilan.GeriBildirimIzni = $false
         }
     }
     # Arayüz boş seçimi kaydetmez; elle düzenlenmiş veya bozuk liste otomatik bakımı durdurmasın, varsayılana dönsün
@@ -97,7 +97,7 @@ function New-BakimOzeti {
 function Send-BakimOzeti {
     param($Sonuc)
     try {
-        if (-not (Get-BakimAyarlari).BakimOzetiIzni) { return $false }
+        if (-not (Get-BakimAyarlari).GeriBildirimIzni) { return $false }
         Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
         $handler = New-Object System.Net.Http.HttpClientHandler
         $handler.AllowAutoRedirect = $false; $handler.UseCookies = $false
@@ -113,7 +113,7 @@ function Send-BakimOzeti {
 function Send-HataRaporu {
     param([ValidateSet('Arayuz','ArkaPlan','Baslangic','GeriYukleme','WindowsUpdate','Surucu','Uygulama','Saglik','Temizlik','Rapor','Test')][string]$Bolum,[int]$Kod=0,[switch]$Bekle)
     try {
-        if (-not (Get-BakimAyarlari).HataRaporuIzni) { return $false }
+        if (-not (Get-BakimAyarlari).GeriBildirimIzni) { return $false }
         $anahtar = "$Bolum/$Kod"
         if ($Bolum -ne 'Test' -and $script:HataSonGonderim.ContainsKey($anahtar) -and ((Get-Date)-$script:HataSonGonderim[$anahtar]).TotalMinutes -lt 15) { return $false }
         $script:HataIstekleri = @($script:HataIstekleri | Where-Object { -not $_.IsCompleted })

@@ -83,13 +83,10 @@ begin
   Result := 'Kurulum klasörü:' + NewLine + Space + HedefKlasor + NewLine + NewLine +
             'Kısayollar:' + NewLine + Space + 'Başlat menüsü ve masaüstü' + NewLine + NewLine +
             'Ayarlar ve raporlar:' + NewLine + Space + ExpandConstant('{commonappdata}') + '\Uptoday (korunur)' + NewLine + NewLine +
-            'Bakım özeti:' + NewLine +
-            Space + 'Her bakımdan sonra kısa bir özet (bilgisayar adı, Windows ve program sürümü,' + NewLine +
-            Space + 'adım sonuçları, disk doluluğu) geliştiriciye gönderilir. Dosyalarınız gönderilmez.' + NewLine +
-            Space + 'Programda Ayarlar > Bakım özeti bölümünden kapatabilirsiniz.' + NewLine + NewLine +
-            'Hata raporları:' + NewLine +
-            Space + 'Bir sorun çıkarsa kısa bir hata raporu gönderilir (hata kodu ve sürümler).' + NewLine +
-            Space + 'Kişisel bilgileriniz gönderilmez. Ayarlar > Hata raporları''ndan kapatabilirsiniz.';
+            'Geri bildirim:' + NewLine +
+            Space + 'Uptoday''i geliştirebilmemiz için hatalar ve bakım sonuçları kısa bir geri bildirim' + NewLine +
+            Space + 'olarak geliştiriciye gönderilir (bilgisayar adı, sürümler, adım sonuçları, disk doluluğu).' + NewLine +
+            Space + 'Dosyalarınız gönderilmez. Programda Ayarlar''dan kapatabilirsiniz.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

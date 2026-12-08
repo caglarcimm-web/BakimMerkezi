@@ -54,8 +54,8 @@ SAYFALAR
   Raporlar     Önceki bakım raporları; program içinde görüntülenir, istenirse tarayıcıda açılır
   Donanım      Temel bileşenler; son tarama sonucu yerel olarak saklanır.
   Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri
-               Bakım özeti (geliştiriciye gider, varsayılan açık, kapatılabilir);
-               hata raporları (varsayılan açık, kapatılabilir).
+               Geri bildirim: bakım özeti ve hata raporları geliştiriciye gider
+               (varsayılan açık, tek seçenekle kapatılabilir).
 
 KLAVYE KISAYOLLARI
   F5           Sistem bilgilerini yenile

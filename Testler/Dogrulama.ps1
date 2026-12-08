@@ -210,8 +210,8 @@ try {
         $oldData=$script:Veri
         try {
             $script:Veri=$dir
-            if ((Get-BakimAyarlari).HataRaporuIzni -ne ($env:GITHUB_ACTIONS -ne 'true')) { throw 'Error report default is wrong (on for users, off in CI).' }
-            $ayar = Get-BakimAyarlari; $ayar.HataRaporuIzni=$false; Save-BakimAyarlari $ayar
+            if ((Get-BakimAyarlari).GeriBildirimIzni -ne ($env:GITHUB_ACTIONS -ne 'true')) { throw 'Feedback default is wrong (on for users, off in CI).' }
+            $ayar = Get-BakimAyarlari; $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
             if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Telemetry sent without consent.' }
             $envelope = (New-HataRaporu -Bolum Test -Kod 123) -split "`n"
             $header = $envelope[0] | ConvertFrom-Json
@@ -232,14 +232,17 @@ try {
             }
             # Bakim ozeti: varsayilan acik, kapatilinca gonderilmez, zarf gecerli ve IP icermez
             $ayar = Get-BakimAyarlari
-            if (-not $ayar.BakimOzetiIzni) { throw 'Bakim ozeti varsayilanlari hatali.' }
-            $ayar.BakimOzetiIzni=$false; Save-BakimAyarlari $ayar
-            if ((Get-BakimAyarlari).BakimOzetiIzni -or (Send-BakimOzeti ([pscustomobject]@{}))) { throw 'Kapatilan bakim ozeti gonderildi.' }
+            $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
+            if ((Get-BakimAyarlari).GeriBildirimIzni -or (Send-BakimOzeti ([pscustomobject]@{}))) { throw 'Kapatilan bakim ozeti gonderildi.' }
             # Yarim kalmis / bozuk ayar dosyasi izni kendiliginden acmamali; sayi olmayan saklama gunu bakimi bozmamali
             $ayarYolu = Join-Path (Get-VeriKlasoru) 'Ayarlar.json'
             $ayarYedek = [IO.File]::ReadAllText($ayarYolu)
             [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":')
-            if ((Get-BakimAyarlari).BakimOzetiIzni -or (Get-BakimAyarlari).HataRaporuIzni) { throw 'Bozuk ayar dosyasi gonderim iznini acti.' }
+            if ((Get-BakimAyarlari).GeriBildirimIzni) { throw 'Bozuk ayar dosyasi gonderim iznini acti.' }
+            [IO.File]::WriteAllText($ayarYolu, '{"BakimOzetiIzni":false,"HataRaporuIzni":true}')
+            if ((Get-BakimAyarlari).GeriBildirimIzni) { throw 'Eski bakim ozeti tercihi tasinmadi.' }
+            [IO.File]::WriteAllText($ayarYolu, '{"BakimOzetiIzni":true,"HataRaporuIzni":false}')
+            if (-not (Get-BakimAyarlari).GeriBildirimIzni) { throw 'Eski bakim ozeti izni tasinmadi.' }
             [IO.File]::WriteAllText($ayarYolu, '{"RaporSaklamaGun":"abc","BakimOzetiIzni":false}')
             if ((Get-BakimAyarlari).RaporSaklamaGun -ne 60) { throw 'Gecersiz saklama gunu kabul edildi.' }
             # Bos veya gecersiz adim listesi otomatik bakimi durdurmamali; gecerli secim sirasiyla korunmali
@@ -262,14 +265,14 @@ try {
             $oz = (New-BakimOzeti $ozetSonuc) -split "`n"
             $ozOlay = $oz[2] | ConvertFrom-Json
             if (($oz[1] | ConvertFrom-Json).length -ne [Text.Encoding]::UTF8.GetByteCount($oz[2]) -or $ozOlay.level -ne 'info' -or $ozOlay.tags.bilgisayar -ne $env:COMPUTERNAME -or $ozOlay.extra.sonuclar -ne '[OK] Test' -or $ozOlay.user.ip_address) { throw 'Bakim ozeti zarfi hatali.' }
-            $ayar = Get-BakimAyarlari; $ayar.HataRaporuIzni=$true; Save-BakimAyarlari $ayar
-            if (-not (Get-BakimAyarlari).HataRaporuIzni) { throw 'Consent not persisted.' }
+            $ayar = Get-BakimAyarlari; $ayar.GeriBildirimIzni=$true; Save-BakimAyarlari $ayar
+            if (-not (Get-BakimAyarlari).GeriBildirimIzni) { throw 'Consent not persisted.' }
             # Synthetic event only, on the dedicated development PR, never on release or normal CI.
             if ($env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_HEAD_REF -eq 'donanim-kalici-envanter') {
                 if (-not (Send-HataRaporu -Bolum Test -Kod 49 -Bekle)) { throw 'Sentry synthetic event delivery failed.' }
                 Write-Host 'Sentry synthetic event accepted.'
             }
-            $ayar.HataRaporuIzni=$false; Save-BakimAyarlari $ayar
+            $ayar.GeriBildirimIzni=$false; Save-BakimAyarlari $ayar
             if (Send-HataRaporu -Bolum Test -Bekle) { throw 'Revoked consent ignored.' }
             if (Get-DonanimKaydi) { throw 'Unexpected initial inventory.' }
             $sample=@([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='First';Bilgi='8 cores'})})
