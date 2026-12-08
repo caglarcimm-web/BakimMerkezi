@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Start-DiskInceleme','Update-TemizlikSecim','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Update-KuruluSecim','Update-KuruluFiltre','Set-KuruluTablosu','Start-KuruluTarama','Start-KuruluKaldir','Start-KuruluKalinti','Start-BakimOnizleme','Show-BakimOnizleme','Reset-BakimOnizleme','Update-BakimOnizlemeSecim','Start-BakimOnizlemeUygula','Set-AtlananAyrintilari','Open-SonRapor'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -73,7 +73,8 @@ function Test-Winget { $true }
 function Get-UygulamaTaramaSonucu { $script:TestUygulamaTaramasi }
 function Get-UygulamaGuncellemeleri { [pscustomobject]@{Id='test.preview';Ad='Preview fixture';Kurulu='1';Yeni=$script:TestPreviewVersion;Kaynak='winget';Tur='Other'} }
 function Update-Uygulama($Id,$Ad) { if ($Id -ne 'test.preview') { throw 'Unexpected update requested.' }; $script:TestPreviewUpdates++; $true }
-function Remove-BaslangicOnayKalintisi { param($Onay,$Ad) if ($Ad -ne 'Orphan.lnk' -or $Onay -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return 'TestBackup.json' }
+function Remove-BaslangicKalintisi { param($Kalinti) if ($Kalinti.Ad -ne 'Orphan.lnk' -or $Kalinti.Konum -ne 'Test:\Approval') { throw 'Unexpected removal target.' }; $script:TestRemoval++; return $true }
+function Remove-BaslangicKalintilari { $script:TestBulkRemoval++; [pscustomobject]@{ Kaldirilan = 1; Hatalar = @() } }
 function Start-SistemDenetimi { $script:TestRefresh++ }
 $script:Is = $null; $script:FarkliHesap = $null; $script:SonOzetZamani = Get-Date
 # Attach production navigation event handlers, not destructive operation handlers.
@@ -81,7 +82,7 @@ $source = Get-Content -LiteralPath $uiScripts.FullName -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti|BtnUygulamaTara)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnBaslangicKalintiTumu|BtnDiskIncele|BtnTemizlikTara|BtnTemizlikTum|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnKuruluTara|BtnKuruluKaldir|BtnKuruluKalinti|BtnUygulamaTara)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid|KuruluGrid)\.Add_SelectionChanged\(' -or $_ -match '^\$UI\.KuruluFiltre\.Add_TextChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     Assert-Test ($UI.BtnBakimTara.Content -eq 'Tara') 'Unexpected scan button label.'
@@ -365,6 +366,15 @@ try {
     $script:TestConfirm=$true
     $UI.BtnBaslangicKalintiSil.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     Assert-Test ($script:TestRemoval -eq 1 -and $script:TestRefresh -eq 1) 'Confirmed orphan button failed to invoke mocked operation/refresh.'
+    Update-KalintiSilDugmesi
+    Assert-Test ($UI.BtnBaslangicKalintiTumu.IsEnabled) 'Remove-all disabled with removable candidates.'
+    $script:TestConfirm=$false; $UI.BtnBaslangicKalintiTumu.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test (-not $script:TestBulkRemoval) 'Remove-all ran without confirmation.'
+    $script:TestConfirm=$true; $UI.BtnBaslangicKalintiTumu.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test ($script:TestBulkRemoval -eq 1 -and $script:TestRefresh -eq 2) 'Remove-all failed to run/refresh.'
+    $script:TestConfirm=$false
+    $UI.KalintiBaslangicGrid.ItemsSource = @([pscustomobject]@{Ad='Test.lnk';Silinebilir=$false;Konum='Test:\Approval'}); Update-KalintiSilDugmesi
+    Assert-Test (-not $UI.BtnBaslangicKalintiTumu.IsEnabled) 'Remove-all enabled without removable candidates.'
     Set-DonanimTablosu @([pscustomobject]@{Baslik='CPU';Durum='Tamam';Kayitlar=@([pscustomobject]@{Ad='Test CPU';Bilgi='8 cores'})},[pscustomobject]@{Baslik='Unavailable';Durum='Unknown';Kayitlar=@()})
     Assert-Test ($UI.DonanimPanel.Children.Count -eq 2) 'Hardware category UI failed.'
     Assert-Test (@($UI.DonanimPanel.Children | Where-Object { $_ -is [System.Windows.Controls.Border] -and $_.Child.Children[0].Text -eq 'CPU' }).Count -eq 1) 'Hardware cards not directly visible.'

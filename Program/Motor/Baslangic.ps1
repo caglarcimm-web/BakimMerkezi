@@ -166,7 +166,9 @@ function Get-BaslangicKalintilari {
                 foreach ($ad in $kayitlar) {
                     $komut = [string]$anahtar.GetValue($ad)
                     if ((Get-YolDenetimi $komut) -eq 'Bulunamadi') {
-                        [pscustomobject]@{ Ad = $ad; Kaynak = $s.Kaynak; Aciklama = 'Hedef dosyası bulunamadı; inceleyin'; Konum = $komut; Silinebilir = $false }
+                        # 32 bit kayıtta System32 yolu SysWOW64'e yönlenir; orada "bulunamadı" yanıltıcı olabilir
+                        $silinebilir = ($ad -notmatch '[*?\[\]]') -and -not ($s.Yol -match 'WOW6432Node' -and $komut -match '\\System32\\')
+                        [pscustomobject]@{ Ad = $ad; Kaynak = $s.Kaynak; Aciklama = 'Hedef dosyası bulunamadı'; Konum = $komut; Silinebilir = [bool]$silinebilir; Tur = 'Kayit'; Anahtar = $s.Yol }
                     }
                 }
             } else {
@@ -176,7 +178,7 @@ function Get-BaslangicKalintilari {
                 foreach ($f in $dosyalar | Where-Object Extension -eq '.lnk') {
                     try { $hedef = $kabuk.CreateShortcut($f.FullName).TargetPath } catch { continue }
                     if ($hedef -and (Get-YolDenetimi ('"' + $hedef + '"')) -eq 'Bulunamadi') {
-                        [pscustomobject]@{ Ad = $f.Name; Kaynak = $s.Kaynak; Aciklama = 'Kısayolun hedefi bulunamadı; inceleyin'; Konum = $f.FullName; Silinebilir = $false }
+                        [pscustomobject]@{ Ad = $f.Name; Kaynak = $s.Kaynak; Aciklama = 'Kısayolun hedefi bulunamadı'; Konum = $f.FullName; Silinebilir = $true; Tur = 'Kisayol'; Anahtar = $s.Yol }
                     }
                 }
             }
@@ -186,7 +188,7 @@ function Get-BaslangicKalintilari {
             foreach ($ad in @($onay.GetValueNames() | Where-Object { $_ -and $_ -notin $kayitlar })) {
                 $silinebilir = $s.Yol -and ($ad -notmatch '[*?\[\]]') -and ($onay.GetValueKind($ad) -eq [Microsoft.Win32.RegistryValueKind]::Binary)
                 if ($s.Tur -eq 'Klasor' -and -not (Test-Path -LiteralPath $s.Yol -PathType Container -ErrorAction Stop)) { $silinebilir = $false }
-                [pscustomobject]@{ Ad = $ad; Kaynak = $s.Kaynak; Aciklama = 'Başlangıç onayı var, ilgili kayıt yok; inceleyin'; Konum = $s.Onay; Silinebilir = [bool]$silinebilir }
+                [pscustomobject]@{ Ad = $ad; Kaynak = $s.Kaynak; Aciklama = 'Başlangıç onayı var, ilgili kayıt yok'; Konum = $s.Onay; Silinebilir = [bool]$silinebilir; Tur = 'Onay'; Anahtar = $s.Onay }
             }
         }
     }
@@ -200,20 +202,34 @@ function Remove-BaslangicOnayKalintisi {
     if ($aday.Count -ne 1) { throw 'Kayıt artık doğrulanmış bir kalıntı değil. Yeniden denetleyin.' }
     $anahtar = Get-Item -LiteralPath $Onay -ErrorAction Stop
     if ($anahtar.GetValueKind($Ad) -ne [Microsoft.Win32.RegistryValueKind]::Binary) { throw 'Başlangıç onay değeri doğrulanamadı.' }
-    $deger = $anahtar.GetValue($Ad)
-    if ($deger -isnot [byte[]]) { throw 'Başlangıç onay değeri yedeklenemedi.' }
-    $yedekKok = Join-Path (Get-VeriKlasoru) 'BaslangicYedekleri'
-    New-Item -ItemType Directory -Path $yedekKok -Force -ErrorAction Stop | Out-Null
-    if ((Get-Item -LiteralPath $yedekKok -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Yedek klasörü doğrulanamadı.' }
-    $yedek = Join-Path $yedekKok ('Onay-' + [guid]::NewGuid().ToString('N') + '.json')
-    [pscustomobject]@{ Tarih=(Get-Date).ToString('o'); Anahtar=$Onay; Ad=$Ad; Tur='Binary'; Deger=[Convert]::ToBase64String($deger) } | ConvertTo-Json | Set-Content -LiteralPath $yedek -Encoding UTF8 -ErrorAction Stop
-    $sonKontrol = @(Get-BaslangicKalintilari | Where-Object { $_.Silinebilir -and $_.Ad -ieq $Ad -and $_.Konum -ieq $Onay })
-    if ($sonKontrol.Count -ne 1) { throw 'Kayıt değişti; silme işlemi durduruldu.' }
-    $simdiki = (Get-Item -LiteralPath $Onay -ErrorAction Stop).GetValue($Ad)
-    if ($simdiki -isnot [byte[]] -or [Convert]::ToBase64String($simdiki) -ne [Convert]::ToBase64String($deger)) { throw 'Onay değeri değişti; silme işlemi durduruldu.' }
+    # Kullanıcı isteği: yedek tutulmaz, doğrudan silinir
     Remove-ItemProperty -LiteralPath $Onay -Name $Ad -ErrorAction Stop
     if ((Get-Item -LiteralPath $Onay -ErrorAction Stop).GetValueNames() -contains $Ad) { throw 'Başlangıç onayı kaldırılamadı.' }
-    return $yedek
+    return $true
+}
+
+# Hedefi silinmiş Run kaydı ya da Başlangıç klasörü kısayolu doğrudan silinir (yedek tutulmaz)
+function Remove-BaslangicKalintisi {
+    param([Parameter(Mandatory)]$Kalinti)
+    if ($Kalinti.Tur -eq 'Onay') { return Remove-BaslangicOnayKalintisi -Onay $Kalinti.Konum -Ad $Kalinti.Ad }
+    if ($Kalinti.Tur -notin 'Kayit', 'Kisayol') { throw 'Geçersiz başlangıç kalıntısı.' }
+    # Kaynak yeniden okunur; arada hedef dosya geri geldiyse silinmez
+    $aday = @(Get-BaslangicKalintilari | Where-Object { $_.Silinebilir -and $_.Tur -eq $Kalinti.Tur -and $_.Ad -ieq $Kalinti.Ad -and $_.Anahtar -ieq $Kalinti.Anahtar -and $_.Konum -eq $Kalinti.Konum })
+    if ($aday.Count -ne 1) { throw 'Kayıt artık doğrulanmış bir kalıntı değil. Yeniden denetleyin.' }
+    if ($Kalinti.Tur -eq 'Kayit') { Remove-ItemProperty -LiteralPath $Kalinti.Anahtar -Name $Kalinti.Ad -ErrorAction Stop }
+    else { Remove-Item -LiteralPath $Kalinti.Konum -Force -ErrorAction Stop }
+    return $true
+}
+
+# Kaldırılabilir tüm adaylar. Kayıt ve kısayollar önce gider; ardından boşta kalan onay değerleri de temizlenir.
+function Remove-BaslangicKalintilari {
+    $sayi = 0; $hatalar = New-Object System.Collections.Generic.List[string]
+    foreach ($tur in 'Kayit', 'Kisayol', 'Onay') {
+        foreach ($k in @(Get-BaslangicKalintilari | Where-Object { $_.Silinebilir -and $_.Tur -eq $tur })) {
+            try { [void](Remove-BaslangicKalintisi $k); $sayi++ } catch { $hatalar.Add("$($k.Ad): $($_.Exception.Message)") }
+        }
+    }
+    [pscustomobject]@{ Kaldirilan = $sayi; Hatalar = @($hatalar) }
 }
 
 function Get-BaslangicProgramlari {

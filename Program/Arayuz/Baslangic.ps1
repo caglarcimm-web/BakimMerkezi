@@ -60,7 +60,7 @@ function Start-SistemDenetimi {
     } -Bitince {
         if ($Sync.Hata -or -not $Sync.Sonuc) { $UI.SistemDenetimOzet.Text = 'Denetim tamamlanamadı.'; return }
         $UI.HizmetGrid.ItemsSource = @($Sync.Sonuc.Hizmetler)
-        $UI.KalintiBaslangicGrid.ItemsSource = @($Sync.Sonuc.Kalintilar)
+        $UI.KalintiBaslangicGrid.ItemsSource = @($Sync.Sonuc.Kalintilar); Update-KalintiSilDugmesi
         $incele = @($Sync.Sonuc.Hizmetler | Where-Object Incele).Count
         $parcalar = @("$(@($Sync.Sonuc.Hizmetler).Count) hizmet incelendi")
         if ($incele) { $parcalar += "$incele inceleme adayı" }
@@ -74,17 +74,33 @@ function Start-SistemDenetimi {
 function Update-KalintiSilDugmesi {
     $secili = $UI.KalintiBaslangicGrid.SelectedItem
     $UI.BtnBaslangicKalintiSil.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and $secili -and $secili.Silinebilir)
+    $UI.BtnBaslangicKalintiTumu.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and @($UI.KalintiBaslangicGrid.ItemsSource | Where-Object { $_.Silinebilir }).Count)
+}
+
+function Start-BaslangicKalintiTumu {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $sayi = @($UI.KalintiBaslangicGrid.ItemsSource | Where-Object { $_.Silinebilir }).Count
+    if (-not $sayi) { Show-Kutu 'Kaldırılabilir başlangıç kalıntısı yok.' 'Warning'; return }
+    if (-not (Confirm-Kutu "$sayi başlangıç kalıntısı kalıcı olarak silinecek. Programların kendisine dokunulmaz. Devam edilsin mi?")) { return }
+    [void](Start-Is -Baslik 'Başlangıç kalıntıları kaldırılıyor' -Kod { $Sync.Sonuc = Remove-BaslangicKalintilari } -Bitince {
+        $r = $Sync.Sonuc
+        if ($r) {
+            $metin = "$($r.Kaldirilan) başlangıç kalıntısı silindi."
+            if (@($r.Hatalar).Count) { Show-Kutu ($metin + "`n`nKaldırılamayanlar:`n" + (@($r.Hatalar) -join "`n")) 'Warning' } else { Show-Kutu $metin }
+        }
+        Start-SistemDenetimi
+    })
 }
 
 function Start-BaslangicKalintiSilme {
     if ($script:Is -or $script:FarkliHesap) { return }
     $secili = $UI.KalintiBaslangicGrid.SelectedItem
-    if (-not $secili -or -not $secili.Silinebilir) { Show-Kutu 'Kaldırılabilir bir başlangıç onay kalıntısı seçin.' 'Warning'; return }
-    if (-not (Confirm-Kutu "'$($secili.Ad)' başlangıç onay kaydı kaldırılacak. Dosyalar silinmeyecek ve kayıt yedeklenecek. Devam edilsin mi?")) { return }
-    [void](Start-Is -Baslik 'Başlangıç kalıntısı kaldırılıyor' -Parametre @{Onay=$secili.Konum;Ad=$secili.Ad} -Kod {
-        $Sync.Sonuc = Remove-BaslangicOnayKalintisi -Onay $P.Onay -Ad $P.Ad
+    if (-not $secili -or -not $secili.Silinebilir) { Show-Kutu 'Kaldırılabilir bir başlangıç kalıntısı seçin.' 'Warning'; return }
+    if (-not (Confirm-Kutu "'$($secili.Ad)' başlangıç kalıntısı kalıcı olarak silinecek. Programın kendisine dokunulmaz. Devam edilsin mi?")) { return }
+    [void](Start-Is -Baslik 'Başlangıç kalıntısı kaldırılıyor' -Parametre $secili -Kod {
+        $Sync.Sonuc = Remove-BaslangicKalintisi $P
     } -Bitince {
-        if ($Sync.Sonuc) { Show-Kutu "Başlangıç onay kalıntısı kaldırıldı.`nYedek: $($Sync.Sonuc)" }
+        if ($Sync.Sonuc) { Show-Kutu "Başlangıç kalıntısı silindi." }
         Start-SistemDenetimi
     })
 }

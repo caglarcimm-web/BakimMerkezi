@@ -221,14 +221,14 @@ $modul = Get-Module UptodayMotoru
         return $fake
     }
     function Set-Content { [CmdletBinding()]param($LiteralPath,$Encoding,[Parameter(ValueFromPipeline)]$Value) process { $script:TestBackup=$true } }
-    function Remove-ItemProperty { [CmdletBinding()]param($LiteralPath,$Name) if (-not $script:TestBackup -or $LiteralPath -ne $script:TestOnay -or $Name -ne 'Test.lnk') { throw 'Unsafe removal attempt.' }; $script:TestDeleted=$true }
+    function Remove-ItemProperty { [CmdletBinding()]param($LiteralPath,$Name) if ($LiteralPath -ne $script:TestOnay -or $Name -ne 'Test.lnk') { throw 'Unsafe removal attempt.' }; $script:TestDeleted=$true }
     try {
         $reddedildi=$false
         try { Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk' | Out-Null } catch { $reddedildi=$true }
         if (-not $reddedildi -or $script:TestDeleted) { throw 'Valid startup record not protected.' }
         $script:TestOrphan=$true
-        $backup=Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk'
-        if (-not $backup -or -not $script:TestBackup -or -not $script:TestDeleted) { throw 'Orphan removal/backup test failed.' }
+        $silindi=Remove-BaslangicOnayKalintisi -Onay $script:TestOnay -Ad 'Test.lnk'
+        if (-not $silindi -or $script:TestBackup -or -not $script:TestDeleted) { throw 'Orphan removal test failed (must delete without backup).' }
     } finally { $script:BaslangicKaynaklari = $gercekKaynaklar }
 }
 [xml]$xaml = Get-Content (Join-Path $kok 'Program\Arayuz\AnaPencere.xaml') -Raw -Encoding UTF8
@@ -694,6 +694,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
     New-Item -Path $testRun,$testApproval -ErrorAction Stop | Out-Null
     New-Item -ItemType Directory -Path $testData -ErrorAction Stop | Out-Null
     New-ItemProperty -LiteralPath $testRun -Name 'Valid.lnk' -PropertyType String -Value 'cmd.exe' -ErrorAction Stop | Out-Null
+    New-ItemProperty -LiteralPath $testRun -Name 'Dead' -PropertyType String -Value "`"$env:SystemDrive\UptodayYok-$([guid]::NewGuid().ToString('N'))\yok.exe`" /min" -ErrorAction Stop | Out-Null
     $bytes=[byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)
     New-ItemProperty -LiteralPath $testApproval -Name 'Valid.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
     New-ItemProperty -LiteralPath $testApproval -Name 'Orphan.lnk' -PropertyType Binary -Value $bytes -ErrorAction Stop | Out-Null
@@ -704,19 +705,21 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
         try {
             $script:BaslangicKaynaklari=@(@{Kaynak='CI';Tur='Kayit';Yol=$run;Onay=$approval})
             $script:Veri=$data
-            $items=@(Get-BaslangicKalintilari)
-            if ($items.Count -ne 1 -or $items[0].Ad -ne 'Orphan.lnk' -or -not $items[0].Silinebilir) { throw 'Registry orphan discovery failed.' }
+            $items=@(Get-BaslangicKalintilari | Sort-Object Ad)
+            if ($items.Count -ne 2 -or $items[0].Ad -ne 'Dead' -or $items[0].Tur -ne 'Kayit' -or $items[1].Ad -ne 'Orphan.lnk' -or @($items | Where-Object Silinebilir).Count -ne 2) { throw 'Registry orphan discovery failed.' }
             $denied=$false
             try { Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Valid.lnk' | Out-Null } catch { $denied=$true }
             if (-not $denied) { throw 'Valid registry value was not protected.' }
-            $saved=Remove-BaslangicOnayKalintisi -Onay $approval -Ad 'Orphan.lnk'
-            $json=Get-Content -LiteralPath $saved -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($json.Ad -ne 'Orphan.lnk' -or $json.Anahtar -ne $approval -or [Convert]::FromBase64String($json.Deger).Length -ne 12) { throw 'Registry backup invalid.' }
+            $r=Remove-BaslangicKalintilari
+            if ($r.Kaldirilan -ne 2 -or @($r.Hatalar).Count) { throw "Bulk startup removal failed: $($r.Hatalar -join '; ')" }
             $remaining=(Get-Item -LiteralPath $approval -ErrorAction Stop).GetValueNames()
             if ($remaining -contains 'Orphan.lnk' -or $remaining -notcontains 'Valid.lnk') { throw 'Registry removal scope incorrect.' }
+            $runLeft=(Get-Item -LiteralPath $run -ErrorAction Stop).GetValueNames()
+            if ($runLeft -contains 'Dead' -or $runLeft -notcontains 'Valid.lnk') { throw 'Dead Run entry removal scope incorrect.' }
+            if (Test-Path (Join-Path $data 'BaslangicYedekleri')) { throw 'Startup removal must not keep backups.' }
         } finally { $script:BaslangicKaynaklari=$oldSources; $script:Veri=$oldData }
     } $testRun $testApproval $testData
-    Write-Host 'Isolated registry discovery, backup and removal passed.'
+    Write-Host 'Isolated registry discovery and bulk removal passed.'
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }
