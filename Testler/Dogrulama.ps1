@@ -156,7 +156,7 @@ $modul = Get-Module UptodayMotoru
     function Write-BakimRaporu { throw 'Test rapor hatasi' }
     function Save-SonBakimDurumu { param($Sonuc) }
     function Send-BakimOzeti { param($Sonuc) $false }   # testten hiçbir zaman ağa gönderme
-    function Send-HataRaporu { param($Bolum, $Kod, [switch]$Bekle) $false }
+    function Send-HataRaporu { param($Bolum, $Kod, $Hata, [switch]$Bekle) $false }
     $script:TestMesajlari = New-Object 'System.Collections.Generic.List[object]'
     $oncekiCikis = $script:Cikis
     try {
@@ -220,6 +220,16 @@ try {
             if ($header.event_id -ne $event.event_id -or $item.length -ne [Text.Encoding]::UTF8.GetByteCount($envelope[2]) -or $event.tags.hata_kodu -ne '123' -or $event.user.ip_address) { throw 'Invalid telemetry envelope.' }
             if (@($event.PSObject.Properties.Name | Where-Object { $_ -notin 'event_id','timestamp','platform','level','release','message','tags','fingerprint','contexts','user' }).Count) { throw 'Unexpected telemetry data.' }
             if ($event.message -ne 'Uptoday: Test (123)' -or $event.release -ne "Uptoday@$script:Surum") { throw 'Unexpected Uptoday error event identity.' }
+            # Gercek hata kaydi: tur, konum ve yigin gider; kullanici klasoru, kullanici adi ve e-posta ayiklanir
+            $kayit = try { throw "Dosya acilamadi: $env:USERPROFILE\Belgeler\gizli.txt C:\Users\baskasi\x.log ad@ornek.com" } catch { $_ }
+            $hz = (New-HataRaporu -Bolum Test -Hata $kayit) -split "`n"
+            $ho = $hz[2] | ConvertFrom-Json
+            if (($hz[1] | ConvertFrom-Json).length -ne [Text.Encoding]::UTF8.GetByteCount($hz[2]) -or $ho.tags.hata_turu -ne 'System.Management.Automation.RuntimeException' -or -not $ho.exception.values[0].value -or -not $ho.tags.konum) { throw 'Hata kaydi zarfi hatali.' }
+            $gizli = @('baskasi','ad@ornek.com', [regex]::Escape($env:USERPROFILE)); if ($env:USERNAME.Length -ge 3) { $gizli += [regex]::Escape($env:USERNAME) }
+            $giden = "$($ho.exception.values[0].value)`n$($ho.extra.yigin)`n$($ho.message)`n$($ho.tags.konum)"
+            foreach ($g in $gizli) { if ($giden -match $g) { throw "Hata raporuna kisisel bilgi sizdi: $g" } }
+            if ($ho.exception.values[0].value -notmatch '%USERPROFILE%' -or $ho.extra.yigin -match '[a-zA-Z]:[\\]') { throw 'Hata raporundaki yollar gizlenmedi.' }
+            if ((Hide-KisiselBilgi ('x' * 400)).Length -gt 301) { throw 'Uzun metin kisaltilmadi.' }
             $summaryEnvelope = (New-BakimOzeti ([pscustomobject]@{
                 Hata=0;Uyari=0;Ozet=@();Adimlar=@();Sure='0 dk';YenidenBaslat=$false
                 Atlananlar=@([pscustomobject]@{Oge='private-skipped-item.tmp';Neden='Test'})
@@ -265,6 +275,9 @@ try {
             $oz = (New-BakimOzeti $ozetSonuc) -split "`n"
             $ozOlay = $oz[2] | ConvertFrom-Json
             if (($oz[1] | ConvertFrom-Json).length -ne [Text.Encoding]::UTF8.GetByteCount($oz[2]) -or $ozOlay.level -ne 'info' -or $ozOlay.tags.bilgisayar -ne $env:COMPUTERNAME -or $ozOlay.extra.sonuclar -ne '[OK] Test' -or $ozOlay.user.ip_address) { throw 'Bakim ozeti zarfi hatali.' }
+            $ozGizli = (New-BakimOzeti ([pscustomobject]@{ Ozet=@([pscustomobject]@{Tur='UYARI';Metin="Silinemedi: $env:USERPROFILE\AppData\Local\Temp\a.tmp"}); Adimlar=@(); Hata=0; Uyari=1 })) -split "`n"
+            $ozMetin = ($ozGizli[2] | ConvertFrom-Json).extra.sonuclar
+            if ($ozMetin -match [regex]::Escape($env:USERPROFILE) -or $ozMetin -notmatch '%USERPROFILE%') { throw 'Bakim ozetinde kullanici klasoru gizlenmedi.' }
             $ayar = Get-BakimAyarlari; $ayar.GeriBildirimIzni=$true; Save-BakimAyarlari $ayar
             if (-not (Get-BakimAyarlari).GeriBildirimIzni) { throw 'Consent not persisted.' }
             # Synthetic event only, on the dedicated development PR, never on release or normal CI.

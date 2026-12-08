@@ -203,7 +203,7 @@ function Write-HataGunlugu([string]$Metin) {
 function Invoke-Guvenli([scriptblock]$Blok) {
     try { & $Blok }
     catch {
-        [void](Send-HataRaporu -Bolum Arayuz -Kod $_.Exception.HResult)
+        [void](Send-HataRaporu -Bolum Arayuz -Hata $_)
         Write-HataGunlugu ($_ | Out-String)
         Show-Kutu "Beklenmeyen bir hata oluştu:`n`n$($_.Exception.Message)`n`nSorun sürerse bu mesajın ekran görüntüsünü geliştiriciye gönderin." 'Error'
     }
@@ -267,7 +267,7 @@ function Start-Is {
 
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
-    $betik = "try {`n" + $IsOnEki + "`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String); [void](Send-HataRaporu -Bolum ArkaPlan -Kod `$_.Exception.HResult) }"
+    $betik = "try {`n" + $IsOnEki + "`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String); [void](Send-HataRaporu -Bolum ArkaPlan -Hata `$_) }"
     [void]$ps.AddScript($betik)
 
     $script:Is = @{ PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Bitince = $Bitince; Baslik = $Baslik; Durduruldu = $false }

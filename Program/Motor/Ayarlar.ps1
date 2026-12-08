@@ -52,16 +52,42 @@ $script:HataSonGonderim = @{}
 $script:HataIstekleri = @()
 $script:HataHttp = $null
 
+# Geliştiriciye giden her metinden kişisel bilgiyi ayıklar: kullanıcı klasörü, kullanıcı adı, e-posta; uzun metni kısaltır.
+function Hide-KisiselBilgi([string]$Metin, [int]$En = 300) {
+    if (-not $Metin) { return '' }
+    $m = $Metin
+    if ($env:USERPROFILE) { $m = $m -replace [regex]::Escape($env:USERPROFILE.TrimEnd('\')), '%USERPROFILE%' }
+    $m = $m -replace '(?i)([a-z]:\\(users|kullanıcılar|documents and settings)\\)[^\\/:*?"<>|\r\n]+', '$1<kullanici>'
+    if ($env:USERNAME -and $env:USERNAME.Length -ge 3) { $m = $m -replace ('(?i)\b' + [regex]::Escape($env:USERNAME) + '\b'), '<kullanici>' }
+    $m = $m -replace '[\w.+-]+@[\w-]+(\.[\w-]+)+', '<e-posta>'
+    if ($m.Length -gt $En) { $m = $m.Substring(0, $En) + '…' }
+    $m
+}
+
 function New-HataRaporu {
-    param([ValidateSet('Arayuz','ArkaPlan','Baslangic','GeriYukleme','WindowsUpdate','Surucu','Uygulama','Saglik','Temizlik','Rapor','Test')][string]$Bolum,[int]$Kod=0)
+    param([ValidateSet('Arayuz','ArkaPlan','Baslangic','Otomatik','GeriYukleme','WindowsUpdate','Surucu','Uygulama','Saglik','Temizlik','Rapor','Test')][string]$Bolum,[int]$Kod=0,
+          [System.Management.Automation.ErrorRecord]$Hata)
     $id = [guid]::NewGuid().ToString('N')
     $zaman = [datetime]::UtcNow.ToString('o')
+    if ($Hata -and -not $Kod) { $Kod = $Hata.Exception.HResult }
     $event = @{
         event_id=$id; timestamp=$zaman; platform='other'; level='error'; release="Uptoday@$script:Surum"
         message="Uptoday: $Bolum ($Kod)"; tags=@{ bolum=$Bolum; hata_kodu="$Kod" }
         fingerprint=@('Uptoday',$Bolum,"$Kod")
         contexts=@{ os=@{ name='Windows'; version=[Environment]::OSVersion.Version.ToString() } }
         user=@{ ip_address=$null }
+    }
+    if ($Hata) {
+        # Hatanın türü, kısa mesajı ve betikteki yeri; tam yollar dosya adına indirilir, kişisel bilgi ayıklanır
+        $tur = $Hata.Exception.GetType().FullName
+        $yigin = @("$($Hata.ScriptStackTrace)" -split "`r?`n" | Where-Object { $_ } | Select-Object -First 8 |
+            ForEach-Object { $_ -replace '[a-zA-Z]:\\[^,]*\\([^\\,]+\.ps[dm]?1)', '$1' })
+        $konum = if ($Hata.InvocationInfo -and $Hata.InvocationInfo.ScriptName) { "$(Split-Path -Leaf $Hata.InvocationInfo.ScriptName):$($Hata.InvocationInfo.ScriptLineNumber)" } else { '' }
+        $event.tags.hata_turu = $tur
+        if ($konum) { $event.tags.konum = $konum }
+        $event.fingerprint = @('Uptoday',$Bolum,$tur,$(if ($konum) { $konum } else { "$Kod" }))
+        $event.exception = @{ values=@(@{ type=$tur; value=(Hide-KisiselBilgi $Hata.Exception.Message) }) }
+        $event.extra = @{ yigin=(Hide-KisiselBilgi ($yigin -join "`n") 1500) }
     }
     # Explicitly disable automatic IP association instead of supplying user data.
     $payload = $event | ConvertTo-Json -Depth 6 -Compress
@@ -76,7 +102,7 @@ function New-BakimOzeti {
     $id = [guid]::NewGuid().ToString('N')
     $zaman = [datetime]::UtcNow.ToString('o')
     $satirlar = @($Sonuc.Ozet | Select-Object -First 80 | ForEach-Object {
-        $m = "$($_.Metin)"; if ($m.Length -gt 300) { $m = $m.Substring(0, 300) + '…' }; "[$($_.Tur)] $m" })
+        "[$($_.Tur)] $(Hide-KisiselBilgi "$($_.Metin)")" })
     $disk = try { $d = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'" -ErrorAction Stop
                   if ($d.Size) { "%$([math]::Round(100 - $d.FreeSpace / $d.Size * 100)) dolu, $([math]::Round($d.FreeSpace / 1GB)) GB boş" } else { '' } } catch { '' }
     $event = @{
@@ -111,10 +137,13 @@ function Send-BakimOzeti {
 }
 
 function Send-HataRaporu {
-    param([ValidateSet('Arayuz','ArkaPlan','Baslangic','GeriYukleme','WindowsUpdate','Surucu','Uygulama','Saglik','Temizlik','Rapor','Test')][string]$Bolum,[int]$Kod=0,[switch]$Bekle)
+    param([ValidateSet('Arayuz','ArkaPlan','Baslangic','Otomatik','GeriYukleme','WindowsUpdate','Surucu','Uygulama','Saglik','Temizlik','Rapor','Test')][string]$Bolum,[int]$Kod=0,
+          [System.Management.Automation.ErrorRecord]$Hata,[switch]$Bekle)
     try {
         if (-not (Get-BakimAyarlari).GeriBildirimIzni) { return $false }
-        $anahtar = "$Bolum/$Kod"
+        if ($Hata -and -not $Kod) { $Kod = $Hata.Exception.HResult }
+        # Aynı hatayı 15 dakikada bir kez gönder; farklı hatalar (tür/yer) aynı genel kodu taşısa da ayrı sayılır
+        $anahtar = "$Bolum/$Kod/$(if ($Hata) { "$($Hata.Exception.GetType().Name)/$($Hata.InvocationInfo.ScriptName):$($Hata.InvocationInfo.ScriptLineNumber)" })"
         if ($Bolum -ne 'Test' -and $script:HataSonGonderim.ContainsKey($anahtar) -and ((Get-Date)-$script:HataSonGonderim[$anahtar]).TotalMinutes -lt 15) { return $false }
         $script:HataIstekleri = @($script:HataIstekleri | Where-Object { -not $_.IsCompleted })
         if ($script:HataIstekleri.Count -ge 4) { return $false }
@@ -126,7 +155,7 @@ function Send-HataRaporu {
             $script:HataHttp = New-Object System.Net.Http.HttpClient($handler)
             $script:HataHttp.Timeout = [timespan]::FromSeconds(5)
         }
-        $envelope = New-HataRaporu $Bolum $Kod
+        $envelope = New-HataRaporu -Bolum $Bolum -Kod $Kod -Hata $Hata
         $content = New-Object System.Net.Http.StringContent($envelope,[Text.Encoding]::UTF8,'application/x-sentry-envelope')
         $task = $script:HataHttp.PostAsync($script:HataEndpoint,$content)
         $script:HataSonGonderim[$anahtar] = Get-Date
