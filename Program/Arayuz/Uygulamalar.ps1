@@ -198,6 +198,7 @@ function Start-KuruluKaldir {
 
 # ------------------------------------------------------------ Sürücüler ---------
 $script:SurucuTablosu = $null
+$script:SurucuTaramaGuncel = $false
 
 function Set-SurucuUreticisi($Uretici) {
     $UI.SurucuUreticiMetni.Text = if (-not $Uretici) { 'Bilgisayar üreticisi doğrulanamadı; model uyumlu sürücüler için bilgisayarın ya da anakartın üreticisinin destek sayfasına bakın.' }
@@ -214,20 +215,22 @@ function Set-SurucuUreticisi($Uretici) {
 function Set-SurucuTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
-    foreach ($k in 'Ad', 'Uretici', 'Sinif', 'Tarih', 'MB', 'Id') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon') { [void]$t.Columns.Add($k, [string]) }
     foreach ($s in @($Liste | Where-Object { $_ } | Sort-Object Uretici, Ad)) {
         $r = $t.NewRow()
         $r['Sec'] = $false   # sürücüler hiçbir zaman kendiliğinden seçilmez
-        foreach ($k in 'Ad', 'Uretici', 'Sinif', 'Tarih', 'MB', 'Id') { $r[$k] = "$($s.$k)" }
+        foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon') { $r[$k] = "$($s.$k)" }
         $t.Rows.Add($r)
     }
     $script:SurucuTablosu = $t
+    $script:SurucuTaramaGuncel = $true
     $UI.SurucuGrid.ItemsSource = $t.DefaultView
     $UI.SurucuOzet.Text = if ($t.Rows.Count -eq 0) { 'Windows Update''te isteğe bağlı sürücü güncellemesi yok.' } else { "$($t.Rows.Count) isteğe bağlı sürücü bulundu. Kurmak istediklerinizi işaretleyin." }
 }
 
 function Start-SurucuTarama {
     if ($script:Is) { return }
+    $script:SurucuTaramaGuncel = $false
     $UI.SurucuOzet.Text = 'Windows Update taranıyor (birkaç dakika sürebilir)...'
     [void](Start-Is -Baslik 'Sürücüler taranıyor' -Kod {
         $Sync.SurucuHatasi = $null; $Sync.SurucuListesi = $null
@@ -240,25 +243,62 @@ function Start-SurucuTarama {
 
 function Start-SurucuKurulumu {
     if ($script:Is) { return }
-    if (-not $script:SurucuTablosu) { Show-Kutu 'Önce "Tara" ile sürücüleri listeleyin.'; return }
+    if (-not $script:SurucuTablosu -or -not $script:SurucuTaramaGuncel) { Show-Kutu 'Geçerli sürücü adaylarını görmek için önce "Tara" düğmesine basın.'; return }
     [void]$UI.SurucuGrid.CommitEdit(); [void]$UI.SurucuGrid.CommitEdit()
-    $secili = @($script:SurucuTablosu.Rows | Where-Object { $_['Sec'] -eq $true } | ForEach-Object { [pscustomobject]@{ Id = $_['Id']; Ad = $_['Ad'] } })
+    $secili = @($script:SurucuTablosu.Rows | Where-Object { $_['Sec'] -eq $true } | ForEach-Object {
+        [pscustomobject]@{
+            Id=$_['Id']; Revizyon=[int]$_['Revizyon']; Ad=$_['Ad']; Aygit=$_['Aygit']; Uretici=$_['Uretici']
+            Yayinci=$_['Yayinci']; Kurulu=$_['Kurulu']; Yeni=$_['Yeni']; Tarih=$_['Tarih']; MB=$_['MB']
+        }
+    })
     if ($secili.Count -eq 0) { Show-Kutu 'Kurulacak sürücü seçmediniz.' 'Warning'; return }
-    $adlar = ($secili | ForEach-Object { "• $($_.Ad)" }) -join "`n"
-    if (-not (Confirm-Kutu "Şu sürücüler kurulacak:`n`n$adlar`n`nÖnce geri yükleme noktası oluşturulur. Kurulum sırasında ekran kısa süre kararabilir ve yeniden başlatma gerekebilir. Devam edilsin mi?")) { return }
-    $UI.SurucuOzet.Text = 'Seçilen sürücüler kuruluyor...'
+
+    $onizleme = @(foreach ($s in $secili) {
+        "• $($s.Ad)"
+        $aygit = if ($s.Aygit) { $s.Aygit } else { 'Doğrulanamadı' }
+        $yayinci = if ($s.Yayinci) { $s.Yayinci } elseif ($s.Uretici) { $s.Uretici } else { 'Doğrulanamadı' }
+        "  Aygıt: $aygit · Yayıncı/üretici: $yayinci"
+        "  Kurulu sürüm: $($s.Kurulu) · Başlıktaki paket sürümü: $($s.Yeni)"
+        if ($s.Tarih) { "  Sürücü tarihi: $($s.Tarih) · $($s.MB) MB" }
+    }) -join "`n"
+    $onay = "Windows Update üzerinden $($secili.Count) isteğe bağlı paket seçildi.`n`n$onizleme`n`nKurulumdan önce paketler yeniden doğrulanır ve geri yükleme noktası oluşturulmaya çalışılır. Ekran kısa süre kararabilir veya yeniden başlatma gerekebilir. Devam edilsin mi?"
+    if (-not (Confirm-Kutu $onay)) { return }
+
+    $script:SurucuTaramaGuncel = $false
+    $UI.SurucuSonucPanel.Visibility = 'Collapsed'
+    $UI.SurucuOzet.Text = 'Seçilen sürücüler doğrulanıyor ve kuruluyor...'
     [void](Start-Is -Baslik 'Sürücüler kuruluyor' -Parametre $secili -Kod {
-        $Sync.SurucuKurulum = $null; $Sync.SurucuListesi = $null
-        $Sync.SurucuKurulum = Install-IstegeBagliSuruculer -Idler @($P | ForEach-Object { $_.Id })
-        try { $Sync.SurucuListesi = @(Get-IstegeBagliSuruculer) } catch {}
+        $kurulum = Install-IstegeBagliSuruculer -Secilenler $P
+        $tarama = $null
+        # Yeniden başlatma bekleniyorsa veya durum belirsizse listeyi bir sonraki taramada yenile.
+        if ($null -ne $kurulum.YenidenBaslat -and -not $kurulum.YenidenBaslat) {
+            try { $tarama = [pscustomobject]@{ Liste=@(Get-IstegeBagliSuruculer) } } catch {}
+        }
+        $Sync.Sonuc = [pscustomobject]@{ Kurulum=$kurulum; Tarama=$tarama }
     } -Bitince {
-        $s = $Sync.SurucuKurulum
-        if ($null -ne $Sync.SurucuListesi) { Set-SurucuTablosu $Sync.SurucuListesi } else { $UI.SurucuOzet.Text = 'Güncel liste için yeniden tarayın.' }
-        if (-not $s) { return }
-        $ek = if ($s.YenidenBaslat) { "`n`nSürücülerin etkinleşmesi için bilgisayarı yeniden başlatın." } else { '' }
-        if ($s.Ertelendi) { Show-Kutu 'Sürücü kurulumu ertelendi. Nedeni Bakım sayfasındaki işlem kaydında.' 'Warning' }
-        elseif ($s.Kurulan -lt $s.Toplam) { Show-Kutu "$($s.Kurulan) / $($s.Toplam) sürücü kuruldu. Ayrıntılar Bakım sayfasındaki işlem kaydında.$ek" 'Warning' }
-        else { Show-Kutu "$($s.Toplam) sürücünün tümü kuruldu.$ek" }
+        if (-not $Sync.Sonuc) { return }
+        $s = $Sync.Sonuc.Kurulum
+        if ($Sync.Sonuc.Tarama) { Set-SurucuTablosu $Sync.Sonuc.Tarama.Liste }
+        elseif ($s.YenidenBaslat) { $UI.SurucuOzet.Text = 'Güncel liste için bilgisayarı yeniden başlattıktan sonra tarayın.' }
+        else { $UI.SurucuOzet.Text = 'Güncel liste için yeniden tarayın.' }
+
+        $kurulan = @($s.Sonuclar | Where-Object Durum -eq 'Kuruldu').Count
+        $atlanan = @($s.Sonuclar | Where-Object Durum -eq 'Atlandı').Count
+        $basarisiz = @($s.Sonuclar | Where-Object Durum -eq 'Başarısız').Count
+        $diger = $s.Sonuclar.Count - $kurulan - $atlanan - $basarisiz
+        $UI.SurucuSonucOzet.Text = "$kurulan kuruldu · $atlanan atlandı · $basarisiz başarısız"
+        if ($diger) { $UI.SurucuSonucOzet.Text += " · $diger uyarılı veya doğrulanamadı" }
+        $UI.SurucuYenidenBaslat.Text = if ($null -eq $s.YenidenBaslat) { 'Yeniden başlatma gereksinimi doğrulanamadı.' }
+        elseif ($s.YenidenBaslat) { 'Yeniden başlatma gerekiyor. Açık çalışmalarınızı kaydedin.' }
+        else { 'Yeniden başlatma gerekmiyor.' }
+        $UI.SurucuSonucMetni.Text = @(foreach ($satir in $s.Sonuclar) {
+            "$($satir.Ad) · $($satir.Durum)"
+            "  $($satir.Neden)"
+            if ($satir.YenidenBaslat) { '  Bu paket yeniden başlatma gerektiriyor.' }
+            ''
+        }) -join "`n"
+        $UI.SurucuSonucAyrinti.IsExpanded = $true
+        $UI.SurucuSonucPanel.Visibility = 'Visible'
     })
 }
 

@@ -396,54 +396,164 @@ function New-WuOturumu {
     $o
 }
 
-function ConvertTo-SurucuGuncellemesi($Guncelleme) {
+function ConvertTo-SurucuGuncellemesi($Guncelleme, $Aygitlar, $KuruluSuruculer) {
     $tarih = try { ([datetime]$Guncelleme.DriverVerDate).ToString('dd.MM.yyyy') } catch { '' }
+    $ad = "$($Guncelleme.Title)"
+    $donanimId = "$($Guncelleme.DriverHardwareID)"
+    $aygit = @($Aygitlar | Where-Object { $donanimId -and ($donanimId -in $_.HardwareID -or $donanimId -in $_.CompatibleID) })
+    $kurulu = if ($aygit.Count -eq 1 -and $aygit[0].DeviceID) {
+        @($KuruluSuruculer | Where-Object DeviceID -eq $aygit[0].DeviceID | Where-Object DriverVersion | Select-Object -ExpandProperty DriverVersion -Unique)
+    }
     [pscustomobject]@{
-        Id = "$($Guncelleme.Identity.UpdateID)"; Ad = "$($Guncelleme.Title)"; Uretici = "$($Guncelleme.DriverManufacturer)"
+        Id = "$($Guncelleme.Identity.UpdateID)"; Revizyon = [int]$Guncelleme.Identity.RevisionNumber; Ad = $ad
+        Uretici = "$($Guncelleme.DriverManufacturer)"; Yayinci = "$($Guncelleme.DriverProvider)"
+        Aygit = if ($aygit.Count -eq 1 -and $aygit[0].Name) { $aygit[0].Name } else { "$($Guncelleme.DriverModel)" }
+        Kurulu = if (@($kurulu | Where-Object { $_ }).Count -eq 1) { "$kurulu" } else { 'Doğrulanamadı' }
+        Yeni = if ($ad -match '\s-\s(\d+(?:\.\d+){2,3})\s*$') { $Matches[1] } else { 'Başlıkta belirtilmemiş' }
         Sinif = "$($Guncelleme.DriverClass)"; Tarih = $tarih; MB = [math]::Round([double]$Guncelleme.MaxDownloadSize / 1MB, 1)
     }
 }
 
-function Get-IstegeBagliSuruculer {
-    $sonuc = (New-WuOturumu).CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Driver'")
+function Find-WuIstegeBagliSuruculer($Oturum) {
+    $sonuc = $Oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Driver'")
     if ($sonuc.ResultCode -ne 2) { throw "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode))." }
-    @(foreach ($g in $sonuc.Updates) { if ($g.BrowseOnly) { ConvertTo-SurucuGuncellemesi $g } })
+    foreach ($g in $sonuc.Updates) { if ($g.BrowseOnly -and -not $g.IsHidden -and -not $g.IsInstalled) { $g } }
+}
+
+function Get-IstegeBagliSuruculer {
+    $guncellemeler = @(Find-WuIstegeBagliSuruculer (New-WuOturumu))
+    if (-not $guncellemeler.Count) { return }
+    $aygitlar = try { @(Get-CimInstance Win32_PnPEntity -Filter 'Present=TRUE' -Property Name,DeviceID,HardwareID,CompatibleID -ErrorAction Stop) } catch { @() }
+    $kurulu = try { @(Get-CimInstance Win32_PnPSignedDriver -Property DeviceID,DriverVersion -ErrorAction Stop) } catch { @() }
+    foreach ($g in $guncellemeler) { ConvertTo-SurucuGuncellemesi $g $aygitlar $kurulu }
+}
+
+function Format-WuSurucuSonucu($Sonuc) {
+    if ($null -eq $Sonuc) { return 'Windows Update paket sonucu bildirmedi.' }
+    $kod = '{0:X8}' -f [int]$Sonuc.HResult
+    $ayrinti = switch ($kod) {
+        '80240016' { 'Başka bir kurulum sürüyor veya Windows yeniden başlatma bekliyor.' }
+        '80240017' { 'Paket artık bu bilgisayarda uygulanabilir görünmüyor.' }
+        '80072EE2' { 'Windows Update bağlantısı zaman aşımına uğradı.' }
+        '80072EE7' { 'Windows Update sunucusunun adresi çözümlenemedi.' }
+    }
+    if ($ayrinti) { "$ayrinti (0x$kod)" }
+    else { "Windows Update sonuç kodu $($Sonuc.ResultCode) (HRESULT 0x$kod)." }
 }
 
 function Install-IstegeBagliSuruculer {
-    param([Parameter(Mandatory)][string[]]$Idler)
-    $sonuc = [pscustomobject]@{ Kurulan = 0; Toplam = $Idler.Count; YenidenBaslat = $false; Ertelendi = $false }
-    $engel = Get-BakimAdimiEngeli 'WindowsUpdate' (Get-BakimDurumu)
-    if ($engel) { Uyari "Sürücü kurulumu ertelendi: $engel"; $sonuc.Ertelendi = $true; return $sonuc }
-    # Sürücü değişikliği geri alınabilsin
-    Invoke-GeriYuklemeNoktasi
-    Yaz 'ADIM' 'İsteğe bağlı sürücüler'
-    $oturum = New-WuOturumu
-    $arama = $oturum.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Driver'")
-    if ($arama.ResultCode -ne 2) { throw "Windows Update taraması tamamlanamadı (kod $($arama.ResultCode))." }
-    $liste = New-Object -ComObject Microsoft.Update.UpdateColl
-    foreach ($g in $arama.Updates) {
-        if ("$($g.Identity.UpdateID)" -notin $Idler) { continue }
-        if (-not $g.EulaAccepted) { try { $g.AcceptEula() } catch {} }
-        [void]$liste.Add($g)
+    param([Parameter(Mandatory)][object[]]$Secilenler)
+    $satirlar = @(foreach ($s in $Secilenler) {
+        [pscustomobject]@{ Id=$s.Id; Revizyon=$s.Revizyon; Ad=$s.Ad; Durum='Atlandı'; Neden=''; YenidenBaslat=$null }
+    })
+    $sonuc = [pscustomobject]@{ Sonuclar=$satirlar; YenidenBaslat=$false }
+    $durum = Get-BakimDurumu
+    $engel = Get-BakimAdimiEngeli 'WindowsUpdate' $durum
+    if ($engel) {
+        Uyari "Sürücü kurulumu ertelendi: $engel"
+        foreach ($satir in $satirlar) { $satir.Neden = $engel }
+        $sonuc.YenidenBaslat = [bool]$durum.YenidenBaslat
+        return $sonuc
     }
-    if ($liste.Count -lt $Idler.Count) { Uyari "$($Idler.Count - $liste.Count) sürücü artık listede yok (kurulmuş ya da Windows Update'ten kaldırılmış olabilir)." }
-    if ($liste.Count -eq 0) { return $sonuc }
 
-    Bilgi "$($liste.Count) sürücü indiriliyor..."
-    $indirici = $oturum.CreateUpdateDownloader(); $indirici.Updates = $liste; [void]$indirici.Download()
-    $kurulacak = New-Object -ComObject Microsoft.Update.UpdateColl
-    foreach ($g in $liste) { if ($g.IsDownloaded) { [void]$kurulacak.Add($g) } else { Uyari "İndirilemedi: $($g.Title)" } }
-    if ($kurulacak.Count -eq 0) { Hata 'Sürücüler indirilemedi. İnternet bağlantısını kontrol edin.'; return $sonuc }
+    try {
+        $oturum = New-WuOturumu
+        $adaylar = @(Find-WuIstegeBagliSuruculer $oturum)
+        $liste = New-Object -ComObject Microsoft.Update.UpdateColl -ErrorAction Stop
+    } catch {
+        $neden = "Kurulum öncesi sürücü listesi doğrulanamadı: $($_.Exception.Message)"
+        foreach ($satir in $satirlar) { $satir.Neden = $neden }
+        return $sonuc
+    }
 
-    Bilgi "$($kurulacak.Count) sürücü kuruluyor..."
-    $kurucu = $oturum.CreateUpdateInstaller(); $kurucu.Updates = $kurulacak
-    $kur = $kurucu.Install()
+    $indirilecekSatirlar = [System.Collections.Generic.List[object]]::new()
+    foreach ($satir in $satirlar) {
+        $ayniId = @($adaylar | Where-Object { $_.Identity.UpdateID -eq $satir.Id })
+        $eslesen = @($ayniId | Where-Object { $_.Identity.RevisionNumber -eq $satir.Revizyon })
+        if ($eslesen.Count -ne 1) {
+            $satir.Neden = if ($ayniId.Count) { 'Önizlenen paket revizyonu doğrulanamadı. Yeni listeyi inceleyin.' }
+                else { 'Sürücü artık uygulanabilir isteğe bağlı güncellemeler arasında görünmüyor.' }
+            continue
+        }
+        $g = $eslesen[0]
+        try {
+            if (-not $g.EulaAccepted) { [void]$g.AcceptEula() }
+            [void]$liste.Add($g)
+            $indirilecekSatirlar.Add($satir)
+        } catch { $satir.Neden = "Paket kuruluma hazırlanamadı: $($_.Exception.Message)" }
+    }
+    if (-not $liste.Count) { return $sonuc }
+
+    try {
+        Bilgi "$($liste.Count) sürücü indiriliyor..."
+        $indirici = $oturum.CreateUpdateDownloader()
+        $indirici.Updates = $liste
+        $indirme = $indirici.Download()
+        $kurulacak = New-Object -ComObject Microsoft.Update.UpdateColl -ErrorAction Stop
+    } catch {
+        foreach ($satir in $indirilecekSatirlar) { $satir.Neden = "İndirme tamamlanamadı: $($_.Exception.Message)" }
+        return $sonuc
+    }
+    $kurulacakSatirlar = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $liste.Count; $i++) {
+        $satir = $indirilecekSatirlar[$i]
+        try {
+            $g = $liste.Item($i)
+            if ($g.IsDownloaded) {
+                [void]$kurulacak.Add($g)
+                $kurulacakSatirlar.Add($satir)
+            } else {
+                $satir.Neden = "Paket indirilemedi. $(Format-WuSurucuSonucu ($indirme.GetUpdateResult($i)))"
+            }
+        } catch { $satir.Neden = "Paket indirmesi doğrulanamadı: $($_.Exception.Message)" }
+    }
+    if (-not $kurulacak.Count) { return $sonuc }
+
+    try { Invoke-GeriYuklemeNoktasi }
+    catch { Uyari "Geri yükleme noktası oluşturulamadı: $($_.Exception.Message)" }
+
+    $sonuc.YenidenBaslat = $null
+    try {
+        Bilgi "$($kurulacak.Count) sürücü kuruluyor..."
+        $kurucu = $oturum.CreateUpdateInstaller()
+        $kurucu.Updates = $kurulacak
+        $kur = $kurucu.Install()
+        if ($null -ne $kur.RebootRequired) { $sonuc.YenidenBaslat = [bool]$kur.RebootRequired }
+    } catch {
+        foreach ($satir in $kurulacakSatirlar) {
+            $satir.Durum = 'Doğrulanamadı'
+            $satir.Neden = "Kurulum sonucu alınamadı: $($_.Exception.Message)"
+        }
+        return $sonuc
+    }
     for ($i = 0; $i -lt $kurulacak.Count; $i++) {
-        $kod = $kur.GetUpdateResult($i).ResultCode   # 2 = başarılı, 3 = uyarılarla başarılı
-        if ($kod -in 2, 3) { $sonuc.Kurulan++; Tamam "Kuruldu: $($kurulacak.Item($i).Title)" }
-        else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title) (kod $kod)" }
+        $satir = $kurulacakSatirlar[$i]
+        try {
+            $r = $kur.GetUpdateResult($i)
+            if ($null -ne $r.RebootRequired) { $satir.YenidenBaslat = [bool]$r.RebootRequired }
+            if ($satir.YenidenBaslat) { $sonuc.YenidenBaslat = $true }
+            $satir.Durum = switch ($r.ResultCode) {
+                2 { 'Kuruldu' }
+                3 { 'Uyarıyla tamamlandı' }
+                4 { 'Başarısız' }
+                5 { 'Atlandı' }
+                default { 'Doğrulanamadı' }
+            }
+            $satir.Neden = switch ($r.ResultCode) {
+                2 { 'Windows Update kurulumu tamamladı.' }
+                3 { "Windows Update kurulumda hata bildirdi. $(Format-WuSurucuSonucu $r)" }
+                4 { "Kurulum başarısız. $(Format-WuSurucuSonucu $r)" }
+                5 { "Kurulum tamamlanmadan durduruldu. $(Format-WuSurucuSonucu $r)" }
+                default { Format-WuSurucuSonucu $r }
+            }
+        } catch {
+            $satir.Durum = 'Doğrulanamadı'
+            $satir.Neden = "Paketin kurulum sonucu okunamadı: $($_.Exception.Message)"
+        }
     }
-    if ($kur.RebootRequired) { $sonuc.YenidenBaslat = $true; $script:YenidenBaslatGerekli = $true; Uyari 'Sürücülerin etkinleşmesi için yeniden başlatma gerekiyor.' }
+    if ($sonuc.YenidenBaslat) {
+        $script:YenidenBaslatGerekli = $true
+        Uyari 'Sürücülerin etkinleşmesi için yeniden başlatma gerekiyor.'
+    }
     $sonuc
 }
