@@ -10,12 +10,23 @@ $script:KorunanKlasorler = @('Microsoft*', 'Windows*', 'Packages', 'Programs', '
 $script:ProgramVeriKlasorleri = @{ 'npm' = 'Node.js'; 'npm-cache' = 'Node.js'; 'pip' = 'Python' }
 
 function Get-KurulumKlasorleri {
+    param([switch]$Dogrula)
     $anahtarlar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
                   'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
                   'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     # Kurulum klasörleri + program ve yayıncı adları (adı eşleşen veri klasörleri de korunur: AppData\JetBrains gibi).
     # MSI kayıtlarında InstallLocation çoğu zaman boştur; simge ve kaldırıcı yolunun klasörü de alınır.
-    @(Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue | ForEach-Object {
+    $kayitlar = if ($Dogrula) {
+        foreach ($desen in $anahtarlar) {
+            $kok = Split-Path $desen -Parent
+            if (Test-Path -LiteralPath $kok -ErrorAction Stop) {
+                foreach ($anahtar in Get-ChildItem -LiteralPath $kok -ErrorAction Stop) {
+                    Get-ItemProperty -LiteralPath $anahtar.PSPath -ErrorAction Stop
+                }
+            }
+        }
+    } else { Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue }
+    @($kayitlar | ForEach-Object {
         "$($_.InstallLocation)".Trim('"', ' ').TrimEnd('\'); "$($_.DisplayName)".Trim(); "$($_.Publisher)".Trim()
         foreach ($yol in "$($_.DisplayIcon)", "$($_.UninstallString)") {
             if ($yol -match '^\s*"?([A-Za-z]:\\[^"]*?\.exe)') { Split-Path $Matches[1] -Parent }
@@ -59,6 +70,22 @@ function Get-KlasorKorumaNedeni {
     return $null
 }
 
+function Get-KalintiKutuEngeli([string]$Yol, [string]$Program, $Ozet) {
+    $ust = [IO.Path]::GetDirectoryName($Yol)
+    if (-not ($ust -and $ust -in @($env:APPDATA, $env:LOCALAPPDATA))) { return 'Yalnızca kullanıcı uygulama verisi altındaki adaylar taşınabilir.' }
+    if ($Ozet.Eksik -or $Ozet.SonDegisiklik -eq [datetime]::MinValue) { return 'İçerik tam doğrulanamadı.' }
+    if ($Ozet.ExeVar -or $Ozet.KorumaliOge) { return 'Çalıştırılabilir dosya veya korumalı öğe içeriyor.' }
+    if ($Ozet.SonDegisiklik -gt (Get-Date).AddDays(-90)) { return 'Son 90 gün içinde değişmiş.' }
+    $ad = [IO.Path]::GetFileName($Yol)
+    $bilinenProgram = $script:ProgramVeriKlasorleri[$ad]
+    $sadeAd = ConvertTo-SadeAd $ad
+    $sadeProgram = ConvertTo-SadeAd $Program
+    if (-not $Program -or ($Program -ne $bilinenProgram -and ($sadeAd.Length -lt 3 -or $sadeAd -ne $sadeProgram))) {
+        return 'Program ilişkisi taşıma için yeterince belirgin değil.'
+    }
+    return $null
+}
+
 function Find-ProgramKalinti {
     param([Parameter(Mandatory)][string]$Aranan)
     $aranan = $Aranan.Trim()
@@ -71,10 +98,14 @@ function Find-ProgramKalinti {
                   'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
     Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue | Where-Object { Test-Icerir $_.DisplayName $aranan } |
         Sort-Object DisplayName -Unique | ForEach-Object {
-            $sonuc.Add([pscustomobject]@{ Tur = 'Program'; Ad = $_.DisplayName; Bilgi = "$($_.DisplayVersion) $($_.Publisher)".Trim(); Konum = "$($_.InstallLocation)" })
+            $bayt = if ("$($_.EstimatedSize)" -match '^\d{1,12}$' -and [long]$_.EstimatedSize -gt 0) { [long]$_.EstimatedSize * 1KB }
+            $sonuc.Add([pscustomobject]@{
+                Tur='Program'; Ad=$_.DisplayName; Program=$_.DisplayName; Bayt=$bayt; Konum="$($_.InstallLocation)"
+                Bilgi='Kurulu program kaydının adı aramayla eşleşiyor.'
+            })
         }
     Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { Test-Icerir $_.Name $aranan } | ForEach-Object {
-        $sonuc.Add([pscustomobject]@{ Tur = 'Store'; Ad = $_.Name; Bilgi = "$($_.Version)"; Konum = "$($_.InstallLocation)" })
+        $sonuc.Add([pscustomobject]@{ Tur='Store'; Ad=$_.Name; Program=$_.Name; Bilgi='Kurulu Store paketinin adı aramayla eşleşiyor.'; Konum="$($_.InstallLocation)" })
     }
     foreach ($klasor in (Find-ProgramKalintiKlasorleri $aranan).Liste) { $sonuc.Add($klasor) }
     return $sonuc.ToArray()
@@ -96,15 +127,18 @@ function Find-ProgramKalintiKlasorleri([string]$Aranan) {
             $klasorler = @(Get-ChildItem -LiteralPath $y -Directory -Filter "*$aranan*" -Force -ErrorAction SilentlyContinue -ErrorVariable hatalar)
             if ($hatalar.Count) { $kismi = $true }
             foreach ($klasor in $klasorler) {
-                $neden = Get-KlasorKorumaNedeni -Yol $klasor.FullName -KurulumKlasorleri $kurulum
-                if (-not $neden) {
-                    $ozet = Get-KalintiKlasorOzeti -Yol $klasor.FullName -AzamiOge 200000
-                    if ($ozet.Eksik) { $neden = 'İçerik tam doğrulanamadı; otomatik silinemez'; $kismi = $true }
-                }
+                $koruma = Get-KlasorKorumaNedeni -Yol $klasor.FullName -KurulumKlasorleri $kurulum
+                $ozet = if (-not $koruma) { Get-KalintiKlasorOzeti -Yol $klasor.FullName }
+                if ($ozet.Eksik) { $kismi = $true }
+                $bilinenProgram = $script:ProgramVeriKlasorleri[$klasor.Name]
+                $program = if ($bilinenProgram) { $bilinenProgram } else { $aranan }
+                $iliski = if ($bilinenProgram) { "$program (bilinen klasör adı)" } else { "$program (ad benzerliği)" }
+                $engel = if ($koruma) { $koruma } else { Get-KalintiKutuEngeli $klasor.FullName $program $ozet }
                 $liste.Add([pscustomobject]@{
-                    Tur=if($neden){'Korunuyor'}else{'Klasör'}; Ad=$klasor.Name
-                    Bilgi=if($neden){$neden}else{'{0:N1} MB' -f ($ozet.Bayt / 1MB)}
-                    Konum=$klasor.FullName
+                    Tur=if($koruma){'Korunuyor'}else{'Klasör'}; Ad=$klasor.Name; Program=$iliski; ProgramAdayi=$program
+                    Konum=$klasor.FullName; Bayt=$ozet.Bayt; Kismi=[bool]$ozet.Eksik; SonDegisiklik=$ozet.SonDegisiklik; Olusturma=$klasor.CreationTimeUtc
+                    Bilgi=if($engel){"Klasör adı aramayla eşleşiyor. $engel"}else{'Klasör adı aramayla eşleşiyor. İçerik en az 90 gündür değişmemiş.'}
+                    KutuyaUygun=-not $engel
                 })
             }
         } catch { $kismi = $true }
@@ -145,7 +179,7 @@ function Get-KalintiKlasorOzeti {
     param([Parameter(Mandatory)][string]$Yol, [int]$AzamiOge = 5000)
     $kuyruk = New-Object 'System.Collections.Generic.Queue[string]'
     $kuyruk.Enqueue($Yol)
-    $boyut = [int64]0; $adet = 0; $son = [datetime]::MinValue; $eksik = $false; $exeVar = $false
+    $boyut = [int64]0; $adet = 0; $son = [datetime]::MinValue; $eksik = $false; $exeVar = $false; $korumaliOge = $false
     while ($kuyruk.Count -gt 0) {
         $dizin = $kuyruk.Dequeue()
         try {
@@ -156,12 +190,13 @@ function Get-KalintiKlasorOzeti {
                 if (++$adet -gt $AzamiOge) { $eksik = $true; $kuyruk.Clear(); break }
                 if ($oge.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { $eksik = $true; continue }
                 if ($oge.LastWriteTime -gt $son) { $son = $oge.LastWriteTime }
+                if ($oge.Attributes -band ([IO.FileAttributes]::System -bor [IO.FileAttributes]::ReadOnly)) { $korumaliOge = $true }
                 if ($oge.PSIsContainer) { $kuyruk.Enqueue($oge.FullName) }
                 else { $boyut += $oge.Length; if ($oge.Extension -ieq '.exe') { $exeVar = $true } }
             }
         } catch { $eksik = $true }
     }
-    [pscustomobject]@{ Bayt = $boyut; SonDegisiklik = $son; Eksik = $eksik; Oge = $adet; ExeVar = $exeVar }
+    [pscustomobject]@{ Bayt = $boyut; SonDegisiklik = $son; Eksik = $eksik; Oge = $adet; ExeVar = $exeVar; KorumaliOge = $korumaliOge }
 }
 
 function Find-GelismisKalinti {
@@ -188,8 +223,11 @@ function Find-GelismisKalinti {
             # Eksik taramadan veya son degisikligi okunamayan klasorden sonuc cikarma.
             if ($o.Eksik -or $o.SonDegisiklik -eq [datetime]::MinValue -or $o.SonDegisiklik -gt $esik) { continue }
             $sonuclar.Add([pscustomobject]@{
-                Tur = 'İnceleme adayı'; Ad = $d.Name; Konum = $tam; Bayt = $o.Bayt
-                Bilgi = ('{0:N1} MB | son değişiklik: {1:dd.MM.yyyy} | bilinen kurulum/çalışan süreç bağlantısı bulunamadı; kesin kalıntı değildir' -f ($o.Bayt / 1MB), $o.SonDegisiklik)
+                Tur='İnceleme adayı'; Ad=$d.Name; Konum=$tam; Bayt=$o.Bayt; SonDegisiklik=$o.SonDegisiklik; Olusturma=$d.CreationTimeUtc
+                Program=if($script:ProgramVeriKlasorleri[$d.Name]){"$($script:ProgramVeriKlasorleri[$d.Name]) (bilinen klasör adı)"}else{'İlişki saptanamadı'}
+                ProgramAdayi=$script:ProgramVeriKlasorleri[$d.Name]
+                KutuyaUygun=-not (Get-KalintiKutuEngeli $tam $script:ProgramVeriKlasorleri[$d.Name] $o)
+                Bilgi="En az $Gun gündür değişmemiş. Kurulu program veya çalışan süreç bağlantısı saptanmadı."
             })
         }
     }
@@ -204,7 +242,11 @@ function Find-GelismisKalinti {
                     if ($d.Name -in $aileler -or $d.LastWriteTime -gt $esik -or (Test-Desenle $d.Name '^(Microsoft|Windows|Apple|ASUS|MSI|Intel|AMD|NVIDIA|Realtek)') -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
                     $o = Get-KalintiKlasorOzeti -Yol $d.FullName
                     if (-not $o.Eksik -and $o.SonDegisiklik -ne [datetime]::MinValue -and $o.SonDegisiklik -le $esik) {
-                        $sonuclar.Add([pscustomobject]@{ Tur='İnceleme adayı'; Ad=$d.Name; Konum=$d.FullName; Bayt=$o.Bayt; Bilgi=('Store veri klasörü | {0:N1} MB | eşleşen kullanıcı paketi yok; silinmez' -f ($o.Bayt/1MB)) })
+                        $sonuclar.Add([pscustomobject]@{
+                            Tur='İnceleme adayı'; Ad=$d.Name; Konum=$d.FullName; Bayt=$o.Bayt
+                            Program="$($d.Name) (Store paket ailesi)"; KutuyaUygun=$false
+                            Bilgi="En az $Gun gündür değişmemiş Store veri klasörü. Eşleşen kurulu kullanıcı paketi bulunamadı."
+                        })
                     }
                 }
             }
@@ -216,17 +258,17 @@ function Find-GelismisKalinti {
 # Inspect only explicitly named cache/log roots. Report size and completeness, never infer removability.
 function Get-GelismisDiskIncelemesi {
     $yerler = @(
-        @{Ad='Kullanıcı geçici dosyaları'; Yol=(Join-Path $env:LOCALAPPDATA 'Temp')},
-        @{Ad='Windows geçici dosyaları'; Yol=(Join-Path $env:SystemRoot 'Temp')},
-        @{Ad='NVIDIA çıkarılmış kurulum dosyaları'; Yol=(Join-Path "$env:SystemDrive\" 'NVIDIA')},
-        @{Ad='NVIDIA indirme önbelleği'; Yol=(Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader')},
-        @{Ad='iCloud günlükleri'; Yol=(Join-Path $env:LOCALAPPDATA 'Apple Inc\iCloud\Logs')},
-        @{Ad='Apple günlükleri'; Yol=(Join-Path $env:APPDATA 'Apple Computer\Logs')}
+        @{Ad='Kullanıcı geçici dosyaları'; Program='Birden fazla uygulama'; Yol=(Join-Path $env:LOCALAPPDATA 'Temp')},
+        @{Ad='Windows geçici dosyaları'; Program='Windows'; Yol=(Join-Path $env:SystemRoot 'Temp')},
+        @{Ad='NVIDIA çıkarılmış kurulum dosyaları'; Program='NVIDIA'; Yol=(Join-Path "$env:SystemDrive\" 'NVIDIA')},
+        @{Ad='NVIDIA indirme önbelleği'; Program='NVIDIA'; Yol=(Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader')},
+        @{Ad='iCloud günlükleri'; Program='iCloud'; Yol=(Join-Path $env:LOCALAPPDATA 'Apple Inc\iCloud\Logs')},
+        @{Ad='Apple günlükleri'; Program='Apple yazılımları'; Yol=(Join-Path $env:APPDATA 'Apple Computer\Logs')}
     )
     foreach ($yer in $yerler) {
         if (-not (Test-Path -LiteralPath $yer.Yol -PathType Container)) { continue }
         $o = Get-KalintiKlasorOzeti -Yol $yer.Yol -AzamiOge 20000
-        [pscustomobject]@{Tur='İnceleme';Ad=$yer.Ad;Konum=$yer.Yol;Bilgi=('{0:N1} MB{1} | otomatik silinmez' -f ($o.Bayt/1MB),$(if ($o.Eksik) {' (kısmi)'} else {''}))}
+        [pscustomobject]@{Tur='İnceleme';Ad=$yer.Ad;Konum=$yer.Yol;Program=$yer.Program;Bayt=$o.Bayt;Kismi=$o.Eksik;Bilgi='Bilinen geçici dosya, önbellek veya günlük konumu.'}
     }
     $temp = Join-Path $env:LOCALAPPDATA 'Temp'
     $k = Get-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
@@ -234,7 +276,7 @@ function Get-GelismisDiskIncelemesi {
         foreach ($d in Get-ChildItem -LiteralPath $temp -Directory -Filter 'RarSFX*' -Force -ErrorAction SilentlyContinue) {
             if ($d.LastWriteTime -gt (Get-Date).AddDays(-7) -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
             $o = Get-KalintiKlasorOzeti -Yol $d.FullName
-            [pscustomobject]@{Tur='İnceleme';Ad=$d.Name;Konum=$d.FullName;Bilgi=('Eski RarSFX kurulum klasörü | {0:N1} MB{1}' -f ($o.Bayt/1MB),$(if ($o.Eksik) {' (kısmi)'} else {''}))}
+            [pscustomobject]@{Tur='İnceleme';Ad=$d.Name;Konum=$d.FullName;Program='RarSFX kurulum aracı';Bayt=$o.Bayt;Kismi=$o.Eksik;Bilgi='En az 7 günlük geçici kurulum klasörü.'}
         }
     }
 }
@@ -294,52 +336,134 @@ namespace Uptoday {
     }
 }
 
-# Kalıntı klasörü Geri Dönüşüm Kutusu'na taşır. Yalnızca izinli kök klasörlerin hemen ALTINDAKİ,
-# korunmayan klasörlere izin verilir (arayüzden gelen yol burada yeniden denetlenir).
-# Sürücünün geri dönüşüm kutusu kapasitesi (bayt). Ayar yoksa Windows varsayılanı: sürücünün ~%5'i.
 function Get-GeriDonusumKapasitesi([string]$Yol) {
-    $harf = [System.IO.Path]::GetPathRoot($Yol).TrimEnd('\')
-    $hacim = Get-CimInstance Win32_Volume -Filter "DriveLetter='$harf'" -ErrorAction SilentlyContinue
+    $harf = [IO.Path]::GetPathRoot($Yol).TrimEnd('\')
+    if ([IO.DriveInfo]::new($harf).DriveType -ne [IO.DriveType]::Fixed) { return 0 }
+    $hacim = Get-CimInstance Win32_Volume -Filter "DriveLetter='$harf'" -ErrorAction Stop
     if (-not $hacim) { return 0 }
     $guid = [regex]::Match("$($hacim.DeviceID)", '\{[0-9A-Fa-f-]+\}').Value
-    $ayar = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$guid" -ErrorAction SilentlyContinue
-    if ($ayar -and $ayar.NukeOnDelete -eq 1) { return 0 }   # "dosyaları geri dönüşüm kutusuna taşıma" açık
-    if ($ayar -and $ayar.MaxCapacity) { return [int64]$ayar.MaxCapacity * 1MB }
+    if (-not $guid) { return 0 }
+    $ayarYolu = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$guid"
+    $ayar = if (Test-Path -LiteralPath $ayarYolu -ErrorAction Stop) { Get-ItemProperty -LiteralPath $ayarYolu -ErrorAction Stop }
+    if ($ayar.NukeOnDelete -eq 1) { return 0 }
+    if ($null -ne $ayar.MaxCapacity) { return [int64]$ayar.MaxCapacity * 1MB }
     return [int64]($hacim.Capacity * 0.05)
 }
 
-function Get-SonSilmeMesaji { $script:SonSilmeMesaji }   # arayüz sonucu kullanıcıya göstersin
-# Dönüş: 'Tamam', 'Hata' ya da 'Buyuk' (geri dönüşüm kutusuna sığmaz; -Kalici ile ve kullanıcı onayıyla silinebilir)
+function Initialize-KalintiGeriDonusumu {
+    if ('Uptoday.RecycleFolder' -as [type]) { return }
+    Add-Type -ErrorAction Stop -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+namespace Uptoday {
+    [ComImport, Guid("947AAB5F-0A5C-4C13-B4D6-4BF7836FC9F8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IFileOperation {
+        // These declarations preserve the Windows interface's vtable order.
+        void Advise(IntPtr sink, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOperationFlags(uint flags);
+        void SetProgressMessage([MarshalAs(UnmanagedType.LPWStr)] string message);
+        void SetProgressDialog(IntPtr dialog);
+        void SetProperties(IntPtr properties);
+        void SetOwnerWindow(IntPtr hwnd);
+        void ApplyPropertiesToItem(IntPtr item);
+        void ApplyPropertiesToItems(IntPtr items);
+        void RenameItem(IntPtr item, IntPtr name, IntPtr sink);
+        void RenameItems(IntPtr items, IntPtr name);
+        void MoveItem(IntPtr item, IntPtr destination, IntPtr name, IntPtr sink);
+        void MoveItems(IntPtr items, IntPtr destination);
+        void CopyItem(IntPtr item, IntPtr destination, IntPtr name, IntPtr sink);
+        void CopyItems(IntPtr items, IntPtr destination);
+        void DeleteItem(IntPtr shellItem, IntPtr sink);
+        void DeleteItems(IntPtr items);
+        void NewItem(IntPtr destination, uint attributes, IntPtr name, IntPtr templateName, IntPtr sink);
+        void PerformOperations();
+        void GetAnyOperationsAborted([MarshalAs(UnmanagedType.Bool)] out bool aborted);
+    }
+
+    [ComImport, Guid("3AD05575-8857-4850-9277-11B85BDB8E09")]
+    class FileOperation {}
+
+    public static class RecycleFolder {
+        [DllImport("shell32.dll", CharSet=CharSet.Unicode, PreserveSig=false)]
+        static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid,
+            out IntPtr item);
+
+        public static bool Move(string path) {
+            const uint RecycleOnDelete = 0x00080000;
+            const uint AddUndoRecord = 0x20000000;
+            const uint NoErrorUI = 0x0010;
+            const uint EarlyFailure = 0x00100000;
+            IntPtr item = IntPtr.Zero;
+            IFileOperation operation = null;
+            try {
+                Guid shellItem = new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
+                SHCreateItemFromParsingName(path, IntPtr.Zero, ref shellItem, out item);
+                operation = (IFileOperation)new FileOperation();
+                operation.SetOperationFlags(RecycleOnDelete | AddUndoRecord | NoErrorUI | EarlyFailure);
+                operation.DeleteItem(item, IntPtr.Zero);
+                operation.PerformOperations();
+                bool aborted;
+                operation.GetAnyOperationsAborted(out aborted);
+                return !aborted;
+            } finally {
+                if (operation != null) Marshal.ReleaseComObject(operation);
+                if (item != IntPtr.Zero) Marshal.Release(item);
+            }
+        }
+    }
+}
+"@
+}
+
+function Move-KalintiGeriDonusume([string]$Yol) {
+    Initialize-KalintiGeriDonusumu
+    if (-not [Uptoday.RecycleFolder]::Move($Yol)) { throw 'Windows işlemi tamamlamadı.' }
+}
+
+function Get-SonSilmeMesaji { $script:SonSilmeMesaji }
+
 function Remove-KalintiKlasoru {
-    param([Parameter(Mandatory)][string]$Yol, [switch]$Kalici)
+    param([Parameter(Mandatory)]$Aday)
     $script:SonSilmeMesaji = ''
-    $izinli = @($env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
-    $tam = [System.IO.Path]::GetFullPath($Yol).TrimEnd('\')
-    $ust = [System.IO.Path]::GetDirectoryName($tam)
-    if (-not ($izinli | Where-Object { $_.TrimEnd('\') -ieq $ust })) { $script:SonSilmeMesaji = "Bu klasör güvenlik nedeniyle silinemez: $tam"; Hata $script:SonSilmeMesaji; return 'Hata' }
-    $neden = Get-KlasorKorumaNedeni -Yol $tam
-    if ($neden) { $script:SonSilmeMesaji = "Bu klasör silinemez ($neden): $tam"; Hata $script:SonSilmeMesaji; return 'Hata' }
     try {
-        $kok = Get-Item -LiteralPath $ust -Force -ErrorAction Stop
-        if ($kok.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Üst klasör bağlantı içeriyor.' }
+        $yol = [string]$Aday.Konum
+        if ($yol -notmatch '^[A-Za-z]:\\[^\\]' -or $yol.Contains('"')) { throw 'Geçerli bir yerel klasör seçin.' }
+        $tam = [IO.Path]::GetFullPath($yol).TrimEnd('\')
+        if ($tam -ine $yol.TrimEnd('\') -or [IO.Path]::GetDirectoryName($tam) -notin @($env:APPDATA,$env:LOCALAPPDATA)) {
+            throw 'Yalnızca kullanıcı uygulama verisinin doğrudan altındaki klasörler taşınabilir.'
+        }
+        $klasor = Get-Item -LiteralPath $tam -Force -ErrorAction Stop
+        if (-not $klasor.PSIsContainer -or $klasor.CreationTimeUtc -ne $Aday.Olusturma) { throw 'Klasör taramadan sonra değişti. Yeniden tarayın.' }
+        for ($ust = $klasor; $null -ne $ust; $ust = $ust.Parent) {
+            if ($ust.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) {
+                throw 'Klasör yolu bağlantı veya çevrimdışı konum içeriyor.'
+            }
+        }
+
+        $kurulum = @(Get-KurulumKlasorleri -Dogrula)
         $baglantilar = @(Get-CimInstance Win32_Service -ErrorAction Stop | ForEach-Object { Get-ProgramYolu $_.PathName })
         $baglantilar += @(Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object ExecutablePath)
         $baglantilar += @(Get-BaslangicProgramlari | ForEach-Object Dosya)
-        $baglantilar += @(Get-AppxPackage -ErrorAction Stop | ForEach-Object InstallLocation)
-        if ($baglantilar | Where-Object { $_ -and ($_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase) -or $_ -ieq $tam) } | Select-Object -First 1) { throw 'Klasör çalışan yazılım, hizmet veya başlangıç kaydı tarafından kullanılıyor.' }
-        $ozet = Get-KalintiKlasorOzeti -Yol $tam -AzamiOge 200000
-        if ($ozet.Eksik -or $ozet.SonDegisiklik -eq [datetime]::MinValue) { throw 'Klasör içeriği tam doğrulanamadı.' }
-    } catch { $script:SonSilmeMesaji = "Silme güvenlik kontrolü başarısız: $($_.Exception.Message)"; Hata $script:SonSilmeMesaji; return 'Hata' }
-    # Geri dönüşüm kutusuna sığmayan klasörü Windows sormadan kalıcı siler; bunu önceden yakala
-    if (-not $Kalici) {
-        $boyut = $ozet.Bayt
-        if ($boyut -ge (Get-GeriDonusumKapasitesi $tam) * 0.9) { return 'Buyuk' }
-    }
-    try {
-        Add-Type -AssemblyName Microsoft.VisualBasic
-        $nereye = if ($Kalici) { 'DeletePermanently' } else { 'SendToRecycleBin' }
-        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($tam, 'OnlyErrorDialogs', $nereye)
-        $script:SonSilmeMesaji = if ($Kalici) { "Kalıcı olarak silindi: $tam" } else { "Geri Dönüşüm Kutusu'na taşındı: $tam" }; Tamam $script:SonSilmeMesaji
+        $baglantilar += @(Get-AppxPackage -ErrorAction Stop | ForEach-Object { $_.InstallLocation; $_.Name; $_.PackageFamilyName })
+        $neden = Get-KlasorKorumaNedeni -Yol $tam -KurulumKlasorleri @($kurulum + ($baglantilar | Where-Object { $_ }))
+        if ($neden) { throw $neden }
+        $ozet = Get-KalintiKlasorOzeti -Yol $tam
+        $engel = Get-KalintiKutuEngeli $tam $Aday.ProgramAdayi $ozet
+        if ($engel) { throw $engel }
+        if ($ozet.Bayt -ne $Aday.Bayt -or $ozet.SonDegisiklik -ne $Aday.SonDegisiklik) { throw 'Klasör içeriği taramadan sonra değişti. Yeniden tarayın.' }
+        $kapasite = Get-GeriDonusumKapasitesi $tam
+        if ($kapasite -le 0 -or $ozet.Bayt -ge $kapasite * 0.9) { throw 'Bu sürücüde Geri Dönüşüm Kutusu kullanılamıyor veya aday kapasiteye sığmıyor.' }
+
+        Move-KalintiGeriDonusume $tam
+        if (Test-Path -LiteralPath $tam -ErrorAction Stop) { throw 'Klasör kaynak konumda duruyor.' }
+        $script:SonSilmeMesaji = "Geri Dönüşüm Kutusu'na taşındı: $tam"
+        Tamam $script:SonSilmeMesaji
         return 'Tamam'
-    } catch { $script:SonSilmeMesaji = "Silinemedi: $tam ($($_.Exception.Message))"; Hata $script:SonSilmeMesaji; return 'Hata' }
+    } catch {
+        $script:SonSilmeMesaji = "Geri Dönüşüm Kutusu işlemi doğrulanamadı: $($_.Exception.Message)"
+        Uyari $script:SonSilmeMesaji
+        return 'Hata'
+    }
 }

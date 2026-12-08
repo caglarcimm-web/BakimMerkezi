@@ -27,14 +27,28 @@ function Start-GelismisKalintiTarama {
 
 function Set-AramaTablosu($Liste, [switch]$Sessiz) {
     $t = New-Object System.Data.DataTable
-    foreach ($k in 'Tur', 'Ad', 'Bilgi', 'Konum') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($k in 'Tur', 'Ad', 'Bilgi', 'Konum', 'Boyut', 'Program', 'ProgramAdayi') { [void]$t.Columns.Add($k, [string]) }
+    [void]$t.Columns.Add('Bayt', [long])
+    [void]$t.Columns.Add('KutuyaUygun', [bool])
+    foreach ($k in 'SonDegisiklik', 'Olusturma') { [void]$t.Columns.Add($k, [long]) }
     foreach ($p in @($Liste)) {
         if (-not $p) { continue }
-        $r = $t.NewRow(); $r['Tur'] = $p.Tur; $r['Ad'] = $p.Ad; $r['Bilgi'] = $p.Bilgi; $r['Konum'] = $p.Konum
+        $r = $t.NewRow()
+        foreach ($k in 'Tur','Ad','Bilgi','Konum','ProgramAdayi') { $r[$k] = "$($p.$k)" }
+        $r['Program'] = if ($p.Program) { $p.Program } else { 'İlişki saptanamadı' }
+        $r['Boyut'] = if ($null -eq $p.Bayt -or ($p.Kismi -and -not $p.Bayt)) { 'Bilinmiyor' }
+            else {
+                $r['Bayt'] = [long]$p.Bayt
+                $boyut = if ($p.Bayt -lt 1MB) { '{0:N1} KB' -f ($p.Bayt / 1KB) } else { Format-Boyut $p.Bayt }
+                if ($p.Kismi) { "En az $boyut" } else { $boyut }
+            }
+        $r['KutuyaUygun'] = [bool]$p.KutuyaUygun
+        foreach ($k in 'SonDegisiklik', 'Olusturma') { if ($p.$k) { $r[$k] = [long]$p.$k.Ticks } }
         $t.Rows.Add($r)
     }
     $script:AramaTablosu = $t
     $UI.AramaGrid.ItemsSource = $t.DefaultView
+    Update-KalintiTasimaSecimi
     if ($t.Rows.Count -eq 0 -and -not $Sessiz) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
 }
 
@@ -154,10 +168,47 @@ function Start-SeciliTemizlik {
         $UI.TemizlikSonucPanel.Visibility = 'Visible'
     })
 }
+function Update-KalintiTasimaSecimi {
+    $r = Get-SeciliArama
+    $UI.BtnKlasorSil.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and $r -and $r['KutuyaUygun'])
+}
+
 function Get-SeciliArama {
     $s = $UI.AramaGrid.SelectedItem
     if (-not $s) { Show-Kutu 'Önce listeden bir satır seçin.' 'Warning'; return $null }
     return $s.Row
+}
+
+function Start-KalintiTasima {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $r = Get-SeciliArama
+    if (-not $r -or -not $r['KutuyaUygun']) { return }
+    $aday = @{
+        Konum=$r['Konum']; ProgramAdayi=$r['ProgramAdayi']; Bayt=$r['Bayt']
+        SonDegisiklik=[datetime]::new([long]$r['SonDegisiklik']); Olusturma=[datetime]::new([long]$r['Olusturma'], [DateTimeKind]::Utc)
+    }
+    $onay = "$($r['Ad']) · $($r['Boyut'])`n$($r['Program'])`n$($aday.Konum)`n`nKlasör yeniden doğrulanıp Geri Dönüşüm Kutusu’na taşınacak. Devam edilsin mi?"
+    if (-not (Confirm-Kutu $onay)) { return }
+    $parametre = @{ Aday=$aday; Arama=$script:SonArama; Tur=$script:SonTaramaTuru }
+    [void](Start-Is -Baslik 'Kalıntı Geri Dönüşüm Kutusuna taşınıyor' -Parametre $parametre -Kod {
+        $durum = Remove-KalintiKlasoru -Aday $P.Aday
+        $mesaj = Get-SonSilmeMesaji
+        $tarama = if ($durum -eq 'Tamam') {
+            try {
+                $liste = if ($P.Tur -eq 'Gelismis') { @(Find-GelismisKalinti) } else { @(Find-ProgramKalinti -Aranan $P.Arama) }
+                [pscustomobject]@{ Liste=@($liste | Where-Object { $_ }) }
+            } catch { $null }
+        }
+        $Sync.Sonuc = [pscustomobject]@{ Durum=$durum; Mesaj=$mesaj; Tarama=$tarama }
+    } -Bitince {
+        $sonuc = $Sync.Sonuc
+        if (-not $sonuc) { return }
+        if ($sonuc.Durum -eq 'Tamam') {
+            if ($sonuc.Tarama) { Set-AramaTablosu $sonuc.Tarama.Liste -Sessiz }
+            else { Set-AramaTablosu @() -Sessiz }
+            Show-Kutu $sonuc.Mesaj
+        } else { Show-Kutu $sonuc.Mesaj 'Warning' }
+    })
 }
 
 function Invoke-Arac([string]$Komut) {

@@ -1303,7 +1303,7 @@
                             </Grid>
                             <WrapPanel Margin="0,0,0,4">
                                 <Button x:Name="BtnGelismisKalinti" Content="Gelişmiş kalıntı taraması" Style="{StaticResource IkincilDugme}"/>
-                                <TextBlock Text="90 gündür değişmeyen, programla eşleşmeyen klasörleri listeler." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                <TextBlock Text="En az 90 gündür değişmeyen ve kullanım bağlantısı bulunamayan klasörleri inceler." Style="{StaticResource Soluk}" TextWrapping="Wrap" MaxWidth="450" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </WrapPanel>
                             <WrapPanel Margin="0,0,0,4">
                                 <Button x:Name="BtnDiskIncele" Content="Disk temizlik adaylarını incele" Style="{StaticResource IkincilDugme}"/>
@@ -1314,14 +1314,23 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Tür" Binding="{Binding Tur}" Width="80"/>
                                     <DataGridTextColumn Header="Ad" Binding="{Binding Ad}" Width="2*"/>
-                                    <DataGridTextColumn Header="Bilgi" Binding="{Binding Bilgi}" Width="*"/>
+                                    <DataGridTextColumn Header="Boyut" Binding="{Binding Boyut}" SortMemberPath="Bayt" Width="90"/>
+                                    <DataGridTextColumn Header="İlgili program" Binding="{Binding Program}" Width="2*"/>
+                                    <DataGridTextColumn Header="Neden listelendi?" Binding="{Binding Bilgi}" Width="3*">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                                <Setter Property="ToolTip" Value="{Binding Bilgi}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
                                     <DataGridTextColumn Header="Konum" Binding="{Binding Konum}" Width="3*"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                             <WrapPanel Grid.Row="2" Margin="0,8,0,0">
                                 <Button x:Name="BtnKonumAc" Content="Konumu Aç" Style="{StaticResource IkincilDugme}"/>
                                 <Button x:Name="BtnProgramKaldir" Content="Programı Kaldır (Ayarlar)" Style="{StaticResource IkincilDugme}"/>
-                                <Button x:Name="BtnKlasorSil" Content="Seçili Klasörü Sil" Style="{StaticResource TehlikeDugme}"/>
+                                <Button x:Name="BtnKlasorSil" Content="Geri Dönüşüm Kutusuna taşı" Style="{StaticResource IkincilDugme}" IsEnabled="False"/>
                             </WrapPanel>
                         </Grid>
                     </Border>
