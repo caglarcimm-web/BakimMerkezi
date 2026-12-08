@@ -2,18 +2,23 @@
 $script:UygulamaTablosu = $null
 $script:SonUygulamaTaramaTarihi = $null
 
-function Set-UygulamaTablosu($Liste, [datetime]$Tarih = (Get-Date)) {
+$script:UygulamaTaramaGuncel = $false
+$script:UygulamaTekrarAdaylari = @()
+
+function Set-UygulamaTablosu($Liste, [datetime]$Tarih = (Get-Date), [switch]$Secimsiz) {
+    $script:UygulamaTaramaGuncel = $true
     $script:SonUygulamaTaramaTarihi = $Tarih   # gÃ¶sterilen liste hangi taramadan geldiyse onun tarihi
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
-    foreach ($k in 'Ad', 'Kurulu', 'Yeni', 'Tur', 'Id') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($k in 'Ad', 'Kurulu', 'Yeni', 'Tur', 'Id', 'Kaynak') { [void]$t.Columns.Add($k, [string]) }
     foreach ($p in @($Liste | Where-Object { $_ } | Sort-Object @{e={ $_.Tur -ne 'Temel' }},Ad)) {
         if (-not $p) { continue }
         $r = $t.NewRow()
-        $r['Sec'] = ($p.Tur -eq 'Temel')
+        $r['Sec'] = (-not $Secimsiz -and $p.Tur -eq 'Temel')
         $r['Ad'] = "$($p.Ad)"; $r['Kurulu'] = "$($p.Kurulu)"; $r['Yeni'] = "$($p.Yeni)"
         $r['Tur'] = if ($p.Tur) { "$($p.Tur)" } else { 'Diğer' }
         $r['Id'] = "$($p.Id)"
+        $r['Kaynak'] = "$($p.Kaynak)"
         $t.Rows.Add($r)
     }
     $script:UygulamaTablosu = $t
@@ -25,12 +30,38 @@ function Set-UygulamaTablosu($Liste, [datetime]$Tarih = (Get-Date)) {
     if ($temel) { $turler += "$temel temel" }
     if ($toplam -gt $temel) { $turler += "$($toplam - $temel) diğer" }
     $UI.UygulamaOzet.Text = if ($toplam -eq 0) { 'Taranan uygulamalarda yeni sürüm bulunmadı.' } else { "$toplam uygulamanın yeni sürümü var ($($turler -join ', '))." }
+    Update-UygulamaTekrar
 }
 
-function Complete-UygulamaTarama($Sonuc) {
+function Get-UygulamaTekrarSatirlari {
+    if (-not $script:UygulamaTaramaGuncel -or -not $script:UygulamaTablosu) { return }
+    foreach ($satir in $script:UygulamaTablosu.Rows) {
+        if ($script:UygulamaTekrarAdaylari | Where-Object {
+            $_.Id -eq $satir['Id'] -and $_.Kaynak -eq $satir['Kaynak'] -and
+            $_.Kurulu -eq $satir['Kurulu'] -and $_.Yeni -eq $satir['Yeni']
+        }) { $satir }
+    }
+}
+
+function Update-UygulamaTekrar {
+    $UI.BtnUygulamaTekrar.IsEnabled = [bool](-not $script:Is -and @(Get-UygulamaTekrarSatirlari).Count)
+}
+
+function Select-UygulamaTekrar {
+    if ($script:Is) { return }
+    $satirlar = @(Get-UygulamaTekrarSatirlari)
+    if (-not $satirlar.Count) { return }
+    [void]$UI.UygulamaGrid.CommitEdit()
+    foreach ($satir in $script:UygulamaTablosu.Rows) { $satir['Sec'] = ($satir -in $satirlar) }
+    $UI.UygulamaOzet.Text = "$($satirlar.Count) güncelleme yeniden denemek üzere seçildi. Sürümleri gözden geçirip Önizle ve güncelle düğmesine basın."
+}
+
+function Complete-UygulamaTarama($Sonuc, [switch]$Secimsiz) {
     if ($Sonuc.Durum -eq 'Tamam') {
-        Set-UygulamaTablosu $Sonuc.Liste
+        Set-UygulamaTablosu $Sonuc.Liste -Secimsiz:$Secimsiz
     } else {
+        $script:UygulamaTaramaGuncel = $false
+        Update-UygulamaTekrar
         $UI.UygulamaOzet.Text = switch ($Sonuc.Durum) {
             'WingetYok' { 'Uygulama güncelleme aracı (winget / Uygulama Yükleyicisi) bulunamadı. Microsoft Store''dan "Uygulama Yükleyicisi"ni güncelleyip tekrar deneyin.' }
             'Baglanti'  { 'Güncellemeler denetlenemedi. İnternet bağlantınızı kontrol edip yeniden tarayın.' }
@@ -45,6 +76,7 @@ function Complete-UygulamaTarama($Sonuc) {
 
 function Start-UygulamaTarama {
     if ($script:Is) { return }
+    $script:UygulamaTaramaGuncel = $false
     $UI.UygulamaOzet.Text = 'Uygulamalar taranıyor...'
     [void](Start-Is -Baslik 'Uygulamalar taranıyor' -Kod {
         $Sync.UygulamaTaramaSonucu = Get-UygulamaTaramaSonucu
@@ -53,26 +85,43 @@ function Start-UygulamaTarama {
 
 function Start-SeciliGuncelleme {
     if ($script:Is) { return }
-    if (-not $script:UygulamaTablosu) { Show-Kutu 'Önce "Tara" ile uygulamaları listeleyin.'; return }
+    if (-not $script:UygulamaTablosu -or -not $script:UygulamaTaramaGuncel) { Show-Kutu 'Uygulanabilir sürümleri doğrulamak için önce yeniden tarayın.'; return }
     [void]$UI.UygulamaGrid.CommitEdit(); [void]$UI.UygulamaGrid.CommitEdit()
     $secili = @($script:UygulamaTablosu.Rows | Where-Object { $_['Sec'] -eq $true } |
-                ForEach-Object { [pscustomobject]@{ Id = $_['Id']; Ad = $_['Ad'] } })
+                ForEach-Object {
+                    [pscustomobject]@{ Id=$_['Id']; Ad=$_['Ad']; Kurulu=$_['Kurulu']; Yeni=$_['Yeni']; Kaynak=$_['Kaynak'] }
+                })
     if ($secili.Count -eq 0) { Show-Kutu 'Güncellenecek uygulama seçmediniz.' 'Warning'; return }
-    $adlar = ($secili | ForEach-Object { "• $($_.Ad)" }) -join "`n"
-    if (-not (Confirm-Kutu "Şu uygulamalar güncellenecek:`n`n$adlar`n`nAçık olanları kapatmanız önerilir. Devam edilsin mi?")) { return }
+    $adlar = ($secili | ForEach-Object { "• $($_.Ad) · $($_.Kurulu) → $($_.Yeni) · $($_.Kaynak)" }) -join "`n"
+    if (-not (Confirm-Kutu "Seçilen $($secili.Count) güncelleme:`n`n$adlar`n`nUygulamadan önce paket ve sürümler yeniden doğrulanır. Devam edilsin mi?")) { return }
+    $script:UygulamaTaramaGuncel = $false
+    $script:UygulamaTekrarAdaylari = @()
+    $UI.UygulamaSonucPanel.Visibility = 'Collapsed'
     $UI.UygulamaOzet.Text = 'Seçilen uygulamalar güncelleniyor...'
-    [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili `
-        -Kod {
-            $Sync.Toplam = @($P).Count
-            $Sync.Basarili = @(foreach ($p in $P) { if (Update-Uygulama -Id $p.Id -Ad $p.Ad) { $p.Ad } }).Count
-            $Sync.UygulamaTaramaSonucu = Get-UygulamaTaramaSonucu
-        } `
-        -Bitince {
-            Complete-UygulamaTarama $Sync.UygulamaTaramaSonucu
-            $hatali = $Sync.Toplam - $Sync.Basarili
-            if ($hatali -gt 0) { Show-Kutu "$($Sync.Basarili) / $($Sync.Toplam) uygulama güncellendi. $hatali uygulama güncellenemedi (program açık olabilir; kapatıp tekrar deneyin).`n`nAyrıntılar Bakım sayfasındaki işlem kaydında." 'Warning' }
-            else { Show-Kutu "$($Sync.Toplam) uygulamanın tümü güncellendi." }
-        })
+    [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili -Kod {
+        $sonuclar = @(Invoke-SeciliUygulamaGuncellemeleri -Secilenler $P)
+        $tarama = try { Get-UygulamaTaramaSonucu } catch { [pscustomobject]@{ Durum='Denetlenemedi'; Liste=@() } }
+        $Sync.Sonuc = [pscustomobject]@{ Sonuclar=$sonuclar; Tarama=$tarama }
+    } -Bitince {
+        if (-not $Sync.Sonuc) { return }
+        $sonuclar = $Sync.Sonuc.Sonuclar
+        $script:UygulamaTekrarAdaylari = @($sonuclar | Where-Object YenidenDenenebilir)
+        Complete-UygulamaTarama $Sync.Sonuc.Tarama -Secimsiz
+        $guncellenen = @($sonuclar | Where-Object Durum -eq 'Güncellendi').Count
+        $basarisiz = @($sonuclar | Where-Object Durum -eq 'Başarısız').Count
+        $atlanan = $sonuclar.Count - $guncellenen - $basarisiz
+        $UI.UygulamaSonucOzet.Text = "$guncellenen güncellendi · $atlanan atlandı · $basarisiz başarısız"
+        $UI.UygulamaSonucMetni.Text = @(
+            foreach ($s in $sonuclar) {
+                "$($s.Ad) · $($s.Kurulu) → $($s.Yeni) · $($s.Durum)"
+                "  $($s.Neden)"
+                if ($s.YenidenDenenebilir) { '  Aynı sürüm güncel taramada görünüyorsa yeniden denenebilir.' }
+                ''
+            }
+        ) -join "`n"
+        $UI.UygulamaSonucAyrinti.IsExpanded = $true
+        $UI.UygulamaSonucPanel.Visibility = 'Visible'
+    })
 }
 
 $script:KuruluEnvanter = $null

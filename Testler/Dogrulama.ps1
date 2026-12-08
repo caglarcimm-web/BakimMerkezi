@@ -480,6 +480,39 @@ Write-Host 'Isolated advanced cleanup passed.'
     if ($sonuc.Durum -ne 'Tamam' -or $sonuc.Liste.Count -ne 0) { throw 'Empty successful scan was treated as a failure.' }
 }
 Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinGet, other failures and successful empty result.'
+& (Get-Module UptodayMotoru) {
+    $secimler = @(
+        [pscustomobject]@{Id='test.ok';Ad='OK';Kurulu='1';Yeni='2';Kaynak='winget'}
+        [pscustomobject]@{Id='test.hata';Ad='Failure';Kurulu='1';Yeni='3';Kaynak='winget'}
+        [pscustomobject]@{Id='test.degisti';Ad='Changed';Kurulu='1';Yeni='2';Kaynak='winget'}
+        [pscustomobject]@{Id='test.yok';Ad='No longer applicable';Kurulu='1';Yeni='2';Kaynak='winget'}
+    )
+    $guncel = @($secimler[0], $secimler[1], [pscustomobject]@{Id='test.degisti';Kurulu='1';Yeni='3';Kaynak='winget'}, $secimler[3])
+    $calls = [Collections.Generic.List[string]]::new()
+    $scanStatus = 'Tamam'
+    function Get-UygulamaTaramaSonucu { [pscustomobject]@{Durum=$scanStatus;Liste=$guncel} }
+    function Get-BakimDurumu {}
+    function Get-BakimAdimiEngeli {}
+    function Get-WingetYolu { 'Test:\winget.exe' }
+    function Invoke-Harici($Dosya,$Arguman) {
+        $calls.Add(($Arguman -join ' '))
+        switch ($Arguman[2]) {
+            'test.ok' { 0 }
+            'test.hata' { 34 }
+            'test.yok' { $script:WingetGuncelYok }
+            default { throw 'Unexpected update requested.' }
+        }
+    }
+    $r = @(Invoke-SeciliUygulamaGuncellemeleri $secimler)
+    if ($calls.Count -ne 3 -or $calls[0] -notmatch '--source winget --version 2$') { throw 'Previewed source and version were not passed to WinGet.' }
+    if ($r[0].Durum -ne 'Güncellendi' -or $r[1].Durum -ne 'Başarısız' -or -not $r[1].YenidenDenenebilir -or
+        $r[2].Durum -ne 'Atlandı' -or $r[2].YenidenDenenebilir -or $r[3].Durum -ne 'Güncelleme yok') { throw 'Application outcome or retry classification failed.' }
+    $calls.Clear()
+    $scanStatus = 'Baglanti'
+    $r = @(Invoke-SeciliUygulamaGuncellemeleri $secimler)
+    if ($calls.Count -or @($r | Where-Object YenidenDenenebilir).Count -ne 4) { throw 'Offline preview was applied or was not retryable.' }
+}
+Write-Host 'Selected application update revalidation and outcomes passed.'
 # Tek kopya kilidi: yonetici izinleriyle acilir, baska is parcacigi ayni kilidi alamaz (sistemde kalici bir sey olusturmaz)
 $baslaticiAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $kok 'Program\Uptoday.ps1'), [ref]$null, [ref]$null)
 $kilitFn = $baslaticiAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Open-TekKopyaKilidi' }, $true)
