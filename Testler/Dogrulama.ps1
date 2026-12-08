@@ -14,6 +14,23 @@ if ($uyari -notmatch '1 hata' -or $uyari -notmatch '\b2\b' -or $uyari -match '\b
 $ornek = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;AcikGun=10;SonBakim=$null;Puan=0;Oneriler=@()}
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 100 -or $ornek.Oneriler.Count -ne 0) { throw 'Bakim gecmisi veya calisma suresi saglik puanini hatali etkiliyor.' }
+# Bakimsiz bilgisayar: eski Windows guncellemesi, eski virus tanimlari ve biriken gecici dosyalar puani dusurur
+$bakimsiz = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=40;YenidenBaslat=$false;SonBakim=$null;SonGuncellemeGun=200;GeciciGB=6.2;Puan=0;Oneriler=@()}
+Set-SaglikPuani $bakimsiz
+if ($bakimsiz.Puan -ne 50 -or $bakimsiz.Oneriler.Count -ne 3) { throw "Bakimsiz bilgisayar puani hatali: $($bakimsiz.Puan)" }
+$bakimsiz.DefenderImzaGun=8; $bakimsiz.SonGuncellemeGun=60; $bakimsiz.GeciciGB=1.5
+Set-SaglikPuani $bakimsiz
+if ($bakimsiz.Puan -ne 80) { throw "Hafif ihmal puani hatali: $($bakimsiz.Puan)" }
+$bakimsiz.DefenderImzaGun=1; $bakimsiz.SonGuncellemeGun=$null; $bakimsiz.GeciciGB=$null
+Set-SaglikPuani $bakimsiz
+if ($bakimsiz.Puan -ne 100) { throw 'Dogrulanamayan olcum puani dusurdu.' }
+$geciciDeneme = Join-Path ([IO.Path]::GetTempPath()) ("UptodayGecici_" + [guid]::NewGuid().ToString('N'))
+try {
+    [void][IO.Directory]::CreateDirectory((Join-Path $geciciDeneme 'alt'))
+    foreach ($yol in (Join-Path $geciciDeneme 'a.tmp'), (Join-Path $geciciDeneme 'alt\b.tmp')) { $fs = [IO.File]::Create($yol); try { $fs.SetLength(160MB) } finally { $fs.Dispose() } }
+    if ((Get-GeciciDosyaGB -Klasorler $geciciDeneme) -ne 0.3) { throw 'Gecici dosya boyutu yanlis olculdu.' }
+    if ((Get-GeciciDosyaGB -Klasorler $geciciDeneme -EnCokDosya 1) -gt 0.2) { throw 'Gecici dosya olcum siniri calismadi.' }
+} finally { Remove-Item -LiteralPath $geciciDeneme -Recurse -Force -ErrorAction SilentlyContinue }
 $normal=[pscustomobject]@{DusukPil=$false;SistemBosGB=100;YenidenBaslat=$false}
 $lowBattery=[pscustomobject]@{DusukPil=$true;SistemBosGB=100;YenidenBaslat=$false}
 $lowDisk=[pscustomobject]@{DusukPil=$false;SistemBosGB=3;YenidenBaslat=$false}

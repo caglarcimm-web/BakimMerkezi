@@ -140,6 +140,11 @@ function Update-GenelBakis($o) {
     if ($eksik) { $UI.PuanAciklama.Text += ' Bazı sağlık bilgileri doğrulanamadı.' }
     if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'İncelenecek durumlar var' }
     elseif ($eksik -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'Denetim kısmen tamamlandı' }
+    # Bakım yapılmadan puan yalnızca hızlı ölçümlere dayanır; "iyi durumda" demek yanıltıcı olur
+    if (-not ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime]))) {
+        if ($o.Puan -ge 85) { $UI.PuanBaslik.Text = 'Henüz bakım yapılmadı'; $UI.PuanMetin.Foreground = Get-Firca '#D97706'; $UI.PuanHalka.Stroke = Get-Firca '#D97706' }
+        $UI.PuanAciklama.Text += ' Puan şimdilik yalnızca disk, güvenlik ve Windows güncelleme durumuna dayanıyor; uygulama ve sürücü güncellemeleri ile sistem dosyaları ilk bakımda denetlenir.'
+    }
 
     # Son bakım
     if ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])) {

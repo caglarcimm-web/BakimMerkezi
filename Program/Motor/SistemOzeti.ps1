@@ -43,6 +43,33 @@ function Get-DiskAlanDurumu($Harf,$ToplamGB,$BosGB) {
     return 'Normal'
 }
 
+# Son Windows (işletim sistemi) güncellemesinden bu yana geçen gün. Get-HotFix yalnızca sistem güncellemelerini listeler;
+# her gün gelen Defender tanım güncellemeleri sayılmaz. Doğrulanamazsa boş döner (bilinmeyen, iyi sayılmaz ama cezalandırılmaz).
+function Get-SonWindowsGuncellemeGunu {
+    $tarih = try { @(Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | ForEach-Object { [datetime]$_.InstalledOn }) | Sort-Object -Descending | Select-Object -First 1 } catch { $null }
+    if (-not $tarih -or $tarih -gt (Get-Date).AddDays(1)) { return $null }
+    [int]((Get-Date) - $tarih).TotalDays
+}
+
+# Geçici dosya klasörlerinin yaklaşık boyutu (GB). Hızlı tahmin: süre ve dosya sayısı sınırlı; sınıra ulaşılırsa gerçek boyut daha büyüktür.
+function Get-GeciciDosyaGB {
+    param([string[]]$Klasorler = @($env:TEMP, (Join-Path $env:SystemRoot 'Temp')), [int]$EnCokDosya = 100000, [int]$EnCokMs = 4000)
+    $bayt = 0L; $sayi = 0; $sure = [Diagnostics.Stopwatch]::StartNew()
+    $yigin = New-Object System.Collections.Generic.Stack[string]
+    foreach ($k in @($Klasorler | Where-Object { $_ } | Select-Object -Unique)) { if ([IO.Directory]::Exists($k)) { $yigin.Push($k) } }
+    while ($yigin.Count -and $sayi -lt $EnCokDosya -and $sure.ElapsedMilliseconds -lt $EnCokMs) {
+        $d = New-Object IO.DirectoryInfo ($yigin.Pop())
+        try {
+            foreach ($o in $d.EnumerateFileSystemInfos()) {
+                # Bağlantı noktalarına (junction) girilmez; başka diske ya da döngüye gidebilir
+                if ($o.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if ($o -is [IO.DirectoryInfo]) { $yigin.Push($o.FullName) } else { $bayt += $o.Length; $sayi++ }
+            }
+        } catch {}   # erişilemeyen klasör atlanır
+    }
+    [math]::Round($bayt / 1GB, 1)
+}
+
 function Get-SistemOzeti {
     $os  = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
     $cpu = Get-CimInstance Win32_Processor -Property Name, Manufacturer -ErrorAction Stop | Select-Object -First 1   # özellik listesi olmadan ~1 sn sürer
@@ -130,6 +157,8 @@ function Get-SistemOzeti {
         DefenderImzaGun = $defImzaGun
         YenidenBaslat  = Test-YenidenBaslatmaBekliyor
         SonBakim       = Get-SonBakimDurumu
+        SonGuncellemeGun = Get-SonWindowsGuncellemeGunu
+        GeciciGB       = $(try { Get-GeciciDosyaGB } catch { $null })
         Haftalik       = Get-HaftalikBakim
         Puan           = 100
         Oneriler       = @()
@@ -154,7 +183,13 @@ function Set-SaglikPuani($o) {
         elseif ($alan -eq 'Az') { $puan -= 5; $oneri.Add("$($d.Harf) sürücüsünde yer azalıyor ($($d.BosGB) GB boş).") }
     }
     if ($o.DefenderAcik -eq $false -and -not $o.DigerAntivirus) { $puan -= 25; $oneri.Add('Windows Defender gerçek zamanlı koruma kapalı.') }
-    if ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
+    if ($o.DefenderImzaGun -gt 30) { $puan -= 15; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş. Bilgisayar yeni tehditlere karşı korunmuyor olabilir.") }
+    elseif ($o.DefenderImzaGun -gt 7) { $puan -= 5; $oneri.Add("Virüs tanımları $($o.DefenderImzaGun) gündür güncellenmemiş.") }
+    # Uzun süre güncellenmeyen Windows'ta bilinen güvenlik açıkları kapanmamıştır
+    if ($o.SonGuncellemeGun -gt 120) { $puan -= 25; $oneri.Add("Windows $($o.SonGuncellemeGun) gündür güncellenmemiş. Bilinen güvenlik açıkları kapanmamış olabilir; bakımı başlatın.") }
+    elseif ($o.SonGuncellemeGun -gt 45) { $puan -= 10; $oneri.Add("Windows $($o.SonGuncellemeGun) gündür güncellenmemiş. Bakımı başlatarak güncelleyin.") }
+    if ($o.GeciciGB -ge 5) { $puan -= 10; $oneri.Add("Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Bakım ya da Araçlar > Temizlik ile yer açabilirsiniz.") }
+    elseif ($o.GeciciGB -ge 1) { $puan -= 5; $oneri.Add("Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Bakım ya da Araçlar > Temizlik ile yer açabilirsiniz.") }
     if ($o.YenidenBaslat) { $puan -= 5; $oneri.Add('Windows güncellemeleri için yeniden başlatma bekleniyor.') }
     if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) { $oneri.Add('Anlık bellek kullanımı yüksek. Görev Yöneticisi üzerinden kullanılan uygulamaları kontrol edin.') }
     # Bakım tarihi ve çalışma süresi tek başına sistem arızası değildir.

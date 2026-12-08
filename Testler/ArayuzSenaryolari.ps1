@@ -232,6 +232,8 @@ try {
     $o.Oneriler=@('Test warning')
     $o.Puan=0; $o.SonBakim=$null; Update-GenelBakis $o
     Assert-Test ($UI.PuanHalka.Visibility -eq 'Collapsed') 'Zero score ring visible.'
+    $o.Puan=100; $o.Oneriler=@(); $o.SonBakim=$null; Update-GenelBakis $o
+    Assert-Test ($UI.PuanBaslik.Text -eq 'Henüz bakım yapılmadı' -and $UI.PuanAciklama.Text -match 'ilk bakımda') 'Never-maintained system shown as healthy.'
     Assert-Test ($UI.BtnSonRaporGenel.Visibility -eq 'Collapsed') 'Report button visible without record.'
     Show-Sayfa 'Bakim'
     $UI.LogListe.Items.Clear()
