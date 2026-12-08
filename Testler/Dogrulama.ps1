@@ -60,6 +60,26 @@ $ornek.FizikselDisk[0].Tur='SSD'
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 85) { throw 'SSD wear not evaluated.' }
 Write-Host 'Adaptive maintenance conditions passed.'
+$oncelik = [pscustomobject]@{
+    Puan=0;Oneriler=@();DefenderAcik=$false;YenidenBaslat=$true;SonGuncellemeGun=90;GeciciGB=6
+    FizikselDisk=@([pscustomobject]@{Ad='Disk fixture';Saglik='Warning'})
+    Diskler=@([pscustomobject]@{Harf=$env:SystemDrive;ToplamGB=100;BosGB=3},[pscustomobject]@{Harf='Z:';ToplamGB=100;BosGB=3})
+    UygulamaTaramaDurumu='Baglanti'
+}
+Set-SaglikPuani $oncelik
+$oneriler = $oncelik.Oneriler
+if ($oneriler[0].Eylem -ne 'Donanim' -or $oneriler[0].Neden -notmatch 'Disk fixture.*yedek' -or
+    $oneriler[1].Eylem -ne 'Temizlik' -or $oneriler[1].Neden -notmatch '3 GB.*6 GB' -or
+    @($oneriler | Where-Object Eylem -eq 'Temizlik').Count -ne 1 -or
+    @($oneriler | Where-Object Eylem -eq 'Depolama').Count -ne 1) { throw 'Disk warning priority, reason or destination is wrong.' }
+$windows = @($oneriler | Where-Object Eylem -eq 'WindowsUpdate')
+if ($windows.Count -ne 2 -or $windows[0].Baslik -notmatch 'yeniden başlatma' -or $windows[1].Neden -notmatch 'bekleyen yeniden başlatmayı') {
+    throw 'Windows Update recommendation did not account for pending restart.'
+}
+if (($oneriler | Where-Object Eylem -eq 'Uygulamalar').Neden -notmatch 'Bağlantı.*doğrulanamadı') {
+    throw 'Failed application scan was presented as a verified result.'
+}
+Write-Host 'Prioritized recommendations, dependencies and incomplete scan passed.'
 & (Get-Module UptodayMotoru) {
     $raw=[pscustomobject]@{DisplayName='Test Application';DisplayVersion='1.2';Publisher='Test';EstimatedSize=2048;InstallDate='20260101';WindowsInstaller=1;PSChildName='{12345678-1234-1234-1234-123456789012}';PSPath='Test:Application';SystemComponent=0;NoRemove=0}
     $program=ConvertTo-KuruluProgram $raw 'Bilgisayar'
