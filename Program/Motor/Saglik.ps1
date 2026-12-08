@@ -51,7 +51,8 @@ function Invoke-SaglikKontrolu {
         $mp = Get-MpComputerStatus -ErrorAction Stop
         if (-not $mp.AMRunningMode -or "$($mp.AMRunningMode)" -eq 'Normal') {
             Bilgi 'Windows Defender virüs tanımları güncelleniyor...'
-            Update-MpSignature -ErrorAction Stop
+            try { Update-MpSignature -ErrorAction Stop }
+            catch { Uyari "Defender virüs tanımları güncellenemedi: $($_.Exception.Message)" }
             $mp = Get-MpComputerStatus -ErrorAction Stop
         }
         if ($mp.AMRunningMode -and "$($mp.AMRunningMode)" -ne 'Normal') {

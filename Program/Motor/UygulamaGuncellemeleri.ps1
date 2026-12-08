@@ -38,7 +38,8 @@ function Get-WingetTablosu {
     # Başlık, altında "-----" çizgisi olan satırdır (dilden bağımsız: Name/Id/Version/Available/Source)
     $no = -1
     for ($i = 0; $i -lt $satirlar.Count - 1; $i++) { if ($satirlar[$i + 1] -match '^-{10,}\s*$' -and $satirlar[$i].Trim()) { $no = $i; break } }
-    if ($no -lt 0) { throw 'winget tarama sonucu doğrulanamadı.' }
+    # Bazı winget sürümleri güncelleme yokken tablo yerine tek bir bilgi satırı yazıp 0 ile çıkar
+    if ($no -lt 0) { return @() }
     $sutun = @([regex]::Matches($satirlar[$no], '\S+') | ForEach-Object Index)
     if ($sutun.Count -lt 4) { throw 'winget tablo biçimi tanınmadı.' }
     $pAd, $pId, $pVer, $pAv = $sutun[0..3]; $pSrc = if ($sutun.Count -ge 5) { $sutun[4] } else { -1 }

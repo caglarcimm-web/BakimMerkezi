@@ -169,7 +169,8 @@ function Start-SeciliTemizlik {
     })
 }
 function Update-KalintiTasimaSecimi {
-    $r = Get-SeciliArama
+    $s = $UI.AramaGrid.SelectedItem   # Get-SeciliArama uyarı kutusu açar; burada yalnızca düğme durumu güncellenir
+    $r = if ($s) { $s.Row }
     $UI.BtnKlasorSil.IsEnabled = [bool](-not $script:Is -and -not $script:FarkliHesap -and $r -and $r['KutuyaUygun'])
 }
 

@@ -2,9 +2,10 @@
 function Update-RaporListesi {
     $secili = if ($UI.RaporGrid.SelectedItem) { "$($UI.RaporGrid.SelectedItem.Row['Yol'])" } else { '' }
     $t = New-Object System.Data.DataTable
-    foreach ($k in 'Tarih', 'Dosya', 'BoyutKB', 'Yol') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($k in 'Tarih', 'Dosya', 'Yol') { [void]$t.Columns.Add($k, [string]) }
+    [void]$t.Columns.Add('Zaman', [datetime]); [void]$t.Columns.Add('BoyutKB', [long])   # metin sıralaması 08.12'yi 15.11'den önce koyar
     foreach ($r in Get-RaporListesi) {
-        $s = $t.NewRow(); $s['Tarih'] = $r.Tarih; $s['Dosya'] = $r.Dosya; $s['BoyutKB'] = "$($r.BoyutKB)"; $s['Yol'] = $r.Yol
+        $s = $t.NewRow(); $s['Tarih'] = $r.Tarih; $s['Zaman'] = $r.Zaman; $s['Dosya'] = $r.Dosya; $s['BoyutKB'] = [long]$r.BoyutKB; $s['Yol'] = $r.Yol
         $t.Rows.Add($s)
     }
     $UI.RaporGrid.ItemsSource = $t.DefaultView

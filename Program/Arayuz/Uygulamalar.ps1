@@ -157,7 +157,7 @@ function Start-KuruluKalinti {
     if ($script:Is -or $script:FarkliHesap) { return }
     $p=$UI.KuruluGrid.SelectedItem
     if (-not $p -or $p.Ad.Length -lt 3) { return }
-    $UI.AramaKutusu.Text=(($p.Ad -replace '[\*\?\[\]]',' ') -replace '\s+',' ').Trim()   # "Ad [x64]" gibi adlar aramada reddedilmesin
+    $UI.AramaKutusu.Text=ConvertTo-AramaAdi $p.Ad   # "Ad [x64]", "Ad 1.2.3" gibi adlar aramada reddedilmesin / boş dönmesin
     $UI.MenuArac.IsChecked=$true
     $UI.AracSekmeKalinti.IsSelected=$true
     Start-ProgramArama

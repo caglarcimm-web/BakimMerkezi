@@ -146,8 +146,15 @@ function Find-ProgramKalintiKlasorleri([string]$Aranan) {
     [pscustomobject]@{ Liste=$liste.ToArray(); Kismi=$kismi }
 }
 
+# "Hotspot Shield 12.18.0", ".NET Runtime - 8.0.34 (x64)" gibi adlardan klasör adında geçmeyen ekleri atar
+function ConvertTo-AramaAdi([string]$Ad) {
+    $ham = ($Ad -replace '[\*\?\[\]]', ' ' -replace '\s+', ' ').Trim()
+    $sade = ($ham -replace '\s*\([^)]*\)', '' -replace '\s+-?\s*v?\d+(\.\d+)+.*$', '').Trim()
+    if ((ConvertTo-SadeAd $sade).Length -ge 3) { $sade } else { $ham }
+}
+
 function Find-KaldirmaKalintilari($Uygulama) {
-    $aranan = ("$($Uygulama.Ad)" -replace '[\*\?\[\]]', ' ' -replace '\s+', ' ').Trim()
+    $aranan = ConvertTo-AramaAdi "$($Uygulama.Ad)"
     $tarama = Find-ProgramKalintiKlasorleri $aranan
     $liste = [System.Collections.Generic.List[object]]::new()
     $kismi = $tarama.Kismi
@@ -393,7 +400,8 @@ namespace Uptoday {
         public static bool Move(string path) {
             const uint RecycleOnDelete = 0x00080000;
             const uint AddUndoRecord = 0x20000000;
-            const uint NoErrorUI = 0x0010;
+            const uint NoConfirmation = 0x0010;
+            const uint WantNukeWarning = 0x4000;   // kutuya sığmazsa kalıcı silmeden önce kullanıcıya sor
             const uint EarlyFailure = 0x00100000;
             IntPtr item = IntPtr.Zero;
             IFileOperation operation = null;
@@ -401,7 +409,7 @@ namespace Uptoday {
                 Guid shellItem = new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
                 SHCreateItemFromParsingName(path, IntPtr.Zero, ref shellItem, out item);
                 operation = (IFileOperation)new FileOperation();
-                operation.SetOperationFlags(RecycleOnDelete | AddUndoRecord | NoErrorUI | EarlyFailure);
+                operation.SetOperationFlags(RecycleOnDelete | AddUndoRecord | NoConfirmation | WantNukeWarning | EarlyFailure);
                 operation.DeleteItem(item, IntPtr.Zero);
                 operation.PerformOperations();
                 bool aborted;

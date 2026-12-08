@@ -1393,7 +1393,7 @@
                             </WrapPanel>
                             <DataGrid x:Name="RaporGrid" IsReadOnly="True" HeadersVisibility="Column" SelectionMode="Single">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Tarih" Binding="{Binding Tarih}" Width="*"/>
+                                    <DataGridTextColumn Header="Tarih" Binding="{Binding Tarih}" SortMemberPath="Zaman" Width="*"/>
                                     <DataGridTextColumn Header="KB" Binding="{Binding BoyutKB}" Width="50"/>
                                 </DataGrid.Columns>
                             </DataGrid>

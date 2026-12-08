@@ -37,7 +37,7 @@ function Update-AyarSayfasi {}
 function Update-RaporListesi {}
 function Show-RaporIcinde { param($Yol) $script:TestAcilanRapor = $Yol }
 function Get-BakimAyarlari { [pscustomobject]@{RaporuOtomatikAc=$false} }
-function Show-Kutu { param($Metin,$Ikon) }
+function Show-Kutu { param($Metin,$Ikon) $script:TestKutular += @($Metin) }
 function Confirm-Kutu { param($Metin, [switch]$Tehlikeli) $script:TestOnayMetni = $Metin; return [bool]$script:TestConfirm }
 function Restart-Bilgisayar { throw 'Unexpected restart request.' }
 function Invoke-Guvenli { param([scriptblock]$Blok) & $Blok }
@@ -437,6 +437,10 @@ try {
         [pscustomobject]@{Tur='Klasör';Ad='Fixture';Konum='Test:\Candidate';Bayt=2048;Program='Fixture (ad benzerliği)';ProgramAdayi='Fixture';Bilgi='Adı eşleşiyor';KutuyaUygun=$true;Olusturma=(Get-Date);SonDegisiklik=(Get-Date).AddDays(-100)}
         [pscustomobject]@{Tur='İnceleme adayı';Ad='Unknown';Konum='Test:\Unknown';Bayt=1024;Kismi=$true;Bilgi='Eski klasör'}
     )
+    $script:TestKutular = @()
+    $UI.AramaGrid.SelectedIndex=-1
+    Set-Mesgul $true; Set-Mesgul $false; Update-KalintiTasimaSecimi
+    Assert-Test (-not @($script:TestKutular).Count -and -not $UI.BtnKlasorSil.IsEnabled) 'Button state refresh showed a selection warning.'
     $UI.AramaGrid.SelectedIndex=1
     Update-KalintiTasimaSecimi
     Assert-Test (-not $UI.BtnKlasorSil.IsEnabled -and $UI.AramaGrid.SelectedItem['Boyut'] -match '^En az' -and $UI.AramaGrid.SelectedItem['Program'] -match 'saptanamadı') 'Ambiguous candidate lacked evidence or enabled recycle.'
@@ -550,6 +554,16 @@ try {
         & (Get-Module UptodayMotoru) { param($onceki) $script:Veri = $onceki } $oncekiVeri
         [IO.Directory]::Delete($raporTest, $true)
         $script:TestConfirm = $false
+    }
+    & {
+        function Start-SurucuTarama { $script:TestF5 = 'Surucu' }
+        function Start-KuruluTarama { $script:TestF5 = 'Kurulu' }
+        function Start-UygulamaTarama { $script:TestF5 = 'Uygulama' }
+        $script:Is = $null
+        $UI.MenuUygulama.IsChecked = $true
+        $f5 = foreach ($i in 0, 1, 2) { $UI.SayfaUygulama.SelectedIndex = $i; $script:TestF5 = ''; Update-GecerliSayfa; $script:TestF5 }
+        Assert-Test (($f5 -join ',') -eq 'Uygulama,Surucu,Kurulu') "F5 refreshed the wrong application tab: $($f5 -join ',')"
+        $UI.SayfaUygulama.SelectedIndex = 0; $UI.MenuGenel.IsChecked = $true
     }
     Write-Host 'WPF user scenarios passed: navigation, overview, progress, results and tables.'
 } finally { $Pencere.Close() }
