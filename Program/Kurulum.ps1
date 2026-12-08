@@ -12,6 +12,10 @@
 # -BekleId: güncellemeyi başlatan programın kapanması beklenir
 # -Sihirbaz: kurulum sihirbazından (Setup.exe) çağrılır; soru sormaz, hatayı -HataDosyasi'na yazar, programı açmaz
 param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0, [switch]$Sihirbaz, [string]$HataDosyasi)
+# Modüller yalnızca yöneticinin yazabildiği sistem klasörlerinden yüklensin: kullanıcı klasörüne
+# (Belgeler\WindowsPowerShell\Modules) konan sahte bir modül yükseltilmiş oturumda çalışmasın.
+$env:PSModulePath = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsPowerShell\Modules') + ';' +
+                    [IO.Path]::Combine([Environment]::GetFolderPath('System'), 'WindowsPowerShell\v1.0\Modules')
 
 $ErrorActionPreference = 'Stop'
 $UrunAdi   = 'Uptoday'
