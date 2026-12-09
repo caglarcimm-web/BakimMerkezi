@@ -52,11 +52,15 @@ function Set-AramaTablosu($Liste, [switch]$Sessiz) {
     if ($t.Rows.Count -eq 0 -and -not $Sessiz) { Show-Kutu "'$($script:SonArama)' ile ilgili kurulu program veya kalıntı klasör bulunamadı." }
 }
 
-function Set-TemizlikKategoriSecimi {
+$script:TemizlikTekrarKodlari = @()
+
+function Set-TemizlikKategoriSecimi([switch]$Tekrar) {
     if ($script:Is -or $script:FarkliHesap) { return }
     $UI.TemizlikGrid.UnselectAll()
     foreach ($kategori in $UI.TemizlikGrid.Items) {
-        if ($kategori.Otomatik -and -not $kategori.Durum) {
+        if ($kategori.Durum) { continue }
+        if (($Tekrar -and $kategori.Kod -in $script:TemizlikTekrarKodlari) -or
+            (-not $Tekrar -and $kategori.Otomatik)) {
             [void]$UI.TemizlikGrid.SelectedItems.Add($kategori)
         }
     }
@@ -67,6 +71,8 @@ function Update-TemizlikSecim {
     $bayt = ($secili | Measure-Object -Property Bayt -Sum).Sum
     $UI.TemizlikSecim.Text = if ($secili.Count) { "$($secili.Count) kategori seçildi · yaklaşık $(Format-Boyut $bayt)" } else { 'Seçili kategori yok.' }
     $hazir = -not $script:Is -and -not $script:FarkliHesap
+    $uygun = @($UI.TemizlikGrid.Items | Where-Object { -not $_.Durum -and $_.Kod -in $script:TemizlikTekrarKodlari })
+    $UI.BtnTemizlikTekrar.Visibility = if ($hazir -and $uygun.Count) { 'Visible' } else { 'Collapsed' }
     $UI.BtnTemizlikTum.IsEnabled = [bool]($hazir -and @($UI.TemizlikGrid.Items | Where-Object { $_.Otomatik -and -not $_.Durum }).Count)
     $UI.BtnTemizlikSecimYok.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
     $UI.BtnTemizlikUygula.IsEnabled = [bool]($hazir -and $secili.Count -gt 0)
@@ -128,6 +134,7 @@ function Start-SeciliTemizlik {
     } -Bitince {
         if (-not $Sync.Sonuc) { return }
         $r = $Sync.Sonuc.Islem
+        $script:TemizlikTekrarKodlari = @($r.Sonuclar | Where-Object YenidenDenenebilir | ForEach-Object Kod)
         if ($Sync.Sonuc.Tarama) { Set-TemizlikTablosu $Sync.Sonuc.Tarama }
         else {
             $UI.TemizlikOzet.Text = 'Kalan öğeler taranamadı. Listeyi yenilemek için Tara düğmesine basın.'

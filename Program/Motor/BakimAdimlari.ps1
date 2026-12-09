@@ -141,6 +141,6 @@ function Invoke-SurucuKontrolu {
 
     # Sormadan program kurmuyoruz; yalnızca yönlendiriyoruz.
     if ($intelVar) {
-        Bildir 'Intel sürücüleri için Araçlar sayfasındaki "Intel sürücü tarayıcısı"nı açabilirsiniz.'
+        Bildir 'İsteğe bağlı sürücüleri Uygulamalar > Sürücüler bölümünde inceleyin. Intel sürücüleri için Intel Driver & Support Assistant aracını da kullanabilirsiniz.'
     }
 }
