@@ -115,17 +115,17 @@ function Set-SurucuUreticisi($Uretici) {
 function Set-SurucuTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
-    foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma', 'PaketTuru') { [void]$t.Columns.Add($k, [string]) }
     foreach ($s in @($Liste | Where-Object { $_ } | Sort-Object Uretici, Ad)) {
         $r = $t.NewRow()
         $r['Sec'] = $false   # sürücüler hiçbir zaman kendiliğinden seçilmez
-        foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma') { $r[$k] = "$($s.$k)" }
+        foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma', 'PaketTuru') { $r[$k] = "$($s.$k)" }
         $t.Rows.Add($r)
     }
     $script:SurucuTablosu = $t
     $script:SurucuTaramaGuncel = $true
     $UI.SurucuGrid.ItemsSource = $t.DefaultView
-    $UI.SurucuOzet.Text = if ($t.Rows.Count -eq 0) { 'Windows Update''te isteğe bağlı sürücü güncellemesi yok.' } else { "$($t.Rows.Count) isteğe bağlı sürücü bulundu. Kurmak istediklerinizi işaretleyin." }
+    $UI.SurucuOzet.Text = if ($t.Rows.Count -eq 0) { 'Windows Update''te uygulanabilir sürücü paketi yok.' } else { "$($t.Rows.Count) sürücü paketi bulundu. Kurmak istediklerinizi işaretleyin." }
 }
 
 function Start-SurucuTarama {
@@ -148,22 +148,28 @@ function Start-SurucuKurulumu {
     $secili = @($script:SurucuTablosu.Rows | Where-Object { $_['Sec'] -eq $true } | ForEach-Object {
         [pscustomobject]@{
             Id=$_['Id']; Revizyon=[int]$_['Revizyon']; Ad=$_['Ad']; Aygit=$_['Aygit']; Uretici=$_['Uretici']
-            AygitId=$_['AygitId']; Karsilastirma=$_['Karsilastirma']
+            AygitId=$_['AygitId']; PaketTuru=$_['PaketTuru']; Karsilastirma=$_['Karsilastirma']
             Yayinci=$_['Yayinci']; Kurulu=$_['Kurulu']; Yeni=$_['Yeni']; Tarih=$_['Tarih']; MB=$_['MB']
         }
     })
     if ($secili.Count -eq 0) { Show-Kutu 'Kurulacak sürücü seçmediniz.' 'Warning'; return }
 
+    $cakisma = $secili | Where-Object AygitId | Group-Object AygitId | Where-Object Count -gt 1
+    if ($cakisma) {
+        Show-Kutu 'Aynı aygıt için birden fazla paket seçtiniz. Her aygıt için bir paket seçin.' 'Warning'
+        return
+    }
     $onizleme = @(foreach ($s in $secili) {
         "• $($s.Ad)"
         $aygit = if ($s.Aygit) { $s.Aygit } else { 'Doğrulanamadı' }
         $yayinci = if ($s.Yayinci) { $s.Yayinci } elseif ($s.Uretici) { $s.Uretici } else { 'Doğrulanamadı' }
         "  Aygıt: $aygit · Yayıncı/üretici: $yayinci"
         "  Kurulu sürüm: $($s.Kurulu) · Başlıktaki paket sürümü: $($s.Yeni)"
+        if ($s.PaketTuru) { "  Paket: $($s.PaketTuru)" }
         if ($s.Karsilastirma) { "  $($s.Karsilastirma)" }
         if ($s.Tarih) { "  Sürücü tarihi: $($s.Tarih) · $($s.MB) MB" }
     }) -join "`n"
-    $onay = "Windows Update üzerinden $($secili.Count) isteğe bağlı paket seçildi.`n`n$onizleme`n`nKurulumdan önce paketler yeniden doğrulanır ve geri yükleme noktası oluşturulmaya çalışılır. Ekran kısa süre kararabilir veya yeniden başlatma gerekebilir. Devam edilsin mi?"
+    $onay = "Windows Update üzerinden $($secili.Count) sürücü paketi seçildi.`n`n$onizleme`n`nKurulumdan önce paketler yeniden doğrulanır ve geri yükleme noktası oluşturulmaya çalışılır. Ekran kısa süre kararabilir veya yeniden başlatma gerekebilir. Devam edilsin mi?"
     if (-not (Confirm-Kutu $onay)) { return }
 
     $script:SurucuTaramaGuncel = $false

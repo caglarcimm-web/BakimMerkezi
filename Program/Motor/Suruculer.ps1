@@ -389,7 +389,7 @@ function Test-TemelEkranSurucusu($Gpu) {
     "$($Gpu.InfFilename)" -ieq 'display.inf' -or (Test-Desenle "$($Gpu.Name)" 'Microsoft Basic Display|Microsoft Temel')
 }
 
-# --- İsteğe bağlı sürücüler: Windows Update'te bulunan ama otomatik kurulmayan üretici sürücüleri ---
+# --- Windows Update sürücüleri ---
 function New-WuOturumu {
     $o = New-Object -ComObject Microsoft.Update.Session
     $o.ClientApplicationID = 'Uptoday'
@@ -423,12 +423,14 @@ function ConvertTo-SurucuGuncellemesi($Guncelleme, $Aygitlar, $KuruluSuruculer) 
         @($KuruluSuruculer | Where-Object DeviceID -eq $aygit[0].DeviceID | Where-Object DriverVersion | Select-Object -ExpandProperty DriverVersion -Unique)
     }
     $kimlik = if ($aygit.Count -eq 1) { $aygit[0].DeviceID }
-    $hedef = if ($ad -match '\s-\s(\d+(?:\.\d+){1,3})\s*$') { $Matches[1] } else { 'Başlıkta belirtilmemiş' }
+    $eksik = $kimlik -and $aygit[0].ConfigManagerErrorCode -eq 28 -and -not $kurulu
+    $hedef = if ($ad -match '(?:\s[-–—]\s*|\bversion\s*[:=]?\s*|\bsürüm\s*[:=]?\s*)v?(\d+(?:\.\d+){1,3})\s*$') { $Matches[1] } else { 'Başlıkta belirtilmemiş' }
     $once = ConvertTo-SurucuSurumu "$kurulu"
     $sonra = ConvertTo-SurucuSurumu $hedef
     $engel = if ($aygit.Count -gt 1) { 'Birden fazla aygıt eşleşti.' }
         elseif (-not $kimlik) { 'Bağlı aygıt doğrulanamadı.' }
         elseif (-not $sonra) { 'Paket sürümü doğrulanamadı.' }
+        elseif ($eksik) { $null }
         elseif (-not $once) { 'Kurulu sürüm karşılaştırılamadı.' }
         elseif ($sonra -lt $once) { 'Paket sürümü kurulu sürümden eski.' }
         elseif ($sonra -eq $once) { 'Aynı sürüm zaten kurulu.' }
@@ -436,24 +438,27 @@ function ConvertTo-SurucuGuncellemesi($Guncelleme, $Aygitlar, $KuruluSuruculer) 
         AygitId = $kimlik
         SorunKodu = if ($kimlik) { $aygit[0].ConfigManagerErrorCode } else { $null }
         Engel = $engel
-        Karsilastirma = if ($engel) { "$engel Kurulum atlanacak." } else { "$eslesme. Paket sürümü daha yeni." }
+        Karsilastirma = if ($engel) { "$engel Kurulum atlanacak." }
+            elseif ($eksik) { "$eslesme. Windows sürücünün eksik olduğunu bildirdi (kod 28)." }
+            else { "$eslesme. Paket sürümü daha yeni." }
+        PaketTuru = if ($Guncelleme.BrowseOnly) { 'İsteğe bağlı' } else { 'Windows Update' }
         Id = "$($Guncelleme.Identity.UpdateID)"; Revizyon = [int]$Guncelleme.Identity.RevisionNumber; Ad = $ad
         Uretici = "$($Guncelleme.DriverManufacturer)"; Yayinci = "$($Guncelleme.DriverProvider)"
         Aygit = if ($aygit.Count -eq 1 -and $aygit[0].Name) { $aygit[0].Name } else { "$($Guncelleme.DriverModel)" }
-        Kurulu = if (@($kurulu | Where-Object { $_ }).Count -eq 1) { "$kurulu" } else { 'Doğrulanamadı' }
+        Kurulu = if ($eksik) { 'Kurulu değil' } elseif (@($kurulu | Where-Object { $_ }).Count -eq 1) { "$kurulu" } else { 'Doğrulanamadı' }
         Yeni = $hedef
         Sinif = "$($Guncelleme.DriverClass)"; Tarih = $tarih; MB = [math]::Round([double]$Guncelleme.MaxDownloadSize / 1MB, 1)
     }
 }
 
-function Find-WuIstegeBagliSuruculer($Oturum) {
+function Find-WuSurucuPaketleri($Oturum) {
     $sonuc = $Oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Driver'")
     if ($sonuc.ResultCode -ne 2) { throw "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode))." }
-    foreach ($g in $sonuc.Updates) { if ($g.BrowseOnly -and -not $g.IsHidden -and -not $g.IsInstalled) { $g } }
+    foreach ($g in $sonuc.Updates) { if (-not $g.IsHidden -and -not $g.IsInstalled) { $g } }
 }
 
 function Get-IstegeBagliSuruculer {
-    $guncellemeler = @(Find-WuIstegeBagliSuruculer (New-WuOturumu))
+    $guncellemeler = @(Find-WuSurucuPaketleri (New-WuOturumu))
     if (-not $guncellemeler.Count) { return }
     $envanter = Get-SurucuEnvanteri
     foreach ($g in $guncellemeler) { ConvertTo-SurucuGuncellemesi $g $envanter.Aygitlar $envanter.Suruculer }
@@ -489,7 +494,7 @@ function Install-IstegeBagliSuruculer {
 
     try {
         $oturum = New-WuOturumu
-        $adaylar = @(Find-WuIstegeBagliSuruculer $oturum)
+        $adaylar = @(Find-WuSurucuPaketleri $oturum)
         $envanter = Get-SurucuEnvanteri
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl -ErrorAction Stop
     } catch {
@@ -499,12 +504,13 @@ function Install-IstegeBagliSuruculer {
     }
 
     $indirilecekSatirlar = [System.Collections.Generic.List[object]]::new()
+    $hedefler = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($satir in $satirlar) {
         $ayniId = @($adaylar | Where-Object { $_.Identity.UpdateID -eq $satir.Id })
         $eslesen = @($ayniId | Where-Object { $_.Identity.RevisionNumber -eq $satir.Revizyon })
         if ($eslesen.Count -ne 1) {
             $satir.Neden = if ($ayniId.Count) { 'Önizlenen paket revizyonu doğrulanamadı. Yeni listeyi inceleyin.' }
-                else { 'Sürücü artık uygulanabilir isteğe bağlı güncellemeler arasında görünmüyor.' }
+                else { 'Sürücü artık uygulanabilir güncellemeler arasında görünmüyor.' }
             continue
         }
         $g = $eslesen[0]
@@ -515,6 +521,10 @@ function Install-IstegeBagliSuruculer {
             continue
         }
         try {
+            if (-not $hedefler.Add($aday.AygitId)) {
+                $satir.Neden = 'Bu aygıt için başka bir paket seçildi. Kurulumdan sonra yeniden tarayın.'
+                continue
+            }
             if (-not $g.EulaAccepted) { [void]$g.AcceptEula() }
             [void]$liste.Add($g)
             $indirilecekSatirlar.Add($satir)

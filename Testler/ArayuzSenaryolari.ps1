@@ -333,6 +333,11 @@ try {
     )
     Set-SurucuTablosu $drivers
     foreach ($row in $script:SurucuTablosu.Rows) { $row['Sec']=$true }
+    $script:SurucuTablosu.Rows[1]['AygitId']='PNP-1'
+    $script:TestConfirm=$true
+    Start-SurucuKurulumu
+    Assert-Test ($script:DriverCalls -eq 0) 'Conflicting driver packages reached installation.'
+    $script:SurucuTablosu.Rows[1]['AygitId']='PNP-2'
     $script:TestConfirm=$false
     Start-SurucuKurulumu
     Assert-Test ($script:DriverCalls -eq 0 -and $script:TestOnayMetni -match 'Paket sürümü daha yeni' -and $script:TestOnayMetni -match 'Display device.*Publisher' -and $script:TestOnayMetni -match '1\.2\.3.*2\.3\.4') 'Driver preview missed metadata or bypassed consent.'
