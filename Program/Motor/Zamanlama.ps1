@@ -57,14 +57,15 @@ function Remove-HaftalikBakim {
 }
 
 function Set-SessizGuncellemeGorevi {
-    param([string]$GorevAdi = 'Uptoday Guncelleme Taramasi', [switch]$DevreDisi)
+    param([string]$GorevAdi = 'Uptoday Guncelleme Taramasi', [switch]$DevreDisi, [switch]$Store)
     $kurulum = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Uptoday'
     $exe = Join-Path $kurulum 'Uptoday.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Uptoday başlatıcısı bulunamadı.' }
 
-    $eylem = New-ScheduledTaskAction -Execute $exe -Argument '-SessizGuncelleme' -WorkingDirectory $kurulum
+    $arguman = if ($Store) { '-SessizStore' } else { '-SessizGuncelleme' }
+    $eylem = New-ScheduledTaskAction -Execute $exe -Argument $arguman -WorkingDirectory $kurulum
     $tetik = New-ScheduledTaskTrigger -AtLogOn
-    $tetik.Delay = 'PT1M'
+    $tetik.Delay = if ($Store) { 'PT2M' } else { 'PT1M' }
     $ayarlar = @{
         AllowStartIfOnBatteries = $true
         DontStopIfGoingOnBatteries = $true
@@ -82,7 +83,7 @@ function Set-SessizGuncellemeGorevi {
         Trigger = $tetik
         Settings = $ayar
         Principal = $kim
-        Description = 'Uptoday - oturum açıldığında yalnızca güncelleme taraması'
+        Description = if ($Store) { 'Uptoday - sessiz Microsoft Store güncellemeleri' } else { 'Uptoday - oturum açıldığında yalnızca güncelleme taraması' }
     }
     Register-ScheduledTask @gorev -Force -ErrorAction Stop | Out-Null
 }

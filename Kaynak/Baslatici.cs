@@ -34,7 +34,8 @@ static class Baslatici
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "-SessizGuncelleme") return SessizGuncelleme();
+        if (args.Length == 1 && args[0] == "-SessizGuncelleme") return SessizGuncelleme(false);
+        if (args.Length == 1 && args[0] == "-SessizStore") return SessizGuncelleme(true);
         bool otomatik = Array.Exists(args, a => string.Equals(a, "-Otomatik", StringComparison.OrdinalIgnoreCase));
         bool yonetici = Array.Exists(args, a => a == YoneticiIsareti);
 
@@ -98,18 +99,20 @@ static class Baslatici
         catch (Exception hata) { Hata("Uptoday başlatılamadı:\n" + hata.Message); return 1; }
     }
 
-    static int SessizGuncelleme()
+    static int SessizGuncelleme(bool store)
     {
         string kok = AppDomain.CurrentDomain.BaseDirectory;
         string betik = Path.Combine(kok, @"Program\SessizGuncelleme.ps1");
         string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-        var bilgi = new ProcessStartInfo(powershell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + betik + "\"");
+        string arguman = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + betik + "\"" +
+                         (store ? " -StoreGuncelle" : "");
+        var bilgi = new ProcessStartInfo(powershell, arguman);
         bilgi.UseShellExecute = false;
         bilgi.CreateNoWindow = true;
         bilgi.WorkingDirectory = kok;
         try
         {
-            // Görev Zamanlayıcı tarama bitene kadar bu örneği çalışıyor sayar.
+            // Görev Zamanlayıcı işlem bitene kadar bu örneği çalışıyor sayar.
             using (var islem = Process.Start(bilgi))
             {
                 islem.WaitForExit();
