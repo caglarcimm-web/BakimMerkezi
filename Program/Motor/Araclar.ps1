@@ -70,6 +70,10 @@ function Get-KlasorKorumaNedeni {
     return $null
 }
 
+function Test-OrtakVeriKlasoru([string]$Ad) {
+    $Ad -in 'Cache','Data','Backup','Backups','Logs','Settings','Config','Shared','Profiles','User Data','Storage','Plugins','npm','pip'
+}
+
 function Get-KalintiKutuEngeli([string]$Yol, [string]$Program, $Ozet) {
     $ust = [IO.Path]::GetDirectoryName($Yol)
     if (-not ($ust -and $ust -in @($env:APPDATA, $env:LOCALAPPDATA))) { return 'Yalnızca kullanıcı uygulama verisi altındaki adaylar taşınabilir.' }
@@ -77,6 +81,9 @@ function Get-KalintiKutuEngeli([string]$Yol, [string]$Program, $Ozet) {
     if ($Ozet.ExeVar -or $Ozet.KorumaliOge) { return 'Çalıştırılabilir dosya veya korumalı öğe içeriyor.' }
     if ($Ozet.SonDegisiklik -gt (Get-Date).AddDays(-90)) { return 'Son 90 gün içinde değişmiş.' }
     $ad = [IO.Path]::GetFileName($Yol)
+    if (Test-OrtakVeriKlasoru $ad) {
+        return 'Ortak veri veya paket klasörü. Yalnızca inceleyin.'
+    }
     $bilinenProgram = $script:ProgramVeriKlasorleri[$ad]
     $sadeAd = ConvertTo-SadeAd $ad
     $sadeProgram = ConvertTo-SadeAd $Program
@@ -84,6 +91,47 @@ function Get-KalintiKutuEngeli([string]$Yol, [string]$Program, $Ozet) {
         return 'Program ilişkisi taşıma için yeterince belirgin değil.'
     }
     return $null
+}
+
+function Test-KalintiAdi([string]$Ad, [string]$Aranan) {
+    $anahtar = ConvertTo-SadeAd $Aranan
+    if ($anahtar.Length -lt 3) { return $false }
+    if ((ConvertTo-SadeAd $Ad) -eq $anahtar) { return $true }
+    # Sözcük başlarını koru. "Code" ile "Decoder" gibi iç eşleşmeleri alma.
+    $ayrik = $Ad -creplace '(\p{Ll})(\p{Lu})', '$1 $2'
+    $parcalar = @($ayrik -split '[^\p{L}\p{Nd}]+' | Where-Object { $_ })
+    for ($i = 0; $i -lt $parcalar.Count; $i++) {
+        $adim = ''
+        for ($j = $i; $j -lt $parcalar.Count -and $adim.Length -lt $anahtar.Length; $j++) {
+            $adim += $parcalar[$j]
+            if ($adim -eq $anahtar) { return $true }
+        }
+    }
+    return $false
+}
+
+function Get-KalintiKaldirmaKayitlari {
+    $kayitlar = @{}
+    # MsiInstaller 1034: ürün, sürüm, dil, kaldırma durum kodu. Günlük isteğe bağlıdır.
+    try {
+        $filtre = @{LogName='Application'; ProviderName='MsiInstaller'; Id=1034}
+        foreach ($olay in Get-WinEvent -FilterHashtable $filtre -MaxEvents 500 -ErrorAction Stop) {
+            if ($olay.Properties.Count -lt 4 -or "$($olay.Properties[3].Value)" -ne '0') { continue }
+            $ad = "$($olay.Properties[0].Value)".Trim()
+            $anahtar = ConvertTo-SadeAd $ad
+            if ($anahtar.Length -ge 4 -and -not $kayitlar.ContainsKey($anahtar)) {
+                $kayitlar[$anahtar] = [pscustomobject]@{ Ad=$ad; Tarih=$olay.TimeCreated }
+            }
+        }
+    } catch { Bilgi 'Windows Installer kaldırma geçmişi okunamadı veya kayıt yok.' }
+    return $kayitlar
+}
+
+function Get-KalintiBaglantilari {
+    Get-CimInstance Win32_Service -ErrorAction Stop | ForEach-Object { Get-ProgramYolu $_.PathName }
+    Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object ExecutablePath
+    Get-BaslangicProgramlari | ForEach-Object Dosya
+    Get-AppxPackage -ErrorAction Stop | ForEach-Object { $_.InstallLocation; $_.Name; $_.PackageFamilyName }
 }
 
 function Find-ProgramKalinti {
@@ -96,7 +144,7 @@ function Find-ProgramKalinti {
     $anahtarlar = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
                   'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
                   'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
-    Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue | Where-Object { Test-Icerir $_.DisplayName $aranan } |
+    Get-ItemProperty $anahtarlar -ErrorAction SilentlyContinue | Where-Object { Test-KalintiAdi $_.DisplayName $aranan } |
         Sort-Object DisplayName -Unique | ForEach-Object {
             $bayt = if ("$($_.EstimatedSize)" -match '^\d{1,12}$' -and [long]$_.EstimatedSize -gt 0) { [long]$_.EstimatedSize * 1KB }
             $sonuc.Add([pscustomobject]@{
@@ -104,10 +152,14 @@ function Find-ProgramKalinti {
                 Bilgi='Kurulu program kaydının adı aramayla eşleşiyor.'
             })
         }
-    Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { Test-Icerir $_.Name $aranan } | ForEach-Object {
+    Get-AppxPackage -ErrorAction SilentlyContinue | Where-Object { Test-KalintiAdi $_.Name $aranan } | ForEach-Object {
         $sonuc.Add([pscustomobject]@{ Tur='Store'; Ad=$_.Name; Program=$_.Name; Bilgi='Kurulu Store paketinin adı aramayla eşleşiyor.'; Konum="$($_.InstallLocation)" })
     }
-    foreach ($klasor in (Find-ProgramKalintiKlasorleri $aranan).Liste) { $sonuc.Add($klasor) }
+    $arama = Find-ProgramKalintiKlasorleri $aranan
+    foreach ($klasor in $arama.Liste) { $sonuc.Add($klasor) }
+    if ($arama.Kismi) {
+        $sonuc.Add([pscustomobject]@{Tur='Uyarı'; Ad='Eksik tarama'; Bilgi='Bazı konumlar tam okunamadı. Sonuçlar eksik olabilir.'; KutuyaUygun=$false})
+    }
     return $sonuc.ToArray()
 }
 
@@ -117,16 +169,23 @@ function Find-ProgramKalintiKlasorleri([string]$Aranan) {
     if ($aranan -match '[\*\?\[\]]' -or (ConvertTo-SadeAd $aranan).Length -lt 3) {
         return [pscustomobject]@{ Liste=@(); Kismi=$true }
     }
-    $kurulum = Get-KurulumKlasorleri
+    $kayitlar = Get-KalintiKaldirmaKayitlari
+    $kurulum = @(Get-KurulumKlasorleri -Dogrula)
+    $kurulum += @(Get-KalintiBaglantilari | Where-Object { $_ })
     $yerler = @($env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs", $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)})
     $kismi = $false
     foreach ($y in $yerler | Where-Object { $_ -match '^[A-Za-z]:\\' } | Sort-Object -Unique) {
         try {
             if (-not (Test-Path -LiteralPath $y -PathType Container -ErrorAction Stop)) { continue }
             $hatalar = @()
-            $klasorler = @(Get-ChildItem -LiteralPath $y -Directory -Filter "*$aranan*" -Force -ErrorAction SilentlyContinue -ErrorVariable hatalar)
+            $kok = Get-Item -LiteralPath $y -Force -ErrorAction Stop
+            if ($kok.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline)) { $kismi=$true; continue }
+            $klasorler = @(Get-ChildItem -LiteralPath $y -Directory -Force -ErrorAction SilentlyContinue -ErrorVariable hatalar)
             if ($hatalar.Count) { $kismi = $true }
             foreach ($klasor in $klasorler) {
+                $sahip = $script:ProgramVeriKlasorleri[$klasor.Name]
+                if (-not (Test-KalintiAdi $klasor.Name $aranan) -and
+                    -not ($sahip -and (ConvertTo-SadeAd $sahip) -eq (ConvertTo-SadeAd $aranan))) { continue }
                 $koruma = Get-KlasorKorumaNedeni -Yol $klasor.FullName -KurulumKlasorleri $kurulum
                 $ozet = if (-not $koruma) { Get-KalintiKlasorOzeti -Yol $klasor.FullName }
                 if ($ozet.Eksik) { $kismi = $true }
@@ -134,10 +193,21 @@ function Find-ProgramKalintiKlasorleri([string]$Aranan) {
                 $program = if ($bilinenProgram) { $bilinenProgram } else { $aranan }
                 $iliski = if ($bilinenProgram) { "$program (bilinen klasör adı)" } else { "$program (ad benzerliği)" }
                 $engel = if ($koruma) { $koruma } else { Get-KalintiKutuEngeli $klasor.FullName $program $ozet }
+                if (-not $engel -and (ConvertTo-SadeAd $aranan) -ne (ConvertTo-SadeAd $klasor.Name) -and
+                    (ConvertTo-SadeAd $aranan) -ne (ConvertTo-SadeAd $bilinenProgram)) {
+                    $engel = 'Kısmi eşleşme. Yalnızca inceleyin.'
+                }
+                $kayit = $kayitlar[(ConvertTo-SadeAd $klasor.Name)]
+                $neden = if ($bilinenProgram) { "Bilinen $program veri klasörü." } else { 'Klasör adı aramayla eşleşiyor.' }
+                if ($kayit -and $ozet.SonDegisiklik -gt $kayit.Tarih) { $engel = 'Kaldırma işleminden sonra yeniden kullanılmış. Yalnızca inceleyin.' }
+                if (-not $koruma -and $kayit -and $ozet.SonDegisiklik -le $kayit.Tarih) {
+                    $iliski = "$($kayit.Ad) (Windows Installer)"
+                    $neden = "Windows Installer kaldırma kaydı: $($kayit.Tarih.ToString('dd.MM.yyyy'))."
+                }
                 $liste.Add([pscustomobject]@{
                     Tur=if($koruma){'Korunuyor'}else{'Klasör'}; Ad=$klasor.Name; Program=$iliski; ProgramAdayi=$program
                     Konum=$klasor.FullName; Bayt=$ozet.Bayt; Kismi=[bool]$ozet.Eksik; SonDegisiklik=$ozet.SonDegisiklik; Olusturma=$klasor.CreationTimeUtc
-                    Bilgi=if($engel){"Klasör adı aramayla eşleşiyor. $engel"}else{'Klasör adı aramayla eşleşiyor. İçerik en az 90 gündür değişmemiş.'}
+                    Bilgi=if($engel){"$neden $engel"}else{"$neden İçerik en az 90 gündür değişmemiş."}
                     KutuyaUygun=-not $engel
                 })
             }
@@ -174,11 +244,9 @@ function Get-KalintiKlasorOzeti {
 function Find-GelismisKalinti {
     param([ValidateRange(30,3650)][int]$Gun = 90)
     $esik = (Get-Date).AddDays(-$Gun)
-    $kurulum = @(Get-KurulumKlasorleri)
-    $baglantilar = @(Get-CimInstance Win32_Service -ErrorAction Stop | ForEach-Object { Get-ProgramYolu $_.PathName })
-    $baglantilar += @(Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object ExecutablePath)
-    $baglantilar += @(Get-BaslangicProgramlari | ForEach-Object Dosya)
-    $baglantilar += @(Get-AppxPackage -ErrorAction Stop | ForEach-Object { $_.InstallLocation; $_.Name; $_.PackageFamilyName })
+    $kayitlar = Get-KalintiKaldirmaKayitlari
+    $kurulum = @(Get-KurulumKlasorleri -Dogrula)
+    $baglantilar = @(Get-KalintiBaglantilari)
     $korunacak = @($kurulum + $baglantilar | Where-Object { $_ } | Sort-Object -Unique)
     $kokler = @($env:APPDATA, $env:LOCALAPPDATA, $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)}, "$env:LOCALAPPDATA\Programs") | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Sort-Object -Unique
     $sonuclar = New-Object 'System.Collections.Generic.List[object]'
@@ -188,18 +256,21 @@ function Find-GelismisKalinti {
         foreach ($d in Get-ChildItem -LiteralPath $kok -Directory -Force -ErrorAction Stop) {
             if ($d.LastWriteTime -gt $esik -or ($d.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))) { continue }
             if (Test-Desenle $d.Name '^(Apple|OneDrive|Dropbox|Google|Mozilla|iCloud|Adobe|Steam|Epic|Riot|NVIDIA|AMD|Intel|Microsoft|Windows|BakimMerkezi|Uptoday|OpenAI|ASUS|ASUSTeK|Armoury|ROG|MSI|Micro-Star|Realtek|Dell|Lenovo|HP|Hewlett)') { continue }
+            if (Test-OrtakVeriKlasoru $d.Name) { continue }
             if (Get-KlasorKorumaNedeni -Yol $d.FullName -KurulumKlasorleri $korunacak) { continue }
             $tam = $d.FullName.TrimEnd('\')
-            if ($korunacak | Where-Object { $_ -match '^[A-Za-z]:\\' -and ($tam.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or $_.StartsWith($tam + '\', [StringComparison]::OrdinalIgnoreCase)) } | Select-Object -First 1) { continue }
             $o = Get-KalintiKlasorOzeti -Yol $tam
             # Eksik taramadan veya son degisikligi okunamayan klasorden sonuc cikarma.
             if ($o.Eksik -or $o.SonDegisiklik -eq [datetime]::MinValue -or $o.SonDegisiklik -gt $esik) { continue }
+            if ($o.ExeVar -or $o.KorumaliOge -or -not $o.Oge) { continue }
+            $kayit = $kayitlar[(ConvertTo-SadeAd $d.Name)]
+            if ($kayit -and $o.SonDegisiklik -gt $kayit.Tarih) { continue }
             $sonuclar.Add([pscustomobject]@{
                 Tur='İnceleme adayı'; Ad=$d.Name; Konum=$tam; Bayt=$o.Bayt; SonDegisiklik=$o.SonDegisiklik; Olusturma=$d.CreationTimeUtc
-                Program=if($script:ProgramVeriKlasorleri[$d.Name]){"$($script:ProgramVeriKlasorleri[$d.Name]) (bilinen klasör adı)"}else{'İlişki saptanamadı'}
+                Program=if($kayit){"$($kayit.Ad) (Windows Installer)"}elseif($script:ProgramVeriKlasorleri[$d.Name]){"$($script:ProgramVeriKlasorleri[$d.Name]) (bilinen klasör adı)"}else{'İlişki saptanamadı'}
                 ProgramAdayi=$script:ProgramVeriKlasorleri[$d.Name]
                 KutuyaUygun=-not (Get-KalintiKutuEngeli $tam $script:ProgramVeriKlasorleri[$d.Name] $o)
-                Bilgi="En az $Gun gündür değişmemiş. Kurulu program veya çalışan süreç bağlantısı saptanmadı."
+                Bilgi=if($kayit){"$($kayit.Tarih.ToString('dd.MM.yyyy')) tarihinde kaldırıldı. İçerik o tarihten beri değişmedi."}else{"En az $Gun gündür değişmemiş. Kurulu program veya çalışan süreç bağlantısı saptanmadı."}
             })
         }
     }
@@ -390,13 +461,12 @@ function Remove-KalintiKlasoru {
         }
 
         $kurulum = @(Get-KurulumKlasorleri -Dogrula)
-        $baglantilar = @(Get-CimInstance Win32_Service -ErrorAction Stop | ForEach-Object { Get-ProgramYolu $_.PathName })
-        $baglantilar += @(Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object ExecutablePath)
-        $baglantilar += @(Get-BaslangicProgramlari | ForEach-Object Dosya)
-        $baglantilar += @(Get-AppxPackage -ErrorAction Stop | ForEach-Object { $_.InstallLocation; $_.Name; $_.PackageFamilyName })
+        $baglantilar = @(Get-KalintiBaglantilari)
         $neden = Get-KlasorKorumaNedeni -Yol $tam -KurulumKlasorleri @($kurulum + ($baglantilar | Where-Object { $_ }))
         if ($neden) { throw $neden }
         $ozet = Get-KalintiKlasorOzeti -Yol $tam
+        $kayit = (Get-KalintiKaldirmaKayitlari)[(ConvertTo-SadeAd $klasor.Name)]
+        if ($kayit -and $ozet.SonDegisiklik -gt $kayit.Tarih) { throw 'Klasör kaldırma işleminden sonra yeniden kullanılmış.' }
         $engel = Get-KalintiKutuEngeli $tam $Aday.ProgramAdayi $ozet
         if ($engel) { throw $engel }
         if ($ozet.Bayt -ne $Aday.Bayt -or $ozet.SonDegisiklik -ne $Aday.SonDegisiklik) { throw 'Klasör içeriği taramadan sonra değişti. Yeniden tarayın.' }
