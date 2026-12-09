@@ -11,7 +11,7 @@ $script:BaslangicKaynaklari = @(
 
 # Öneri yalnızca doğrulanmış hedefin tam dosya adına ve varsa sürüm bilgisindeki yayıncıya bakar.
 $script:BaslangicOnerileri = @(
-    @{ Oneri = 'Kapatmayın'; Aciklama = 'Windows güvenlik durumu veya güvenlik yazılımı açılışta başlıyor.'; Dosyalar = @{
+    @{ Oneri = 'Kapatmayın'; Aciklama = 'Güvenlik durumunu izler. Kapatırsanız uyarılar veya durum simgesi görünmeyebilir.'; Dosyalar = @{
         'SecurityHealthSystray.exe' = '^Microsoft\b'
         'vgtray.exe'                = '^Riot Games\b'
         'egui.exe'                  = '^ESET\b'
@@ -26,7 +26,7 @@ $script:BaslangicOnerileri = @(
         'mcuicnt.exe'               = '^McAfee\b'
         'uiSeAgnt.exe'              = '^Trend Micro\b'
     }}
-    @{ Oneri = 'Kapatmayın'; Aciklama = 'Ses, ekran veya dokunmatik yüzey sürücüsüne yardımcı olan bir bileşen.'; Dosyalar = @{
+    @{ Oneri = 'Kapatmayın'; Aciklama = 'Donanım sürücüsü yardımcısı. Kapatırsanız ses ayarları, ekran profilleri veya dokunmatik yüzey hareketleri yüklenmeyebilir.'; Dosyalar = @{
         'RtkAudUService64.exe' = '^Realtek\b'
         'RAVBg64.exe'          = '^Realtek\b'
         'igfxtray.exe'         = '^Intel\b'
@@ -50,14 +50,14 @@ $script:BaslangicOnerileri = @(
         'SteelSeriesEngine.exe' = '^SteelSeries\b'
         'SteelSeriesGGEZ.exe' = '^SteelSeries\b'
     }}
-    @{ Oneri = 'İsteğe bağlı'; Aciklama = 'Dosya eşitleme uygulaması. Eşitleme uygulama açıldığında başlar.'; Dosyalar = @{
+    @{ Oneri = 'İsteğe bağlı'; Aciklama = 'Dosya eşitleme ve yedekleme yapar. Kapatırsanız değişiklikler uygulamayı açana kadar diğer cihazlara aktarılmayabilir.'; Dosyalar = @{
         'OneDrive.exe'       = '^Microsoft\b'
         'OneDrive.Sync.Service.exe' = '^Microsoft\b'
         'Dropbox.exe'        = '^Dropbox\b'
         'GoogleDriveFS.exe'  = '^Google\b'
         'iCloudDrive.exe'    = '^Apple\b'
     }}
-    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Oyun istemcisi. Gerektiğinde elle açabilirsiniz.'; Dosyalar = @{
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Oyun istemcisi. Kapatırsanız oyun güncellemeleri ve arkadaş bildirimleri istemciyi açana kadar bekleyebilir.'; Dosyalar = @{
         'steam.exe'               = '^Valve\b'
         'EpicGamesLauncher.exe'   = '^Epic Games\b'
         'Battle.net.exe'          = '^Blizzard\b'
@@ -81,18 +81,18 @@ $script:BaslangicOnerileri = @(
         'Slack.exe'      = '^Slack\b'
         'Viber.exe'      = '^Viber\b'
     }}
-    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Müzik veya video uygulaması. Gerektiğinde elle açabilirsiniz.'; Dosyalar = @{
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Müzik veya video oynatır. Kapatırsanız oturum açınca hazır olmaz, gerektiğinde elle açabilirsiniz.'; Dosyalar = @{
         'Spotify.exe' = '^Spotify\b'
         'iTunes.exe'  = '^Apple\b'
         'vlc.exe'     = '^VideoLAN\b'
     }}
-    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Tarayıcı Windows açılışında başlatılıyor. Tarayıcıyı gerektiğinde elle açabilirsiniz.'; Dosyalar = @{
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Tarayıcıyı önceden yükler. Kapatırsanız ilk açılış uzayabilir ve arka plan bildirimleri gecikebilir.'; Dosyalar = @{
         'msedge.exe' = '^Microsoft\b'
         'chrome.exe' = '^Google\b'
         'opera.exe'  = '^Opera\b'
         'brave.exe'  = '^Brave\b'
     }}
-    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Güncelleyici, yardımcı veya indirme aracı. Açılışta gerekmez; program açıldığında çalışır.'; Dosyalar = @{
+    @{ Oneri = 'Kapatılabilir'; Aciklama = 'Güncelleyici veya arka plan yardımcısı. Kapatırsanız zamanlanmış kontroller ve eşitleme gecikebilir.'; Dosyalar = @{
         'AdobeCollabSync.exe' = '^Adobe\b'
         'Creative Cloud.exe'  = '^Adobe\b'
         'CCXProcess.exe'      = '^Adobe\b'
@@ -117,7 +117,16 @@ function Get-BaslangicOnerisi([string]$Yol, [string]$YolDurumu, [string]$Yayinci
         if ($Yayinci -and $Yayinci -notmatch $beklenenYayinci) {
             return @('İnceleyin', "Dosya adı ($dosya) ile sürüm bilgisindeki yayıncı ($Yayinci) uyuşmuyor.")
         }
-        return @($kural.Oneri, "$($kural.Aciklama) Hedef: $dosya.")
+        $gorev = switch -Regex ($dosya) {
+            '^SecurityHealthSystray\.exe$' { 'Windows güvenlik durumunu bildirim alanında gösterir. Kapatırsanız durum simgesi görünmeyebilir.' }
+            '^(SynTPEnh|ETDCtrl)\.exe$' { 'Dokunmatik yüzey hareketlerini yönetir. Kapatırsanız çok parmaklı hareketler çalışmayabilir.' }
+            '^(RAVBg64|RtkAudUService64|RtkNGUI64)\.exe$' { 'Realtek ses sürücüsüne yardımcı olur. Kapatırsanız jak algılama ve ses profilleri etkilenebilir.' }
+            '^NVIDIA (Share|app)\.exe$' { 'NVIDIA oyun içi araçlarını başlatır. Kapatırsanız kayıt kısayolları veya sürücü bildirimleri gecikebilir.' }
+            '^(AdobeARM|jusched)\.exe$' { 'Güncelleyici yeni sürümleri denetler. Kapatırsanız güvenlik güncellemelerini elle kontrol edin.' }
+            '^(uTorrent|BitTorrent|qbittorrent)\.exe$' { 'İndirmeleri ve paylaşımı sürdürür. Kapatırsanız aktarım uygulamayı açana kadar bekler.' }
+            default { $kural.Aciklama }
+        }
+        return @($kural.Oneri, "$gorev Hedef: $dosya.")
     }
     return @('İnceleyin', "Hedef dosyası ($dosya) bilinen bir başlangıç uygulamasıyla eşleşmedi.")
 }
@@ -221,7 +230,30 @@ function Remove-BaslangicKalintilari {
     [pscustomobject]@{ Kaldirilan = $sayi; Hatalar = @($hatalar) }
 }
 
+# Olay 101 yalnızca Windows'un olağandan yavaş bulduğu başlangıçları bildirir.
+function Get-BaslangicGecikmeleri {
+    $son = @{}
+    $filtre = @{ LogName='Microsoft-Windows-Diagnostics-Performance/Operational'; Id=101; StartTime=(Get-Date).AddDays(-30) }
+    try {
+        $olaylar = Get-WinEvent -FilterHashtable $filtre -MaxEvents 300 -ErrorAction Stop
+    } catch { return $son }
+    foreach ($olay in $olaylar) {
+        try {
+            $alan = @{}
+            foreach ($veri in ([xml]$olay.ToXml()).Event.EventData.Data) { $alan[$veri.Name] = $veri.InnerText }
+            $yol = "$($alan.Path)".Trim()
+            $ms = 0
+            if ($yol -notmatch '^[A-Za-z]:\\' -or $son.ContainsKey($yol) -or
+                -not [int]::TryParse($alan.DegradationTime, [ref]$ms) -or $ms -le 0) { continue }
+            $son[$yol] = [pscustomobject]@{ Ms=$ms; Tarih=$olay.TimeCreated }
+        } catch { continue }
+    }
+    return $son
+}
+
 function Get-BaslangicProgramlari {
+    param([switch]$EtkiyiOku)
+    $gecikmeler = if ($EtkiyiOku) { Get-BaslangicGecikmeleri } else { @{} }
     $kabuk = New-Object -ComObject WScript.Shell
     $sonuc = New-Object System.Collections.Generic.List[object]
     foreach ($s in $script:BaslangicKaynaklari) {
@@ -245,7 +277,13 @@ function Get-BaslangicProgramlari {
             $durum = $onay.($g.Ad)
             $acik = -not ($durum -is [byte[]] -and $durum.Length -gt 0 -and ($durum[0] -band 1))
             $oneri = Get-BaslangicOnerisi -Yol $exe -YolDurumu $yolDurumu -Yayinci $yayinci
+            $olcum = if ($acik -and $yolDurumu -eq 'Mevcut') { $gecikmeler[$exe] }
+            $etki = if (-not $acik) { 'Kapalı' } elseif ($olcum) { "$($olcum.Ms) ms" } else { 'Veri yok' }
+            $detay = if (-not $acik) { 'Bu kayıt oturum açıldığında çalışmayacak.' }
+                elseif ($olcum) { "Windows, $($olcum.Tarih.ToString('dd.MM.yyyy')) tarihinde uygulamanın olağan başlangıcına göre $etki ek süre kaydetti." }
+                else { 'Son 30 gün için doğrulanmış gecikme verisi yok. Düşük etki varsayılmadı.' }
             $sonuc.Add([pscustomobject]@{
+                Etki=$etki; GecikmeMs=[int]$olcum.Ms; EtkiDetayi=$detay
                 Ad = $gorunen; Kayit = $g.Ad; Acik = $acik; Yayinci = $yayinci
                 Oneri = $oneri[0]; Aciklama = $oneri[1]; Kaynak = $s.Kaynak; Onay = $s.Onay; Dosya = $exe; Komut = $g.Komut
             })
@@ -263,5 +301,7 @@ function Set-BaslangicDurumu {
     $deger = New-Object byte[] 12
     $deger[0] = if ($Acik) { 2 } else { 3 }
     if (-not $Acik) { [BitConverter]::GetBytes([DateTime]::Now.ToFileTime()).CopyTo($deger, 4) }
-    Set-ItemProperty -LiteralPath $Onay -Name $Kayit -Value $deger -Type Binary
+    Set-ItemProperty -LiteralPath $Onay -Name $Kayit -Value $deger -Type Binary -ErrorAction Stop
+    $okunan = Get-ItemPropertyValue -LiteralPath $Onay -Name $Kayit -ErrorAction Stop
+    if ($okunan[0] -ne $deger[0]) { throw 'Başlangıç tercihi doğrulanamadı.' }
 }

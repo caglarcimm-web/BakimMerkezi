@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima','Set-SeciliBaslangic'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -379,6 +379,16 @@ try {
     $script:TestConfirm=$false
     Set-BaslangicTablosu @([pscustomobject]@{Ad='Test';Kayit='Test';Acik=$true;Yayinci='Test';Oneri='Test';Aciklama='Test';Onay='';Dosya=''})
     Assert-Test ($UI.BaslangicGrid.Items.Count -eq 1) 'Startup list failed.'
+    $startupRows = @(foreach ($delay in 30,420) {
+        [pscustomobject]@{Ad="Test $delay";Acik=$true;Oneri='Kapatılabilir';Etki="$delay ms";GecikmeMs=$delay;Aciklama='Bildirimler gecikebilir.'}
+    })
+    Set-BaslangicTablosu $startupRows
+    Assert-Test ($script:BaslangicTablosu.Rows[0]['Etki'] -eq '420 ms') 'Startup delay sorting failed.'
+    $script:BaslangicTablosu.Rows[0]['Sec']=$true
+    $script:TestConfirm=$false
+    function Set-BaslangicDurumu { throw 'Unexpected startup change.' }
+    Set-SeciliBaslangic $false
+    Assert-Test ($script:TestOnayMetni -match 'Bildirimler gecikebilir' -and $script:TestOnayMetni -notmatch 'Test 30') 'Startup preview omitted impact or included unselected rows.'
     Set-GereksizTablosu @([pscustomobject]@{Ad='Test';Oneri='Test';Aciklama='Test';Paket='Test';Pfn='Test';GeriYuklenebilir=$true})
     Assert-Test ($UI.GereksizGrid.Items.Count -eq 1 -and $UI.GereksizOzet.Text -notmatch '\b0\b') 'App removal list failed.'
     Assert-Test (-not $UI.BtnGereksizKaldir.IsEnabled) 'Windows removal enabled without selection.'

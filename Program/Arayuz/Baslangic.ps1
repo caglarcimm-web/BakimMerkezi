@@ -3,13 +3,15 @@ $script:BaslangicTablosu = $null
 function Set-BaslangicTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
-    foreach ($k in 'Durum', 'Ad', 'Yayinci', 'Oneri', 'Aciklama', 'Kayit', 'Onay', 'Dosya') { [void]$t.Columns.Add($k, [string]) }
+    [void]$t.Columns.Add('GecikmeMs', [int])
+    foreach ($k in 'Durum', 'Ad', 'Yayinci', 'Oneri', 'Aciklama', 'Etki', 'EtkiDetayi', 'Kayit', 'Onay', 'Dosya') { [void]$t.Columns.Add($k, [string]) }
     # Önce açık olanlar, onların içinde önce kapatılabilecekler
     $sira = @{ 'İnceleyin' = 0; 'Kapatılabilir' = 1; 'İsteğe bağlı' = 2; 'Kapatmayın' = 3 }
-    foreach ($p in @($Liste | Where-Object { $_ } | Sort-Object @{ e = { -not $_.Acik } }, @{ e = { $sira[$_.Oneri] } }, Ad)) {
+    foreach ($p in @($Liste | Where-Object { $_ } | Sort-Object @{ e = { -not $_.Acik } }, @{ e = { $sira[$_.Oneri] } }, @{ e = { $_.GecikmeMs }; Descending=$true }, Ad)) {
         $r = $t.NewRow(); $r['Sec'] = $false
+        if ($p.GecikmeMs) { $r['GecikmeMs'] = $p.GecikmeMs }
         $r['Durum'] = if ($p.Acik) { 'Açık' } else { 'Kapalı' }
-        foreach ($k in 'Ad', 'Yayinci', 'Oneri', 'Aciklama', 'Kayit', 'Onay', 'Dosya') { $r[$k] = "$($p.$k)" }
+        foreach ($k in 'Ad', 'Yayinci', 'Oneri', 'Aciklama', 'Etki', 'EtkiDetayi', 'Kayit', 'Onay', 'Dosya') { $r[$k] = "$($p.$k)" }
         $t.Rows.Add($r)
     }
     $script:BaslangicTablosu = $t
@@ -22,13 +24,13 @@ function Set-BaslangicTablosu($Liste) {
 }
 function Start-BaslangicTarama {
     if ($script:FarkliHesap) { $UI.BaslangicOzet.Text = 'Bu liste başka bir hesaba ait olacağı için gösterilmiyor. Yönetici hesabıyla oturum açın.'; return }
-    if ($script:Is) { $UI.BaslangicOzet.Text = 'Şu anda başka bir işlem sürüyor; bittiğinde "Yenile"ye basın.'; return }
+    if ($script:Is) { $UI.BaslangicOzet.Text = 'Şu anda başka bir işlem sürüyor; bittiğinde "Tara"ya basın.'; return }
     $script:BaslangicTablosu = $null; $UI.BaslangicGrid.ItemsSource = $null
     $UI.BaslangicOzet.Text = 'Taranıyor...'
     $UI.KalintiBaslangicGrid.ItemsSource = $null
     [void](Start-Is -Baslik 'Başlangıç programları okunuyor' -Kod {
         $Sync.Sonuc = [pscustomobject]@{
-            Programlar = Get-BaslangicProgramlari
+            Programlar = Get-BaslangicProgramlari -EtkiyiOku
             # kalıntılar okunamazsa program listesi yine gösterilsin
             Kalintilar = @(try { Get-BaslangicKalintilari | Sort-Object Ad } catch { })
         }
@@ -48,10 +50,14 @@ function Set-SeciliBaslangic([bool]$Acik) {
     [void]$UI.BaslangicGrid.CommitEdit(); [void]$UI.BaslangicGrid.CommitEdit()
     $secili = @($script:BaslangicTablosu.Rows | Where-Object { $_['Sec'] -eq $true })
     if (-not $secili.Count) { Show-Kutu 'Önce listeden program seçin (soldaki kutuyu işaretleyin).' 'Warning'; return }
+    $secili = @($secili | Where-Object { ($_['Durum'] -eq 'Açık') -ne $Acik })
+    if (-not $secili.Count) { Show-Kutu 'Seçilen kayıtlar zaten bu durumda.'; return }
     if (-not $Acik) {
-        $riskli = @($secili | Where-Object { $_['Oneri'] -eq 'Kapatmayın' } | ForEach-Object { "• $($_['Ad'])" })
-        if ($riskli.Count -and -not (Confirm-Kutu ("Şunların kapatılması önerilmez:`n`n$($riskli -join "`n")`n`n" +
-                'Güvenlik yazılımı ya da donanım (ses, dokunmatik yüzey, ekran) yardımcısı olabilirler. Yine de kapatılsın mı?'))) { return }
+        $etkiler = foreach ($satir in $secili) {
+            "• $($satir['Ad']) — $($satir['Oneri'])`n$($satir['Aciklama'])"
+        }
+        $onay = "Bu kayıtlar bir sonraki oturumda otomatik başlamayacak.`n`n$($etkiler -join "`n`n")`n`nAçılışta başlamaları kapatılsın mı?"
+        if (-not (Confirm-Kutu $onay)) { return }
     }
     $hata = 0
     foreach ($s in $secili) {
