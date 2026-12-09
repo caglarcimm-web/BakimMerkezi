@@ -43,6 +43,12 @@ Kurulan Uptoday, oturum açıldıktan bir dakika sonra **Uptoday Guncelleme Tara
 
 Son tarama %LOCALAPPDATA%\Uptoday\GuncellemeTaramasi\SonTarama.json dosyasına yazılır. Rapor her kaynağın kapsamını, adaylarını ve tamamlanamadıysa nedenini gösterir. Store ve program taramaları WinGet'in eşleştirebildiği paketleri, sürücü taraması Windows Update kataloğunu kapsar. Görevi Windows Görev Zamanlayıcı'dan devre dışı bırakabilirsiniz.
 
+### Sessiz Windows yama kurulumu
+
+**Uptoday Windows Yamalari** görevi bilgisayar açıldıktan beş dakika sonra Windows Update'in otomatik dağıtıma sunduğu, isteğe bağlı olmayan güvenlik ve toplu güncellemeleri kontrol eder. Önizlemeler, büyük Windows sürüm yükseltmeleri ve sürücüler bu işin kapsamı dışındadır. Uptoday Windows'u yeniden başlatmaz. Windows'un kendi yeniden başlatma ilkeleri yürürlükte kalır.
+
+Son 30 görev çalışmasının raporu %ProgramData%\Uptoday\WindowsGuncellemeleri klasöründe saklanır. Raporda paketlerin sonucu, Windows Update kodları ve yeniden başlatma gereksinimi görünür. Otomatik kurulumu kapatmak için Görev Zamanlayıcı'da **Uptoday Windows Yamalari** görevini devre dışı bırakabilirsiniz. Dört kaynaklı tarama ayrı görev olarak çalışmaya devam eder.
+
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.

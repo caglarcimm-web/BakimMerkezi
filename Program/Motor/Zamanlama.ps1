@@ -87,6 +87,37 @@ function Set-SessizGuncellemeGorevi {
     Register-ScheduledTask @gorev -Force -ErrorAction Stop | Out-Null
 }
 
+function Set-SessizWindowsYamaGorevi {
+    param([string]$GorevAdi = 'Uptoday Windows Yamalari', [switch]$DevreDisi)
+    $kurulum = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Uptoday'
+    $betik = Join-Path $kurulum 'Program\SessizWindowsYamalari.ps1'
+    if (-not (Test-Path -LiteralPath $betik -PathType Leaf)) { throw 'Windows yama betiği bulunamadı.' }
+
+    $servis = New-Object -ComObject Schedule.Service
+    $servis.Connect()
+    $gorev = $servis.NewTask(0)
+    $gorev.RegistrationInfo.Description = 'Uptoday - kararlı Windows güvenlik ve toplu güncellemeleri'
+    $gorev.Principal.UserId = 'S-1-5-18'
+    $gorev.Principal.LogonType = 5 # TASK_LOGON_SERVICE_ACCOUNT
+    $gorev.Principal.RunLevel = 1
+    $tetik = $gorev.Triggers.Create(8) # TASK_TRIGGER_BOOT
+    $tetik.Delay = 'PT5M'
+    $gorev.Settings.Enabled = -not $DevreDisi
+    $gorev.Settings.StartWhenAvailable = $true
+    $gorev.Settings.DisallowStartIfOnBatteries = $false
+    $gorev.Settings.StopIfGoingOnBatteries = $false
+    $gorev.Settings.MultipleInstances = 2 # TASK_INSTANCES_IGNORE_NEW
+    $gorev.Settings.ExecutionTimeLimit = 'PT0S'
+    $eylem = $gorev.Actions.Create(0) # TASK_ACTION_EXEC
+    $eylem.Path = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $eylem.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $betik
+    $eylem.WorkingDirectory = $kurulum
+
+    # Sistem hesabıyla çalışan görevin tanımını yalnızca SYSTEM ve yöneticiler değiştirebilir.
+    $izin = 'O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;BU)'
+    [void]$servis.GetFolder('\').RegisterTaskDefinition($GorevAdi, $gorev, 6, 'S-1-5-18', $null, 5, $izin)
+}
+
 # --- Windows bildirimi (otomatik bakım bitince) ------------------------------------------
 function Show-WindowsBildirimi {
     param([string]$Baslik, [string]$Metin)
