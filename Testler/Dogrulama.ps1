@@ -642,7 +642,7 @@ Write-Host 'Selected application update revalidation and outcomes passed.'
         (New-TestDriver 'hidden' 107 -Hidden)
         (New-TestDriver 'automatic' 108 -Mandatory)
     )
-    $device = [pscustomobject]@{Name='Display fixture';DeviceID='PNP-1';HardwareID=@('PCI\Fixture');CompatibleID=@()}
+    $device = [pscustomobject]@{Name='Display fixture';DeviceID='PNP-1';ConfigManagerErrorCode=0;HardwareID=@('PCI\Fixture');CompatibleID=@()}
     $installed = [pscustomobject]@{DeviceID='PNP-1';DriverVersion='1.2.3.4'}
     $candidate = ConvertTo-SurucuGuncellemesi $catalog[0] @($device) @($installed)
     if ($candidate.Kurulu -ne '1.2.3.4' -or $candidate.Yeni -ne '2.3.4.5' -or $candidate.Aygit -ne 'Display fixture' -or $candidate.Yayinci -ne 'Publisher fixture' -or $candidate.Revizyon -ne 101) {
@@ -652,6 +652,10 @@ Write-Host 'Selected application update revalidation and outcomes passed.'
         throw 'Ambiguous hardware match was shown as verified.'
     }
 
+    $generic = [pscustomobject]@{DeviceID='PNP-2';CompatibleID=@('PCI\Fixture')}
+    if ((ConvertTo-SurucuGuncellemesi $catalog[0] @($generic,$device) @($installed)).AygitId -ne 'PNP-1') { throw 'Exact device match lost.' }
+    if ((ConvertTo-SurucuSurumu '1.10') -le (ConvertTo-SurucuSurumu '1.9.99') -or
+        (ConvertTo-SurucuSurumu '2.3') -ne (ConvertTo-SurucuSurumu '2.3.0.0')) { throw 'Driver comparison failed.' }
     $searcher = [pscustomobject]@{ Catalog=$catalog; ResultCode=2 }
     $searcher | Add-Member ScriptMethod Search {
         param($Query)
@@ -682,8 +686,14 @@ Write-Host 'Selected application update revalidation and outcomes passed.'
     function Invoke-GeriYuklemeNoktasi { $restore.Add($true) }
     function Get-BakimDurumu { $condition }
 
+    $inventoryState = @{ Reads=0; Active='2.3.4.5' }
+    function Get-SurucuEnvanteri {
+        $inventoryState.Reads++
+        $version = if ($inventoryState.Reads -eq 1) { $installed.DriverVersion } else { $inventoryState.Active }
+        [pscustomobject]@{ Aygitlar=@($device); Suruculer=@([pscustomobject]@{ DeviceID=$device.DeviceID; DriverVersion=$version }) }
+    }
     $selected = @(foreach ($g in $catalog) {
-        [pscustomobject]@{Id=$g.Identity.UpdateID; Revizyon=if($g.Identity.UpdateID -eq 'changed'){105}else{$g.Identity.RevisionNumber}; Ad=$g.Title}
+        [pscustomobject]@{AygitId='PNP-1'; Kurulu='1.2.3.4'; Yeni='2.3.4.5'; Id=$g.Identity.UpdateID; Revizyon=if($g.Identity.UpdateID -eq 'changed'){105}else{$g.Identity.RevisionNumber}; Ad=$g.Title}
     })
     $r = Install-IstegeBagliSuruculer $selected
     if ($r.Sonuclar.Count -ne 8 -or -not $r.YenidenBaslat -or -not $r.Sonuclar[0].YenidenBaslat -or $restore.Count -ne 1 -or
@@ -692,6 +702,18 @@ Write-Host 'Selected application update revalidation and outcomes passed.'
         ($installer.Updates | ForEach-Object { $_.Identity.UpdateID }) -join ',' -ne 'ok,partial,failed,cancelled') {
         throw 'Driver batch lost status, download reason, revision filtering or reboot information.'
     }
+    $inventoryState.Reads=0
+    $inventoryState.Active='1.2.3.4'
+    $r = Install-IstegeBagliSuruculer @($selected[0])
+    if ($r.Sonuclar[0].Durum -ne 'Doğrulanamadı' -or $r.Sonuclar[0].Neden -notmatch 'Yeniden başlat') { throw 'Old active driver reported installed.' }
+    foreach ($version in '2.3.4.5','10.0.0.0') {
+        $inventoryState.Reads=0
+        $installed.DriverVersion=$version
+        $r = Install-IstegeBagliSuruculer @($selected[0])
+        if ($r.Sonuclar[0].Durum -ne 'Atlandı' -or $r.Sonuclar[0].Neden -notmatch 'eski|zaten') { throw 'Duplicate or downgrade allowed.' }
+    }
+    $installed.DriverVersion='1.2.3.4'
+    $inventoryState.Reads=0
     $installer.Fails = $true
     $r = Install-IstegeBagliSuruculer @($selected[0])
     if ($r.Sonuclar[0].Durum -ne 'Doğrulanamadı' -or $null -ne $r.YenidenBaslat) { throw 'An interrupted driver installation reported a definite outcome.' }

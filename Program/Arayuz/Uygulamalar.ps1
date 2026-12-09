@@ -115,11 +115,11 @@ function Set-SurucuUreticisi($Uretici) {
 function Set-SurucuTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
-    foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma') { [void]$t.Columns.Add($k, [string]) }
     foreach ($s in @($Liste | Where-Object { $_ } | Sort-Object Uretici, Ad)) {
         $r = $t.NewRow()
         $r['Sec'] = $false   # sürücüler hiçbir zaman kendiliğinden seçilmez
-        foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon') { $r[$k] = "$($s.$k)" }
+        foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma') { $r[$k] = "$($s.$k)" }
         $t.Rows.Add($r)
     }
     $script:SurucuTablosu = $t
@@ -148,6 +148,7 @@ function Start-SurucuKurulumu {
     $secili = @($script:SurucuTablosu.Rows | Where-Object { $_['Sec'] -eq $true } | ForEach-Object {
         [pscustomobject]@{
             Id=$_['Id']; Revizyon=[int]$_['Revizyon']; Ad=$_['Ad']; Aygit=$_['Aygit']; Uretici=$_['Uretici']
+            AygitId=$_['AygitId']; Karsilastirma=$_['Karsilastirma']
             Yayinci=$_['Yayinci']; Kurulu=$_['Kurulu']; Yeni=$_['Yeni']; Tarih=$_['Tarih']; MB=$_['MB']
         }
     })
@@ -159,6 +160,7 @@ function Start-SurucuKurulumu {
         $yayinci = if ($s.Yayinci) { $s.Yayinci } elseif ($s.Uretici) { $s.Uretici } else { 'Doğrulanamadı' }
         "  Aygıt: $aygit · Yayıncı/üretici: $yayinci"
         "  Kurulu sürüm: $($s.Kurulu) · Başlıktaki paket sürümü: $($s.Yeni)"
+        if ($s.Karsilastirma) { "  $($s.Karsilastirma)" }
         if ($s.Tarih) { "  Sürücü tarihi: $($s.Tarih) · $($s.MB) MB" }
     }) -join "`n"
     $onay = "Windows Update üzerinden $($secili.Count) isteğe bağlı paket seçildi.`n`n$onizleme`n`nKurulumdan önce paketler yeniden doğrulanır ve geri yükleme noktası oluşturulmaya çalışılır. Ekran kısa süre kararabilir veya yeniden başlatma gerekebilir. Devam edilsin mi?"

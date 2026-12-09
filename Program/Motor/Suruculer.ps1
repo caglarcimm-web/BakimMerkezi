@@ -396,20 +396,52 @@ function New-WuOturumu {
     $o
 }
 
+function Get-SurucuEnvanteri {
+    [pscustomobject]@{
+        Aygitlar = @(Get-CimInstance Win32_PnPEntity -Filter 'Present=TRUE' -Property Name,DeviceID,HardwareID,CompatibleID,ConfigManagerErrorCode -ErrorAction Stop)
+        Suruculer = @(Get-CimInstance Win32_PnPSignedDriver -Property DeviceID,DriverVersion -ErrorAction Stop)
+    }
+}
+
+function ConvertTo-SurucuSurumu([string]$Metin) {
+    if ($Metin -notmatch '^\d+(?:\.\d+){1,3}$') { return }
+    $parcalar = $Metin.Split('.')
+    try { [version](($parcalar + @('0') * (4 - $parcalar.Count)) -join '.') } catch { return }
+}
+
 function ConvertTo-SurucuGuncellemesi($Guncelleme, $Aygitlar, $KuruluSuruculer) {
     $tarih = try { ([datetime]$Guncelleme.DriverVerDate).ToString('dd.MM.yyyy') } catch { '' }
     $ad = "$($Guncelleme.Title)"
     $donanimId = "$($Guncelleme.DriverHardwareID)"
-    $aygit = @($Aygitlar | Where-Object { $donanimId -and ($donanimId -in $_.HardwareID -or $donanimId -in $_.CompatibleID) })
+    $aygit = @($Aygitlar | Where-Object { $donanimId -and $donanimId -in $_.HardwareID })
+    $eslesme = 'Donanım kimliği eşleşti'
+    if (-not $aygit.Count) {
+        $aygit = @($Aygitlar | Where-Object { $donanimId -and $donanimId -in $_.CompatibleID })
+        $eslesme = 'Uyumlu kimlik eşleşti'
+    }
     $kurulu = if ($aygit.Count -eq 1 -and $aygit[0].DeviceID) {
         @($KuruluSuruculer | Where-Object DeviceID -eq $aygit[0].DeviceID | Where-Object DriverVersion | Select-Object -ExpandProperty DriverVersion -Unique)
     }
+    $kimlik = if ($aygit.Count -eq 1) { $aygit[0].DeviceID }
+    $hedef = if ($ad -match '\s-\s(\d+(?:\.\d+){1,3})\s*$') { $Matches[1] } else { 'Başlıkta belirtilmemiş' }
+    $once = ConvertTo-SurucuSurumu "$kurulu"
+    $sonra = ConvertTo-SurucuSurumu $hedef
+    $engel = if ($aygit.Count -gt 1) { 'Birden fazla aygıt eşleşti.' }
+        elseif (-not $kimlik) { 'Bağlı aygıt doğrulanamadı.' }
+        elseif (-not $sonra) { 'Paket sürümü doğrulanamadı.' }
+        elseif (-not $once) { 'Kurulu sürüm karşılaştırılamadı.' }
+        elseif ($sonra -lt $once) { 'Paket sürümü kurulu sürümden eski.' }
+        elseif ($sonra -eq $once) { 'Aynı sürüm zaten kurulu.' }
     [pscustomobject]@{
+        AygitId = $kimlik
+        SorunKodu = if ($kimlik) { $aygit[0].ConfigManagerErrorCode } else { $null }
+        Engel = $engel
+        Karsilastirma = if ($engel) { "$engel Kurulum atlanacak." } else { "$eslesme. Paket sürümü daha yeni." }
         Id = "$($Guncelleme.Identity.UpdateID)"; Revizyon = [int]$Guncelleme.Identity.RevisionNumber; Ad = $ad
         Uretici = "$($Guncelleme.DriverManufacturer)"; Yayinci = "$($Guncelleme.DriverProvider)"
         Aygit = if ($aygit.Count -eq 1 -and $aygit[0].Name) { $aygit[0].Name } else { "$($Guncelleme.DriverModel)" }
         Kurulu = if (@($kurulu | Where-Object { $_ }).Count -eq 1) { "$kurulu" } else { 'Doğrulanamadı' }
-        Yeni = if ($ad -match '\s-\s(\d+(?:\.\d+){2,3})\s*$') { $Matches[1] } else { 'Başlıkta belirtilmemiş' }
+        Yeni = $hedef
         Sinif = "$($Guncelleme.DriverClass)"; Tarih = $tarih; MB = [math]::Round([double]$Guncelleme.MaxDownloadSize / 1MB, 1)
     }
 }
@@ -423,9 +455,8 @@ function Find-WuIstegeBagliSuruculer($Oturum) {
 function Get-IstegeBagliSuruculer {
     $guncellemeler = @(Find-WuIstegeBagliSuruculer (New-WuOturumu))
     if (-not $guncellemeler.Count) { return }
-    $aygitlar = try { @(Get-CimInstance Win32_PnPEntity -Filter 'Present=TRUE' -Property Name,DeviceID,HardwareID,CompatibleID -ErrorAction Stop) } catch { @() }
-    $kurulu = try { @(Get-CimInstance Win32_PnPSignedDriver -Property DeviceID,DriverVersion -ErrorAction Stop) } catch { @() }
-    foreach ($g in $guncellemeler) { ConvertTo-SurucuGuncellemesi $g $aygitlar $kurulu }
+    $envanter = Get-SurucuEnvanteri
+    foreach ($g in $guncellemeler) { ConvertTo-SurucuGuncellemesi $g $envanter.Aygitlar $envanter.Suruculer }
 }
 
 function Format-WuSurucuSonucu($Sonuc) {
@@ -444,7 +475,7 @@ function Format-WuSurucuSonucu($Sonuc) {
 function Install-IstegeBagliSuruculer {
     param([Parameter(Mandatory)][object[]]$Secilenler)
     $satirlar = @(foreach ($s in $Secilenler) {
-        [pscustomobject]@{ Id=$s.Id; Revizyon=$s.Revizyon; Ad=$s.Ad; Durum='Atlandı'; Neden=''; YenidenBaslat=$null }
+        [pscustomobject]@{ Id=$s.Id; Revizyon=$s.Revizyon; Ad=$s.Ad; AygitId=$s.AygitId; Kurulu=$s.Kurulu; Yeni=$s.Yeni; Durum='Atlandı'; Neden=''; YenidenBaslat=$null }
     })
     $sonuc = [pscustomobject]@{ Sonuclar=$satirlar; YenidenBaslat=$false }
     $durum = Get-BakimDurumu
@@ -459,6 +490,7 @@ function Install-IstegeBagliSuruculer {
     try {
         $oturum = New-WuOturumu
         $adaylar = @(Find-WuIstegeBagliSuruculer $oturum)
+        $envanter = Get-SurucuEnvanteri
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl -ErrorAction Stop
     } catch {
         $neden = "Kurulum öncesi sürücü listesi doğrulanamadı: $($_.Exception.Message)"
@@ -476,6 +508,12 @@ function Install-IstegeBagliSuruculer {
             continue
         }
         $g = $eslesen[0]
+        $aday = ConvertTo-SurucuGuncellemesi $g $envanter.Aygitlar $envanter.Suruculer
+        if ($aday.Engel) { $satir.Neden = $aday.Engel; continue }
+        if ($aday.AygitId -ne $satir.AygitId -or $aday.Kurulu -ne $satir.Kurulu -or $aday.Yeni -ne $satir.Yeni) {
+            $satir.Neden = 'Aygıt veya sürüm önizlemeden sonra değişti. Yeniden tarayın.'
+            continue
+        }
         try {
             if (-not $g.EulaAccepted) { [void]$g.AcceptEula() }
             [void]$liste.Add($g)
@@ -526,6 +564,7 @@ function Install-IstegeBagliSuruculer {
         }
         return $sonuc
     }
+    $sonEnvanter = try { Get-SurucuEnvanteri } catch { $null }
     for ($i = 0; $i -lt $kurulacak.Count; $i++) {
         $satir = $kurulacakSatirlar[$i]
         try {
@@ -545,6 +584,22 @@ function Install-IstegeBagliSuruculer {
                 4 { "Kurulum başarısız. $(Format-WuSurucuSonucu $r)" }
                 5 { "Kurulum tamamlanmadan durduruldu. $(Format-WuSurucuSonucu $r)" }
                 default { Format-WuSurucuSonucu $r }
+            }
+            if ($r.ResultCode -eq 2) {
+                $son = ConvertTo-SurucuGuncellemesi ($kurulacak.Item($i)) $sonEnvanter.Aygitlar $sonEnvanter.Suruculer
+                if ($son.AygitId -eq $satir.AygitId -and $null -ne $son.SorunKodu -and $son.SorunKodu -eq 0 -and
+                    (ConvertTo-SurucuSurumu $son.Kurulu) -eq (ConvertTo-SurucuSurumu $satir.Yeni)) {
+                    $satir.Neden = "$($son.Aygit) üzerinde $($son.Kurulu) sürümü doğrulandı."
+                } else {
+                    $satir.Durum = 'Doğrulanamadı'
+                    $satir.Neden = "Windows Update kurulumu tamamladı. Hedef sürüm $($satir.Yeni)."
+                    if (-not $sonEnvanter) { $satir.Neden += ' Kurulum sonrası aygıt bilgileri okunamadı.' }
+                    elseif ($son.AygitId -eq $satir.AygitId) {
+                        $satir.Neden += " Görünen sürüm: $($son.Kurulu)."
+                        if ($son.SorunKodu) { $satir.Neden += " Aygıt sorun kodu: $($son.SorunKodu)." }
+                    } else { $satir.Neden += ' Önizlenen aygıt bulunamadı.' }
+                    $satir.Neden += if ($sonuc.YenidenBaslat) { ' Yeniden başlattıktan sonra tarayın.' } else { ' Aygıt Yöneticisi üzerinden kontrol edin.' }
+                }
             }
         } catch {
             $satir.Durum = 'Doğrulanamadı'

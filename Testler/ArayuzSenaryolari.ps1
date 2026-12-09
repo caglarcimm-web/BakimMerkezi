@@ -317,7 +317,7 @@ try {
     Assert-Test (-not $script:Is) 'Driver install started without a selection.'
     function Install-IstegeBagliSuruculer($Secilenler) {
         $script:DriverCalls++
-        if ($Secilenler.Count -ne 2 -or $Secilenler[0].Revizyon -ne 101) { throw 'Incorrect driver selection sent.' }
+        if ($Secilenler.Count -ne 2 -or $Secilenler[0].Revizyon -ne 101 -or $Secilenler[0].AygitId -ne 'PNP-1') { throw 'Incorrect driver selection sent.' }
         [pscustomobject]@{
             YenidenBaslat=$true
             Sonuclar=@(
@@ -328,14 +328,14 @@ try {
     }
     $script:DriverCalls=0
     $drivers=@(
-        [pscustomobject]@{Id='driver-a';Revizyon=101;Ad='Display A';Uretici='OEM';Yayinci='Publisher';Aygit='Display device';Kurulu='1.2.3';Yeni='2.3.4';Tarih='01.10.2026';MB=12.5}
+        [pscustomobject]@{Id='driver-a';Revizyon=101;AygitId='PNP-1';Karsilastirma='Paket sürümü daha yeni.';Ad='Display A';Uretici='OEM';Yayinci='Publisher';Aygit='Display device';Kurulu='1.2.3';Yeni='2.3.4';Tarih='01.10.2026';MB=12.5}
         [pscustomobject]@{Id='driver-b';Revizyon=102;Ad='Display B';Uretici='OEM';Kurulu='1.0.0';Yeni='2.0.0'}
     )
     Set-SurucuTablosu $drivers
     foreach ($row in $script:SurucuTablosu.Rows) { $row['Sec']=$true }
     $script:TestConfirm=$false
     Start-SurucuKurulumu
-    Assert-Test ($script:DriverCalls -eq 0 -and $script:TestOnayMetni -match 'Display device.*Publisher' -and $script:TestOnayMetni -match '1\.2\.3.*2\.3\.4') 'Driver preview missed metadata or bypassed consent.'
+    Assert-Test ($script:DriverCalls -eq 0 -and $script:TestOnayMetni -match 'Paket sürümü daha yeni' -and $script:TestOnayMetni -match 'Display device.*Publisher' -and $script:TestOnayMetni -match '1\.2\.3.*2\.3\.4') 'Driver preview missed metadata or bypassed consent.'
     $script:TestConfirm=$true
     Start-SurucuKurulumu
     Assert-Test ($script:DriverCalls -eq 1 -and $UI.SurucuSonucPanel.Visibility -eq 'Visible' -and
