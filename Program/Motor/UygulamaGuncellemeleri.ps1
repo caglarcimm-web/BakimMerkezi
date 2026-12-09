@@ -156,7 +156,7 @@ function Invoke-UygulamaBakimi {
         Get-CimInstance -Namespace 'root\cimv2\mdm\dmmap' -ClassName 'MDM_EnterpriseModernAppManagement_AppManagement01' -ErrorAction Stop |
             Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop | Out-Null
         Tamam 'Microsoft Store güncelleme taraması başlatıldı.'
-    } catch { Uyari 'Store taraması başlatılamadı (Araçlar > Microsoft Store ile elle yapabilirsiniz).' }
+    } catch { Uyari 'Store taraması başlatılamadı. Başlat menüsünden Microsoft Store uygulamasını açıp güncellemeleri denetleyin.' }
 
     Bilgi 'Kurulu tüm uygulamalar taranıyor...'
     try {

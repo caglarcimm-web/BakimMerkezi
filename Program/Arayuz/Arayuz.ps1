@@ -345,6 +345,7 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     Update-KalintiSilDugmesi
     Update-KalintiTasimaSecimi
     Update-TemizlikSecim
+    Update-UygulamaTekrar
     Update-DiskSecim
     Update-GereksizSecim
     # Genel Bakış öneri düğmeleri (Başlat, Temizle, Yeniden başlat...) iş sürerken basılamasın
@@ -546,6 +547,7 @@ $UI.AyrintiGoster.Add_Click({
 })
 
 $UI.BtnUygulamaTara.Add_Click({     Invoke-Guvenli { Start-UygulamaTarama } })
+$UI.BtnUygulamaTekrar.Add_Click({ Invoke-Guvenli { Select-UygulamaTekrar } })
 $UI.BtnUygulamaGuncelle.Add_Click({ Invoke-Guvenli { Start-SeciliGuncelleme } })
 
 $UI.BtnAra.Add_Click({ Invoke-Guvenli { Start-ProgramArama } })
@@ -565,6 +567,7 @@ $UI.BtnKonumAc.Add_Click({
 $UI.BtnProgramKaldir.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:appsfeatures' } })
 $UI.BtnGelismisKalinti.Add_Click({ Invoke-Guvenli { Start-GelismisKalintiTarama } })
 $UI.BtnTemizlikTara.Add_Click({ Invoke-Guvenli { Start-TemizlikTarama } })
+$UI.BtnTemizlikTekrar.Add_Click({ Invoke-Guvenli { Set-TemizlikKategoriSecimi -Tekrar } })
 $UI.BtnTemizlikTum.Add_Click({ Invoke-Guvenli { Set-TemizlikKategoriSecimi } })
 $UI.BtnTemizlikSecimYok.Add_Click({ Invoke-Guvenli { $UI.TemizlikGrid.UnselectAll() } })
 $UI.BtnTemizlikUygula.Add_Click({ Invoke-Guvenli { Start-SeciliTemizlik } })

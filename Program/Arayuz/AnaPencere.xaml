@@ -955,6 +955,7 @@
                         <Expander x:Name="UygulamaSonucAyrinti" Header="Uygulamalar ve işlem nedenleri" Margin="0,6,0,0">
                             <TextBox x:Name="UygulamaSonucMetni" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="130" VerticalScrollBarVisibility="Auto"/>
                         </Expander>
+                        <Button x:Name="BtnUygulamaTekrar" Content="Yeniden denenebilenleri seç" Visibility="Collapsed" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Border>
             </Grid>
@@ -1179,6 +1180,7 @@
                                     <Expander x:Name="TemizlikSonucAyrinti" Header="Kategori sonuçları ve atlanan öğeler" Margin="0,6,0,0">
                                         <TextBox x:Name="TemizlikSonucMetni" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="130"/>
                                     </Expander>
+                                    <Button x:Name="BtnTemizlikTekrar" Content="Yeniden denenebilenleri seç" Visibility="Collapsed" Style="{StaticResource IkincilDugme}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
                                 </StackPanel>
                             </StackPanel>
                         </Grid>
