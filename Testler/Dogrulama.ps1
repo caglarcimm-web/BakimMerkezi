@@ -589,6 +589,24 @@ Write-Host 'Isolated advanced cleanup passed.'
     $sonuc = Get-UygulamaTaramaSonucu
     if ($sonuc.Durum -ne 'Tamam' -or $sonuc.Liste.Count -ne 0) { throw 'Empty successful scan was treated as a failure.' }
 }
+& (Get-Module UptodayMotoru) {
+    function Get-WinEvent {
+        [CmdletBinding()]param($FilterHashtable,$MaxEvents)
+        if ($FilterHashtable.Id -ne 101 -or $MaxEvents -ne 300) { throw 'Unexpected query.' }
+        foreach ($value in '420','200','invalid') {
+            $eventRow = [pscustomobject]@{TimeCreated=Get-Date;Ms=$value}
+            $eventRow | Add-Member ScriptMethod ToXml {
+                '<Event><EventData><Data Name="Path">C:\Apps\steam.exe</Data><Data Name="DegradationTime">' + $this.Ms + '</Data></EventData></Event>'
+            }
+            $eventRow
+        }
+    }
+    $times = Get-BaslangicGecikmeleri
+    if ($times.Count -ne 1 -or $times['C:\Apps\steam.exe'].Ms -ne 420 -or $times['D:\Apps\steam.exe']) { throw 'Startup event attribution failed.' }
+    function Get-WinEvent { throw 'Access denied' }
+    if ((Get-BaslangicGecikmeleri).Count) { throw 'Missing log reported as measured.' }
+    if ((Get-BaslangicOnerisi 'C:\Apps\steam.exe' 'Mevcut' 'Valve')[1] -notmatch 'güncellemeleri') { throw 'Missing startup consequence.' }
+}
 Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinGet, other failures and successful empty result.'
 & (Get-Module UptodayMotoru) {
     $secimler = @(
