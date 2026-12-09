@@ -609,7 +609,14 @@ Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinG
     function Get-UygulamaTaramaSonucu { [pscustomobject]@{Durum=$scanStatus;Liste=$guncel} }
     function Get-BakimDurumu {}
     function Get-BakimAdimiEngeli {}
-    function Get-WingetYolu { 'Test:\winget.exe' }
+    function Get-WingetYolu { 'winget.exe' }
+    function Start-Sleep { param($Seconds) }
+    $testVersion = '2'
+    function winget.exe {
+        $global:LASTEXITCODE = 0
+        if (($args -join ' ') -notmatch '^list --id test.ok --exact --source winget ') { throw 'Wrong verification query.' }
+        "Example   test.ok   $testVersion"
+    }
     function Invoke-Harici($Dosya,$Arguman) {
         $calls.Add(($Arguman -join ' '))
         switch ($Arguman[2]) {
@@ -623,6 +630,25 @@ Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinG
     if ($calls.Count -ne 3 -or $calls[0] -notmatch '--source winget --version 2$') { throw 'Previewed source and version were not passed to WinGet.' }
     if ($r[0].Durum -ne 'Güncellendi' -or $r[1].Durum -ne 'Başarısız' -or -not $r[1].YenidenDenenebilir -or
         $r[2].Durum -ne 'Atlandı' -or $r[2].YenidenDenenebilir -or $r[3].Durum -ne 'Güncelleme yok') { throw 'Application outcome or retry classification failed.' }
+    foreach ($testVersion in '1','Unknown','2…') {
+        $r = Invoke-SeciliUygulamaGuncellemeleri @($secimler[0])
+        if ($r.Durum -ne 'Doğrulanamadı' -or $r.Neden -notmatch 'yeniden tarayın') { throw 'Unverified install reported as updated.' }
+    }
+    $testVersion = '2'
+    $calls.Clear()
+    $testCodes = [Collections.Generic.Queue[int]]::new()
+    function Invoke-Harici($Dosya,$Arguman) { $calls.Add($Arguman[2]); $testCodes.Dequeue() }
+    $testCodes.Enqueue(0x8A150102)
+    $testCodes.Enqueue(0)
+    $r = Invoke-SeciliUygulamaGuncellemeleri @($secimler[0])
+    if ($calls.Count -ne 2 -or $r.Durum -ne 'Güncellendi') { throw 'Busy installer retry failed.' }
+    $testCodes.Enqueue(0x8A15010A)
+    $r = Invoke-SeciliUygulamaGuncellemeleri @($secimler[0])
+    if ($r.Durum -ne 'Atlandı' -or -not $script:YenidenBaslatGerekli -or $r.YenidenDenenebilir) { throw 'Pending restart missed.' }
+    $script:YenidenBaslatGerekli = $false
+    $testCodes.Enqueue(0x8A150105)
+    $r = Invoke-SeciliUygulamaGuncellemeleri @($secimler[0])
+    if ($r.Neden -notmatch 'boş alan') { throw 'Disk error missed.' }
     $calls.Clear()
     $scanStatus = 'Baglanti'
     $r = @(Invoke-SeciliUygulamaGuncellemeleri $secimler)

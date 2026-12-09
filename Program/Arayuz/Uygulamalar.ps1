@@ -110,8 +110,10 @@ function Start-SeciliGuncelleme {
         Complete-UygulamaTarama $Sync.Sonuc.Tarama -Secimsiz
         $guncellenen = @($sonuclar | Where-Object Durum -eq 'Güncellendi').Count
         $basarisiz = @($sonuclar | Where-Object Durum -eq 'Başarısız').Count
-        $atlanan = $sonuclar.Count - $guncellenen - $basarisiz
+        $belirsiz = @($sonuclar | Where-Object Durum -eq 'Doğrulanamadı').Count
+        $atlanan = $sonuclar.Count - $guncellenen - $basarisiz - $belirsiz
         $UI.UygulamaSonucOzet.Text = "$guncellenen güncellendi · $atlanan atlandı · $basarisiz başarısız"
+        if ($belirsiz) { $UI.UygulamaSonucOzet.Text += " · $belirsiz doğrulanamadı" }
         $UI.UygulamaSonucMetni.Text = @(
             foreach ($s in $sonuclar) {
                 "$($s.Ad) · $($s.Kurulu) → $($s.Yeni) · $($s.Durum)"
