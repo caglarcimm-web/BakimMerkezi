@@ -49,6 +49,12 @@ Son tarama %LOCALAPPDATA%\Uptoday\GuncellemeTaramasi\SonTarama.json dosyasına y
 
 Son 30 görev çalışmasının raporu %ProgramData%\Uptoday\WindowsGuncellemeleri klasöründe saklanır. Raporda paketlerin sonucu, Windows Update kodları ve yeniden başlatma gereksinimi görünür. Otomatik kurulumu kapatmak için Görev Zamanlayıcı'da **Uptoday Windows Yamalari** görevini devre dışı bırakabilirsiniz. Dört kaynaklı tarama ayrı görev olarak çalışmaya devam eder.
 
+### Sessiz Microsoft Store güncellemeleri
+
+**Uptoday Microsoft Store** görevi, kullanıcı oturum açtıktan iki dakika sonra eşleşen Store paketlerini arar. Uygun paketleri oturum açan kullanıcı adına, yönetici izni istemeden işleme alır. Sabitlenmiş, sürümü doğrulanamayan veya etkileşim gerektiren paketler atlanır. Store kataloğundaki Win32 yükleyicileri bu görevin kapsamı dışındadır.
+
+Son 30 çalışmanın kaydı %LOCALAPPDATA%\Uptoday\StoreGuncellemeleri klasöründedir. Her aday için önceki ve hedef sürüm, doğrulanabilen yeni sürüm ve işlem sonucu kaydedilir. WinGet'in eşleştiremediği veya listesinde göstermediği uygulamalar rapora girmez. Görevi Windows Görev Zamanlayıcı'dan devre dışı bırakabilirsiniz.
+
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.

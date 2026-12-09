@@ -48,6 +48,13 @@ function Invoke-TestSetup {
         $yama.Triggers[0].Delay -ne 'PT5M' -or $yama.Principal.UserId -notin 'SYSTEM','S-1-5-18') {
         throw 'Windows yama görevinin eylemi, açılış tetikleyicisi veya hesabı yanlış.'
     }
+    $store = Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store'
+    if ($store.Actions.Count -ne 1 -or $store.Actions[0].Execute -ine (Join-Path $hedef 'Uptoday.exe') -or
+        $store.Actions[0].Arguments -ne '-SessizStore' -or
+        $store.Triggers.Count -ne 1 -or $store.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or
+        $store.Triggers[0].Delay -ne 'PT2M' -or $store.Principal.RunLevel -ne 'Limited') {
+        throw 'Microsoft Store görevinin eylemi, oturum tetikleyicisi veya yetkisi yanlış.'
+    }
     $shell=New-Object -ComObject WScript.Shell
     $exe=Join-Path $hedef 'Uptoday.exe'
     foreach ($folder in 'CommonPrograms','CommonDesktopDirectory') {
@@ -67,12 +74,16 @@ $marker=Join-Path $veri 'CI-settings-preservation.txt'
 [IO.File]::WriteAllText($marker,'preserve')
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi' | Out-Null
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Windows Yamalari' | Out-Null
+Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store' | Out-Null
 Invoke-TestSetup
 if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi').State -ne 'Disabled') {
     throw 'Yeniden kurulum kullanıcının devre dışı bıraktığı görevi açtı.'
 }
 if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Windows Yamalari').State -ne 'Disabled') {
     throw 'Yeniden kurulum devre dışı bırakılan Windows yama görevini açtı.'
+}
+if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store').State -ne 'Disabled') {
+    throw 'Yeniden kurulum devre dışı bırakılan Microsoft Store görevini açtı.'
 }
 if ([IO.File]::ReadAllText($marker) -ne 'preserve') { throw 'Reinstall did not preserve data.' }
 Write-Host 'Installer reinstall and data preservation passed.'
