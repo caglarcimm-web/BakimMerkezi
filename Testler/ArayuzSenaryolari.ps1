@@ -323,7 +323,7 @@ try {
     Assert-Test (-not $script:Is) 'Driver install started without a selection.'
     function Install-IstegeBagliSuruculer($Secilenler) {
         $script:DriverCalls++
-        if ($Secilenler.Count -ne 2 -or $Secilenler[0].Revizyon -ne 101) { throw 'Incorrect driver selection sent.' }
+        if ($Secilenler.Count -ne 2 -or $Secilenler[0].Revizyon -ne 101 -or $Secilenler[0].AygitId -ne 'PNP-1') { throw 'Incorrect driver selection sent.' }
         [pscustomobject]@{
             YenidenBaslat=$true
             Sonuclar=@(
@@ -334,14 +334,19 @@ try {
     }
     $script:DriverCalls=0
     $drivers=@(
-        [pscustomobject]@{Id='driver-a';Revizyon=101;Ad='Display A';Uretici='OEM';Yayinci='Publisher';Aygit='Display device';Kurulu='1.2.3';Yeni='2.3.4';Tarih='01.10.2026';MB=12.5}
+        [pscustomobject]@{Id='driver-a';Revizyon=101;AygitId='PNP-1';Karsilastirma='Paket sürümü daha yeni.';Ad='Display A';Uretici='OEM';Yayinci='Publisher';Aygit='Display device';Kurulu='1.2.3';Yeni='2.3.4';Tarih='01.10.2026';MB=12.5}
         [pscustomobject]@{Id='driver-b';Revizyon=102;Ad='Display B';Uretici='OEM';Kurulu='1.0.0';Yeni='2.0.0'}
     )
     Set-SurucuTablosu $drivers
     foreach ($row in $script:SurucuTablosu.Rows) { $row['Sec']=$true }
+    $script:SurucuTablosu.Rows[1]['AygitId']='PNP-1'
+    $script:TestConfirm=$true
+    Start-SurucuKurulumu
+    Assert-Test ($script:DriverCalls -eq 0) 'Conflicting driver packages reached installation.'
+    $script:SurucuTablosu.Rows[1]['AygitId']='PNP-2'
     $script:TestConfirm=$false
     Start-SurucuKurulumu
-    Assert-Test ($script:DriverCalls -eq 0 -and $script:TestOnayMetni -match 'Display device.*Publisher' -and $script:TestOnayMetni -match '1\.2\.3.*2\.3\.4') 'Driver preview missed metadata or bypassed consent.'
+    Assert-Test ($script:DriverCalls -eq 0 -and $script:TestOnayMetni -match 'Paket sürümü daha yeni' -and $script:TestOnayMetni -match 'Display device.*Publisher' -and $script:TestOnayMetni -match '1\.2\.3.*2\.3\.4') 'Driver preview missed metadata or bypassed consent.'
     $script:TestConfirm=$true
     Start-SurucuKurulumu
     Assert-Test ($script:DriverCalls -eq 1 -and $UI.SurucuSonucPanel.Visibility -eq 'Visible' -and
@@ -353,6 +358,22 @@ try {
     Assert-Test ($UI.SurucuGrid.Items.Count -eq 0 -and $UI.SurucuOzet.Text -match 'yok') 'Empty driver list failed.'
     Set-SurucuUreticisi ([pscustomobject]@{Ad='Dell';Model='XPS 13';Kaynak='Sistem';Sanal=$false;Arac='Dell Command | Update';Adres='https://www.dell.com/support/home'})
     Assert-Test ($UI.BtnSurucuUretici.Visibility -eq 'Visible' -and $UI.SurucuUreticiMetni.Text -match 'Dell XPS 13') 'Manufacturer tool missing.'
+    function Open-Adres($Adres) { $script:TestAracHedefi = $Adres }
+    $gpu = [pscustomobject]@{ PNPClass='Display'; DeviceID='PCI\VEN_10DE&DEV_1234' }
+    $apps = @([pscustomobject]@{Name='NVIDIA App'; AppID='com.nvidia.nvapp'})
+    $tools = @(Get-SurucuAraclari $null 'GenuineIntel' @($gpu,$gpu) $apps)
+    Set-SurucuUreticisi $null $tools
+    $items = $UI.BtnSurucuUretici.ContextMenu.Items
+    if ($items.Count -ne 2 -or $items[0].Tag -notlike 'https://www.intel.com/*') { throw 'Wrong hybrid tools.' }
+    $items[1].RaiseEvent([System.Windows.RoutedEventArgs]::new([Windows.Controls.MenuItem]::ClickEvent))
+    Assert-Test ($script:TestAracHedefi -eq 'shell:AppsFolder\com.nvidia.nvapp') 'Wrong installed app target.'
+    foreach ($brand in 'HP','Lenovo','ASUS','Dell') {
+        $oem = [pscustomobject]@{ Ad=$brand; Kaynak='Sistem' }
+        $options = @(Get-SurucuAraclari $oem 'AuthenticAMD' @() $apps)
+        Assert-Test ($options.Count -eq 2 -and $options[0].Hedef -like "https://*.$brand.com/*" -and $options[1].Hedef -like 'https://www.amd.com/*') 'Incorrect OEM or AMD tool.'
+    }
+    $vm = [pscustomobject]@{ Sanal=$true }
+    Assert-Test (@(Get-SurucuAraclari $vm 'GenuineIntel' @($gpu) $apps).Count -eq 0) 'VM offered hardware tools.'
     Set-SurucuUreticisi $null
     Assert-Test ($UI.BtnSurucuUretici.Visibility -eq 'Collapsed') 'Unknown manufacturer showed a tool button.'
     $script:TestConfirm=$false

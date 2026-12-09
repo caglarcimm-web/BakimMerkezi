@@ -184,6 +184,13 @@ function Get-SistemOzeti {
         } catch {}
     }
 
+    $surucuUreticisi = try { Get-SurucuUreticisi -Sistem $cs } catch { $null }
+    $aygitlar = try {
+        @(Get-CimInstance Win32_PnPEntity -Filter "Present=TRUE AND (PNPClass='Display' OR PNPClass='Net')" -Property DeviceID,PNPClass -ErrorAction Stop)
+    } catch { @() }
+    $uygulamalar = try { @(Get-StartApps -ErrorAction Stop) } catch { @() }
+    $surucuAraclari = @(Get-SurucuAraclari $surucuUreticisi $cpu.Manufacturer $aygitlar $uygulamalar)
+
     $ekranKartlari = @(Get-CimInstance Win32_VideoController | ForEach-Object {
         $tarih = if ($_.DriverDate) { $_.DriverDate.ToString('dd.MM.yyyy') } else { '?' }
         "$("$($_.Name)".Trim()) (sürücü $tarih)"
@@ -202,7 +209,8 @@ function Get-SistemOzeti {
         Derleme        = $derleme
         Islemci        = "$($cpu.Name)".Trim()
         IslemciUretici = "$($cpu.Manufacturer)"
-        SurucuUreticisi = $(try { Get-SurucuUreticisi -Sistem $cs } catch { $null })
+        SurucuUreticisi = $surucuUreticisi
+        SurucuAraclari = $surucuAraclari
         RamGB          = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
         RamKullanim    = $(if ($null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) { [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100) } else { $null })
         EkranKartlari  = $ekranKartlari

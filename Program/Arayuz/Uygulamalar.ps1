@@ -131,7 +131,7 @@ function Start-SeciliGuncelleme {
 $script:SurucuTablosu = $null
 $script:SurucuTaramaGuncel = $false
 
-function Set-SurucuUreticisi($Uretici) {
+function Set-SurucuUreticisi($Uretici, $Araclar) {
     $UI.SurucuUreticiMetni.Text = if (-not $Uretici) { 'Bilgisayar üreticisi doğrulanamadı; model uyumlu sürücüler için bilgisayarın ya da anakartın üreticisinin destek sayfasına bakın.' }
         elseif ($Uretici.Sanal) { 'Sanal makine: üretici sürücüsü gerekmez.' }
         else {
@@ -139,24 +139,42 @@ function Set-SurucuUreticisi($Uretici) {
             $arac = if ($Uretici.Arac) { $Uretici.Arac } else { 'üreticinin destek sayfası' }
             "$tur üreticisi: $("$($Uretici.Ad) $($Uretici.Model)".Trim()) · Model uyumlu sürücüler için: $arac"
         }
-    $UI.BtnSurucuUretici.Tag = if ($Uretici) { $Uretici.Adres }
-    $UI.BtnSurucuUretici.Visibility = if ($UI.BtnSurucuUretici.Tag) { 'Visible' } else { 'Collapsed' }
+    $dugme = $UI.BtnSurucuUretici
+    $menu = [Windows.Controls.ContextMenu]::new()
+    $menu.PlacementTarget = $dugme
+    $menu.Placement = 'Bottom'
+    if ($Uretici.Adres) {
+        $Araclar = @($Araclar) + @([pscustomobject]@{ Ad="$($Uretici.Ad) · Model desteği"; Hedef=$Uretici.Adres })
+    }
+    foreach ($arac in $Araclar) {
+        if (-not $arac.Hedef) { continue }
+        $oge = [Windows.Controls.MenuItem]::new()
+        $oge.Header = $arac.Ad
+        $oge.Tag = $arac.Hedef
+        $oge.Add_Click({
+            $hedef = $this.Tag
+            Invoke-Guvenli { Open-Adres $hedef }
+        })
+        [void]$menu.Items.Add($oge)
+    }
+    $dugme.ContextMenu = $menu
+    $dugme.Visibility = if ($menu.Items.Count) { 'Visible' } else { 'Collapsed' }
 }
 
 function Set-SurucuTablosu($Liste) {
     $t = New-Object System.Data.DataTable
     [void]$t.Columns.Add('Sec', [bool])
-    foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon') { [void]$t.Columns.Add($k, [string]) }
+    foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma', 'PaketTuru') { [void]$t.Columns.Add($k, [string]) }
     foreach ($s in @($Liste | Where-Object { $_ } | Sort-Object Uretici, Ad)) {
         $r = $t.NewRow()
         $r['Sec'] = $false   # sürücüler hiçbir zaman kendiliğinden seçilmez
-        foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon') { $r[$k] = "$($s.$k)" }
+        foreach ($k in 'Ad', 'Uretici', 'Yayinci', 'Aygit', 'Kurulu', 'Yeni', 'Sinif', 'Tarih', 'MB', 'Id', 'Revizyon', 'AygitId', 'Karsilastirma', 'PaketTuru') { $r[$k] = "$($s.$k)" }
         $t.Rows.Add($r)
     }
     $script:SurucuTablosu = $t
     $script:SurucuTaramaGuncel = $true
     $UI.SurucuGrid.ItemsSource = $t.DefaultView
-    $UI.SurucuOzet.Text = if ($t.Rows.Count -eq 0) { 'Windows Update''te isteğe bağlı sürücü güncellemesi yok.' } else { "$($t.Rows.Count) isteğe bağlı sürücü bulundu. Kurmak istediklerinizi işaretleyin." }
+    $UI.SurucuOzet.Text = if ($t.Rows.Count -eq 0) { 'Windows Update''te uygulanabilir sürücü paketi yok.' } else { "$($t.Rows.Count) sürücü paketi bulundu. Kurmak istediklerinizi işaretleyin." }
 }
 
 function Start-SurucuTarama {
@@ -179,20 +197,28 @@ function Start-SurucuKurulumu {
     $secili = @($script:SurucuTablosu.Rows | Where-Object { $_['Sec'] -eq $true } | ForEach-Object {
         [pscustomobject]@{
             Id=$_['Id']; Revizyon=[int]$_['Revizyon']; Ad=$_['Ad']; Aygit=$_['Aygit']; Uretici=$_['Uretici']
+            AygitId=$_['AygitId']; PaketTuru=$_['PaketTuru']; Karsilastirma=$_['Karsilastirma']
             Yayinci=$_['Yayinci']; Kurulu=$_['Kurulu']; Yeni=$_['Yeni']; Tarih=$_['Tarih']; MB=$_['MB']
         }
     })
     if ($secili.Count -eq 0) { Show-Kutu 'Kurulacak sürücü seçmediniz.' 'Warning'; return }
 
+    $cakisma = $secili | Where-Object AygitId | Group-Object AygitId | Where-Object Count -gt 1
+    if ($cakisma) {
+        Show-Kutu 'Aynı aygıt için birden fazla paket seçtiniz. Her aygıt için bir paket seçin.' 'Warning'
+        return
+    }
     $onizleme = @(foreach ($s in $secili) {
         "• $($s.Ad)"
         $aygit = if ($s.Aygit) { $s.Aygit } else { 'Doğrulanamadı' }
         $yayinci = if ($s.Yayinci) { $s.Yayinci } elseif ($s.Uretici) { $s.Uretici } else { 'Doğrulanamadı' }
         "  Aygıt: $aygit · Yayıncı/üretici: $yayinci"
         "  Kurulu sürüm: $($s.Kurulu) · Başlıktaki paket sürümü: $($s.Yeni)"
+        if ($s.PaketTuru) { "  Paket: $($s.PaketTuru)" }
+        if ($s.Karsilastirma) { "  $($s.Karsilastirma)" }
         if ($s.Tarih) { "  Sürücü tarihi: $($s.Tarih) · $($s.MB) MB" }
     }) -join "`n"
-    $onay = "Windows Update üzerinden $($secili.Count) isteğe bağlı paket seçildi.`n`n$onizleme`n`nKurulumdan önce paketler yeniden doğrulanır ve geri yükleme noktası oluşturulmaya çalışılır. Ekran kısa süre kararabilir veya yeniden başlatma gerekebilir. Devam edilsin mi?"
+    $onay = "Windows Update üzerinden $($secili.Count) sürücü paketi seçildi.`n`n$onizleme`n`nKurulumdan önce paketler yeniden doğrulanır ve geri yükleme noktası oluşturulmaya çalışılır. Ekran kısa süre kararabilir veya yeniden başlatma gerekebilir. Devam edilsin mi?"
     if (-not (Confirm-Kutu $onay)) { return }
 
     $script:SurucuTaramaGuncel = $false
@@ -235,4 +261,4 @@ function Start-SurucuKurulumu {
 
 $UI.BtnSurucuTara.Add_Click({ Invoke-Guvenli { Start-SurucuTarama } })
 $UI.BtnSurucuKur.Add_Click({ Invoke-Guvenli { Start-SurucuKurulumu } })
-$UI.BtnSurucuUretici.Add_Click({ Invoke-Guvenli { if ($UI.BtnSurucuUretici.Tag) { Open-Adres "$($UI.BtnSurucuUretici.Tag)" } } })
+$UI.BtnSurucuUretici.Add_Click({ Invoke-Guvenli { $UI.BtnSurucuUretici.ContextMenu.IsOpen = $true } })

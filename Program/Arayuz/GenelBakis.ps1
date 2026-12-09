@@ -178,7 +178,7 @@ function Update-GenelBakis($o) {
     $UI.BilgiIslemci.Text    = $o.Islemci
     $UI.BilgiBellek.Text     = if ($null -ne $o.RamKullanim) { "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda" } else { "$($o.RamGB) GB · kullanım doğrulanamadı" }
     $UI.BilgiEkranKarti.Text = (@($o.EkranKartlari) -join "`n")
-    Set-SurucuUreticisi $o.SurucuUreticisi
+    Set-SurucuUreticisi $o.SurucuUreticisi $o.SurucuAraclari
     $UI.BilgiAcikKalma.Text  = "$($o.AcikGun) gün $($o.AcikSaat) saat önce"
 
 
