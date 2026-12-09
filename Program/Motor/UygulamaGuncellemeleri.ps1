@@ -29,7 +29,14 @@ function Get-UygulamaGuncellemeleri {
 
 # Yedek yöntem: "winget upgrade" tablosunu sütun başlıklarının konumuna göre okur
 function Get-WingetTablosu {
-    $satirlar = @(& (Get-WingetYolu) upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { "$_" })
+    param([ValidateSet('msstore','winget')][string]$Kaynak)
+    $yol = Get-WingetYolu
+    if (-not $yol) { throw 'WinGet (Uygulama Yükleyicisi) bulunamadı.' }
+    # Kimlik veya --all verilmeden upgrade komutu yalnızca adayları listeler.
+    $argumanlar = @('upgrade', '--disable-interactivity')
+    if ($Kaynak) { $argumanlar += @('--source', $Kaynak) }
+    else { $argumanlar += '--accept-source-agreements' }
+    $satirlar = @(& $yol @argumanlar 2>$null | ForEach-Object { "$_" })
     $kod = $LASTEXITCODE
     if ($kod -eq $script:WingetGuncelYok) { return @() }
     if ($kod -ne 0) { throw [ComponentModel.Win32Exception]::new($kod, "winget taraması başarısız (kod $kod).") }
@@ -51,10 +58,15 @@ function Get-WingetTablosu {
         if (-not $s.Trim()) { break }   # tablo boş satırda biter; sonrası özet ve "açık hedefleme gerekenler" bölümü
         if ($s.Length -le $pAv -or $s -match '^-+\s*$') { continue }
         $id = $s.Substring($pId, $pVer - $pId).Trim()
-        if (-not $id -or $id.Contains(' ') -or $id.EndsWith([string][char]0x2026)) { continue }
+        if (-not $id -or $id.Contains(' ') -or $id.EndsWith([string][char]0x2026)) {
+            if ($Kaynak) { throw 'WinGet çıktısında bazı paket kimlikleri okunamadı.' }
+            continue
+        }
         $yeni = if ($pSrc -gt 0 -and $s.Length -gt $pSrc) { $s.Substring($pAv, $pSrc - $pAv).Trim() } else { $s.Substring($pAv).Trim() }
-        $kaynak = if ($pSrc -gt 0 -and $s.Length -gt $pSrc) { $s.Substring($pSrc).Trim() } else { '' }
-        [pscustomobject]@{ Id = $id; Ad = $s.Substring($pAd, $pId - $pAd).Trim(); Kurulu = $s.Substring($pVer, $pAv - $pVer).Trim(); Yeni = $yeni; Kaynak = $kaynak }
+        $paketKaynagi = if ($Kaynak) { $Kaynak }
+            elseif ($pSrc -gt 0 -and $s.Length -gt $pSrc) { $s.Substring($pSrc).Trim() }
+            else { '' }
+        [pscustomobject]@{ Id = $id; Ad = $s.Substring($pAd, $pId - $pAd).Trim(); Kurulu = $s.Substring($pVer, $pAv - $pVer).Trim(); Yeni = $yeni; Kaynak = $paketKaynagi }
     }
 }
 

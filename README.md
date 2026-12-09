@@ -37,6 +37,12 @@ Kurulu program yeni sürümleri kendisi bulur ve "Şimdi güncelle" ile kurar; a
 Zip ile kurulum da desteklenir: zip'i çıkarıp `Kur.cmd`'yi çalıştırın.
 Ayrıntılar: [OKUBENI.txt](OKUBENI.txt)
 
+### Sessiz güncelleme taraması
+
+Kurulan Uptoday, oturum açıldıktan bir dakika sonra **Uptoday Guncelleme Taramasi** adlı görevle Windows Update, Microsoft Store, sürücüler ve kurulu programları arka planda kontrol eder. Görev, haftalık bakımdan bağımsızdır ve paket kurmaz ya da bilgisayarı yeniden başlatmaz. Taşınabilir kullanımda görev eklenmez.
+
+Son tarama %LOCALAPPDATA%\Uptoday\GuncellemeTaramasi\SonTarama.json dosyasına yazılır. Rapor her kaynağın kapsamını, adaylarını ve tamamlanamadıysa nedenini gösterir. Store ve program taramaları WinGet'in eşleştirebildiği paketleri, sürücü taraması Windows Update kataloğunu kapsar. Görevi Windows Görev Zamanlayıcı'dan devre dışı bırakabilirsiniz.
+
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.

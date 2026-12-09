@@ -56,6 +56,37 @@ function Remove-HaftalikBakim {
     foreach ($g in $script:GorevAdi, 'Bilgisayar Bakim Araci') { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction SilentlyContinue }
 }
 
+function Set-SessizGuncellemeGorevi {
+    param([string]$GorevAdi = 'Uptoday Guncelleme Taramasi', [switch]$DevreDisi)
+    $kurulum = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Uptoday'
+    $exe = Join-Path $kurulum 'Uptoday.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Uptoday başlatıcısı bulunamadı.' }
+
+    $eylem = New-ScheduledTaskAction -Execute $exe -Argument '-SessizGuncelleme' -WorkingDirectory $kurulum
+    $tetik = New-ScheduledTaskTrigger -AtLogOn
+    $tetik.Delay = 'PT1M'
+    $ayarlar = @{
+        AllowStartIfOnBatteries = $true
+        DontStopIfGoingOnBatteries = $true
+        MultipleInstances = 'IgnoreNew'
+        ExecutionTimeLimit = New-TimeSpan -Minutes 20
+        Disable = $DevreDisi
+    }
+    $ayar = New-ScheduledTaskSettingsSet @ayarlar
+    # WinGet ve Store oturum açan kullanıcının paketlerini görür.
+    $kim = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
+    $gorev = @{
+        TaskPath = '\'
+        TaskName = $GorevAdi
+        Action = $eylem
+        Trigger = $tetik
+        Settings = $ayar
+        Principal = $kim
+        Description = 'Uptoday - oturum açıldığında yalnızca güncelleme taraması'
+    }
+    Register-ScheduledTask @gorev -Force -ErrorAction Stop | Out-Null
+}
+
 # --- Windows bildirimi (otomatik bakım bitince) ------------------------------------------
 function Show-WindowsBildirimi {
     param([string]$Baslik, [string]$Metin)
