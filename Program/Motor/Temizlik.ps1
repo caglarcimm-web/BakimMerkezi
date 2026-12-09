@@ -19,6 +19,8 @@ function Get-AtlamaNedeni([System.Management.Automation.ErrorRecord]$Hata, [stri
 }
 
 function Format-Boyut([double]$Bayt) {
+    if ($Bayt -lt 1KB) { return ('{0:N0} B' -f $Bayt) }
+    if ($Bayt -lt 1MB) { return ('{0:N1} KB' -f ($Bayt / 1KB)) }
     if ($Bayt -ge 1GB) { '{0:N1} GB' -f ($Bayt / 1GB) } else { '{0:N1} MB' -f ($Bayt / 1MB) }
 }
 
@@ -42,13 +44,13 @@ function Get-TarayiciOnbellekleri {
             @(Get-ChildItem -LiteralPath $t.Kok -Directory -Force -ErrorAction SilentlyContinue |
                 Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' -or $_.Name -eq 'Guest Profile' } | ForEach-Object FullName)
         }
-        $kokler = @(foreach ($p in $profiller) { foreach ($a in 'Cache', 'Code Cache', 'GPUCache') { Join-Path $p $a } }) +
+        $kokler = @(foreach ($p in $profiller) { foreach ($a in 'Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache') { Join-Path $p $a } }) +
                   @(foreach ($a in 'ShaderCache', 'GrShaderCache', 'GraphiteDawnCache') { Join-Path $t.Kok $a })
         @{ Kod = "Tarayici$($t.Kod)"; Ad = "$($t.Ad) önbelleği"; Aciklama = 'Sitelerden indirilmiş geçici dosyalar. Şifreler, geçmiş ve oturumlar silinmez.'; Kokler = $kokler; Gun = 0; Surec = $t.Surec; Otomatik = $false }
     }
     $ff = "$la\Mozilla\Firefox\Profiles"
     if ([IO.Directory]::Exists($ff)) {
-        $kokler = @(Get-ChildItem -LiteralPath $ff -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'cache2' })
+        $kokler = @(Get-ChildItem -LiteralPath $ff -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'cache2'; Join-Path $_.FullName 'startupCache' })
         @{ Kod = 'TarayiciFirefox'; Ad = 'Mozilla Firefox önbelleği'; Aciklama = 'Sitelerden indirilmiş geçici dosyalar. Şifreler, geçmiş ve oturumlar silinmez.'; Kokler = $kokler; Gun = 0; Surec = 'firefox'; Otomatik = $false }
     }
 }
@@ -77,6 +79,16 @@ function Get-TemizlikKategorileri {
     )
 }
 
+function Test-TemizlikYolu([IO.FileSystemInfo]$Oge) {
+    $yasak = [IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline
+    $d = if ($Oge -is [IO.DirectoryInfo]) { $Oge } else { $Oge.Directory }
+    while ($d) {
+        if ([IO.File]::GetAttributes($d.FullName) -band $yasak) { return $false }
+        $d = $d.Parent
+    }
+    return $true
+}
+
 # Kategorinin klasörlerini gezer; -Sil verilirse uygun dosyaları kilitli tutamaçla siler.
 # Bağlantılara (junction/symlink) girilmez; kullanımda, salt okunur ya da sistem dosyaları atlanır.
 function Invoke-TemizlikTaramasi {
@@ -90,8 +102,18 @@ function Invoke-TemizlikTaramasi {
     $yasak = [IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline
     if ($Sil) { Initialize-GuvenliSilme }
     # -cmatch: tr-TR'de büyük/küçük harf duyarsız [A-Z] aralığı güvenilmez
+    $kokler = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($k in @($Kategori.Kokler | Where-Object { "$_" -cmatch '^[A-Za-z]:\\.' })) {
-        try { $oge = Get-Item -LiteralPath $k -Force -ErrorAction Stop; if (-not ($oge.Attributes -band $yasak)) { $yigin.Push($oge) } } catch {
+        try {
+            $oge = Get-Item -LiteralPath $k -Force -ErrorAction Stop
+            if (-not $kokler.Add($oge.FullName.TrimEnd('\'))) { continue }
+            if (($oge.Attributes -band $yasak) -or -not (Test-TemizlikYolu $oge)) {
+                $kismi = $true
+                Add-AtlananKayit $atlananlar $k 'Bağlantılı veya çevrimdışı konum atlandı.'
+                continue
+            }
+            $yigin.Push($oge)
+        } catch {
             if ($_.CategoryInfo.Category -ne 'ObjectNotFound') {
                 $kismi = $true
                 Add-AtlananKayit $atlananlar $k (Get-AtlamaNedeni $_ 'Konum okunamadı.')
@@ -109,7 +131,11 @@ function Invoke-TemizlikTaramasi {
             }
         } else { @($oge) }
         foreach ($f in $dosyalar) {
-            if ($f.Attributes -band $yasak) { continue }
+            if ($f.Attributes -band $yasak) {
+                if ($Kategori.Tur) { $kismi = $true }
+                Add-AtlananKayit $atlananlar $f.FullName 'Bağlantılı veya çevrimdışı öğe atlandı.'
+                continue
+            }
             if ($Kategori.Kod -eq 'GeriDonusum' -and $f.Name -eq 'desktop.ini') { continue }   # Windows'un kutu klasörü ayarı, çöp değil
             if ($f -is [IO.DirectoryInfo]) { $yigin.Push($f); $klasorler.Add($f); continue }
             if ($f.LastWriteTimeUtc -gt $esik -or -not ($desen | Where-Object { $f.Name -like $_ })) { continue }
@@ -118,6 +144,11 @@ function Invoke-TemizlikTaramasi {
                 Add-AtlananKayit $atlananlar $Kategori.Ad 'Dosya tarama sınırına ulaşıldı.'
                 $yigin.Clear()
                 break
+            }
+            if (-not $Kategori.Tur -and ($f.Attributes -band ([IO.FileAttributes]::ReadOnly -bor [IO.FileAttributes]::System))) {
+                $atlanan++
+                Add-AtlananKayit $atlananlar $f.FullName 'Dosya salt okunur veya koruma altında.'
+                continue
             }
             if (-not $Sil) { $bayt += $f.Length; $sayi++; continue }
             try {
@@ -151,7 +182,7 @@ function Invoke-TemizlikTaramasi {
             $d = $klasorler[$i]
             # Tarama anındaki tarih kullanılır; dosya silmek klasörün tarihini yeniler. Delete($false) yalnızca boş klasörü siler.
             if ($d.LastWriteTimeUtc -ge $klasorEsik) { continue }
-            try { if (-not ([IO.File]::GetAttributes($d.FullName) -band $yasak)) { [IO.Directory]::Delete($d.FullName, $false) } } catch {}
+            try { if (Test-TemizlikYolu $d) { [IO.Directory]::Delete($d.FullName, $false) } } catch {}
         }
     }
     [pscustomobject]@{ Bayt = $bayt; Sayi = $sayi; Atlanan = $atlanan; Kismi = $kismi; Atlananlar = $atlananlar.ToArray(); YenidenDenenebilir = $tekrar }
@@ -167,6 +198,12 @@ function Invoke-TemizlikKategorisi {
     if (Test-SurecCalisiyor $Kategori.Surec) { $durum = 'Tarayıcı açık (arka planda çalışıyor olabilir); temizlemek için kapatın.' }
     $olcum = Invoke-TemizlikTaramasi $Kategori
     $sonuc = $olcum
+    if ($Sil -and $Kategori.Tur -and $olcum.Kismi) {
+        $durum = 'Tarama eksik olduğu için toplu temizlik ertelendi. Yeniden tarayın.'
+    }
+    if ($Sil -and -not $durum -and $Kategori.Surec -and (Test-SurecCalisiyor $Kategori.Surec)) {
+        $durum = 'Tarayıcı tarama sırasında açıldı. Kapatıp yeniden deneyin.'
+    }
     if ($Sil -and -not $durum -and $olcum.Sayi -gt 0) {
         switch ("$($Kategori.Tur)") {
             'GeriDonusum' {
@@ -218,8 +255,8 @@ function Invoke-TemizlikKategorisi {
             $kalan = Invoke-TemizlikTaramasi $Kategori
             $kismi = $olcum.Kismi -or $kalan.Kismi
             $sonuc = [pscustomobject]@{
-                Bayt = if ($kismi) { 0 } else { [math]::Max(0, $olcum.Bayt - $kalan.Bayt) }
-                Sayi = if ($kismi) { 0 } else { [math]::Max(0, $olcum.Sayi - $kalan.Sayi) }
+                Bayt = if ($kismi) { 0 } else { [math]::Max([long]0, $olcum.Bayt - $kalan.Bayt) }
+                Sayi = if ($kismi) { 0 } else { [math]::Max([long]0, $olcum.Sayi - $kalan.Sayi) }
                 Atlanan = $kalan.Sayi
                 YenidenDenenebilir = [bool]$kalan.Sayi
                 Kismi = $kismi
@@ -229,7 +266,7 @@ function Invoke-TemizlikKategorisi {
         }
     }
     if (-not $sonuc -or ($Sil -and $sonuc -eq $olcum)) {
-        $sonuc = [pscustomobject]@{ Bayt = 0; Sayi = 0; Atlanan = $olcum.Sayi; YenidenDenenebilir = [bool]$olcum.Sayi; Kismi = $olcum.Kismi; Atlananlar = $olcum.Atlananlar }
+        $sonuc = [pscustomobject]@{ Bayt = 0; Sayi = 0; Atlanan = $olcum.Sayi + $olcum.Atlanan; YenidenDenenebilir = [bool]$olcum.Sayi; Kismi = $olcum.Kismi; Atlananlar = $olcum.Atlananlar }
     }
     if (-not $durum -and $sonuc.Kismi) { $durum = 'Bazı konumlara erişilemedi ya da tarama sınırına ulaşıldı.' }
     if ($Sil -and -not $durum -and $sonuc.Atlanan -and -not @($sonuc.Atlananlar | Where-Object { $_ }).Count) {
@@ -290,13 +327,13 @@ function Invoke-Temizlik {
     # Kurulum yarıdayken indirilen güncelleme dosyalarına dokunma
     if (Test-YenidenBaslatmaBekliyor) { Bilgi 'Windows güncellemesi yeniden başlatma beklediği için güncelleme indirmeleri temizlenmedi.' }
     else { Bilgi 'Windows Update indirme önbelleği Windows tarafından yönetilir; elle silinmedi.' }
-    # Otomatik kategoriler; Geri Dönüşüm Kutusu yalnızca kullanıcı işaretlediyse. Tarayıcı önbelleği ve Windows.old Araçlar > Temizlik'ten seçilir.
+    # Otomatik kategoriler; Geri Dönüşüm Kutusu yalnızca kullanıcı işaretlediyse. Tarayıcı önbelleği ve Windows.old Temizlik > Hızlı temizlik'ten seçilir.
     $kodlar = @(Get-TemizlikKategorileri | Where-Object { $_.Otomatik } | ForEach-Object { $_.Kod })
     if ($GeriDonusumBosalt) { $kodlar += 'GeriDonusum' }
     $r = Remove-TemizlikKategorileri -Kodlar $kodlar
     foreach ($s in $r.Sonuclar) {
         if ($s.Bayt -gt 0) { Bilgi "$($s.Ad): $($s.Sayi) dosya, $($s.Boyut) temizlendi." }
-        if ($s.Durum -match 'boşaltılamadı|reddetti|bulunamadı|kod -?\d+ ile bitti|çalıştırılamadı|kaldırılamadı|tamamlanamadı') { Uyari "$($s.Ad): $($s.Durum)" }
+        if ($s.Kismi -or $s.Durum -match 'boşaltılamadı|reddetti|bulunamadı|kod -?\d+ ile bitti|çalıştırılamadı|kaldırılamadı|tamamlanamadı') { Uyari "$($s.Ad): $($s.Durum)" }
         elseif ($s.Durum) { Bilgi "$($s.Ad): $($s.Durum)" }
     }
     $atlanan = $r.Atlanan
@@ -317,14 +354,19 @@ function Invoke-Temizlik {
         if ($analiz -ne 0) { Uyari "Temizlik sonrası analiz tamamlanamadı (kod $analiz)." }
     }
     }
-    if ($atlanan -gt 0) { Uyari "$atlanan geçici dosya kullanımda olduğu için atlandı." }
+    if ($atlanan -gt 0) { Uyari "$atlanan dosya atlandı. Nedenleri bakım raporunda inceleyin." }
 
     $raporKlasoru = Get-Item -LiteralPath (Get-RaporKlasoru) -Force -ErrorAction SilentlyContinue
     # Rapor klasörü bir bağlantıya (junction) çevrilmişse başka bir yerdeki dosyaları silmeyelim
     if ($RaporSaklamaGun -gt 0 -and $raporKlasoru -and -not ($raporKlasoru.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Initialize-GuvenliSilme
         Get-ChildItem -LiteralPath $raporKlasoru.FullName -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$RaporSaklamaGun) } |
-            Remove-Item -Force -ErrorAction SilentlyContinue
+            Where-Object { $_.Name -match '^(Rapor|Pil)_.+[.]html$' -and $_.LastWriteTime -lt (Get-Date).AddDays(-$RaporSaklamaGun) } |
+            ForEach-Object {
+                if ([Uptoday.SafeTempFile]::Remove($_.FullName, $_.Length, $_.LastWriteTimeUtc.Ticks, $_.CreationTimeUtc.Ticks) -ne 0) {
+                    Uyari "Eski rapor silinemedi: $($_.Name)"
+                }
+            }
     }
 
     $kazanc = [math]::Max(0, [math]::Round(((Get-PSDrive $surucu).Free - $once) / 1MB))

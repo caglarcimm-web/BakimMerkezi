@@ -19,6 +19,15 @@ Import-Module (Join-Path $PSScriptRoot '..\Program\Motor\UptodayMotoru.psm1') -D
     if ($r.Kismi) { throw 'A missing optional location was reported as an incomplete scan.' }
 }
 & (Get-Module UptodayMotoru) {
+    function Invoke-TemizlikTaramasi {
+        [pscustomobject]@{ Bayt=5GB; Sayi=2; Kismi=$true; Atlanan=0; Atlananlar=@() }
+    }
+    function Clear-RecycleBin { $script:kutuCagrildi = $true }
+    $script:kutuCagrildi = $false
+    $r = Invoke-TemizlikKategorisi @{ Kod='GeriDonusum'; Tur='GeriDonusum' } -Sil
+    if ($script:kutuCagrildi -or $r.Bayt -or -not $r.Kismi) { throw 'Incomplete bulk cleanup was not blocked.' }
+}
+& (Get-Module UptodayMotoru) {
     $vc = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches'
     $previous = "$vc\Previous Installations"
     $setup = "$vc\Temporary Setup Files"
@@ -33,7 +42,7 @@ Import-Module (Join-Path $PSScriptRoot '..\Program\Motor\UptodayMotoru.psm1') -D
     function Invoke-TemizlikTaramasi {
         $scans.Add($true)
         $empty = $scans.Count -gt 1 -and -not $fail
-        [pscustomobject]@{ Bayt=if($empty){0}else{10}; Sayi=[int](-not $empty); Kismi=$false; Atlanan=0; Atlananlar=@() }
+        [pscustomobject]@{ Bayt=if($empty){0}else{5GB}; Sayi=[int](-not $empty); Kismi=$false; Atlanan=0; Atlananlar=@() }
     }
     function Test-Path { param($LiteralPath) return $registry.ContainsKey($LiteralPath) -or $LiteralPath -like '*\cleanmgr.exe' }
     function Get-ChildItem {
@@ -66,6 +75,7 @@ Import-Module (Join-Path $PSScriptRoot '..\Program\Motor\UptodayMotoru.psm1') -D
         $calls.Clear()
         $scans.Clear()
         $r = Invoke-TemizlikKategorisi @{ Kod='EskiWindows'; Ad='Windows.old'; Tur='EskiWindows' } -Sil
+        if (-not $fail -and $r.Bayt -ne 5GB) { throw 'Large cleanup size lost.' }
         if ([bool]$r.Durum -ne [bool]$fail -or $calls.Count -ne [int]($fail -ne 'Create')) { throw "Unexpected result for '$fail': $($r.Durum)" }
         if ($registry[$previous].Count -ne 1 -or $registry[$previous].StateFlags0071 -ne 1 -or
             $registry[$setup].Count -or $registry[$other].Count -ne 2 -or $registry[$other].StateFlags0071 -ne 2 -or

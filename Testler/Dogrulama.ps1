@@ -535,9 +535,15 @@ try {
         $kutu = Join-Path (Split-Path $ic) 'Kutu'
         [void][IO.Directory]::CreateDirectory($kutu); [IO.File]::WriteAllText((Join-Path $kutu 'desktop.ini'), 'x')
         if ((Invoke-TemizlikTaramasi -Kategori @{ Kod = 'GeriDonusum'; Ad = 'Kutu'; Kokler = @($kutu); Gun = 0 }).Sayi) { throw 'Recycle Bin desktop.ini counted as junk.' }
+        $toplu = Invoke-TemizlikTaramasi @{ Kokler=@($ic); Tur='GeriDonusum'; Gun=0 }
+        if (-not $toplu.Kismi) { throw 'Nested junction missed in bulk cleanup.' }
+        $cift = Invoke-TemizlikTaramasi @{ Kokler=@($gunluk,$gunluk); Gun=0 }
+        if ($cift.Bayt -ne 8 -or $cift.Sayi -ne 2 -or (Format-Boyut 8) -ne '8 B' -or (Format-Boyut 1024) -notmatch 'KB$') { throw 'Incorrect byte count or units.' }
+        $yonlenen = Invoke-TemizlikTaramasi @{ Kokler=@((Join-Path $bag 'disari.tmp')); Gun=0 } -Sil
+        if (-not $yonlenen.Kismi -or $yonlenen.Sayi -or -not [IO.File]::Exists($f.Disari)) { throw 'Redirected parent accepted.' }
         $on = Find-TemizlikKategorileri
         $d = $on.Kategoriler | Where-Object Kod -eq 'Deneme'
-        if ($d.Sayi -ne 4 -or $d.Bayt -ne 16) { throw "Cleanup preview wrong: $($d.Sayi) files / $($d.Bayt) bytes (junction or fresh file counted?)" }
+        if ($d.Sayi -ne 3 -or $d.Bayt -ne 12 -or $d.Atlanan -ne 1) { throw "Cleanup preview wrong: $($d.Sayi) files / $($d.Bayt) bytes (junction or fresh file counted?)" }
         if (($on.Kategoriler | Where-Object Kod -eq 'Gunluk').Sayi -ne 1) { throw 'Cleanup pattern filter failed.' }
         if (-not ($on.Kategoriler | Where-Object Kod -eq 'Tarayici').Durum) { throw 'Running browser not reported.' }
         if (@($f.Values | Where-Object { [IO.File]::Exists($_) }).Count -ne 8) { throw 'Preview deleted files.' }
@@ -556,7 +562,7 @@ try {
     $kategoriler = & (Get-Module UptodayMotoru) { Get-TemizlikKategorileri }
     foreach ($kod in 'KullaniciTemp','WindowsTemp','HataRaporlari','Gunlukler','TeslimIyilestirme') { if (-not ($kategoriler | Where-Object { $_.Kod -eq $kod -and $_.Otomatik })) { throw "Automatic cleanup category missing: $kod" } }
     foreach ($kod in 'GeriDonusum','EskiWindows','Dokumler','Golgelendirici') { if (-not ($kategoriler | Where-Object { $_.Kod -eq $kod -and -not $_.Otomatik })) { throw "Opt-in cleanup category wrong: $kod" } }
-    if ($kategoriler | Where-Object { $_.Kod -like 'Tarayici*' -and ($_.Otomatik -or @($_.Kokler | Where-Object { $_ -notmatch '\\(Cache|Code Cache|GPUCache|ShaderCache|GrShaderCache|GraphiteDawnCache|cache2)$' }).Count) }) { throw 'Browser cleanup reaches beyond cache folders.' }
+    if ($kategoriler | Where-Object { $_.Kod -like 'Tarayici*' -and ($_.Otomatik -or @($_.Kokler | Where-Object { $_ -notmatch '\\(Cache|Code Cache|GPUCache|ShaderCache|GrShaderCache|GraphiteDawnCache|DawnGraphiteCache|DawnWebGPUCache|cache2|startupCache)$' }).Count) }) { throw 'Browser cleanup reaches beyond cache folders.' }
 } finally {
     if (Test-Path (Join-Path $cleanupRoot 'Kok\Baglanti')) { [IO.Directory]::Delete((Join-Path $cleanupRoot 'Kok\Baglanti')) }
     Get-ChildItem $cleanupRoot -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Attributes = 'Normal' } catch {} }
