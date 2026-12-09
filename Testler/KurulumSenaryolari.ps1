@@ -25,7 +25,7 @@ function Invoke-TestSetup {
     }
     $kayit=Get-ItemProperty -LiteralPath $anahtar
     if ($kayit.DisplayVersion -ne $surum -or $kayit.InstallLocation -ine $hedef) { throw 'Uninstall registration incorrect.' }
-    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') + @(foreach ($k in 'Arayuz','Motor') { Get-ChildItem -LiteralPath (Join-Path $kok "Program\$k") -Filter '*.ps1' -File | ForEach-Object { "Program\$k\$($_.Name)" } })) {
+    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\SessizGuncelleme.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') + @(foreach ($k in 'Arayuz','Motor') { Get-ChildItem -LiteralPath (Join-Path $kok "Program\$k") -Filter '*.ps1' -File | ForEach-Object { "Program\$k\$($_.Name)" } })) {
         if (-not (Test-Path -LiteralPath (Join-Path $hedef $ad) -PathType Leaf)) { throw "Installed file missing: $ad" }
     }
     $v=[version]$surum
@@ -34,6 +34,13 @@ function Invoke-TestSetup {
     }
     $beklenen='{0}.{1}.{2}.0' -f $v.Major,$v.Minor,[math]::Max(0,$v.Build)
     if ((Get-Item -LiteralPath (Join-Path $hedef 'Uptoday.exe')).VersionInfo.FileVersion -ne $beklenen) { throw 'Installed EXE version mismatch.' }
+    $tarama = Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi'
+    if ($tarama.Actions.Count -ne 1 -or $tarama.Actions[0].Execute -ine (Join-Path $hedef 'Uptoday.exe') -or
+        $tarama.Actions[0].Arguments -ne '-SessizGuncelleme' -or
+        $tarama.Triggers.Count -ne 1 -or $tarama.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or
+        $tarama.Triggers[0].Delay -ne 'PT1M' -or $tarama.Principal.RunLevel -ne 'Limited') {
+        throw 'Sessiz tarama görevinin eylemi, oturum tetikleyicisi veya yetkisi yanlış.'
+    }
     $shell=New-Object -ComObject WScript.Shell
     $exe=Join-Path $hedef 'Uptoday.exe'
     foreach ($folder in 'CommonPrograms','CommonDesktopDirectory') {
@@ -51,7 +58,11 @@ Write-Host 'Fresh installer smoke test passed.'
 [void][IO.Directory]::CreateDirectory($veri)
 $marker=Join-Path $veri 'CI-settings-preservation.txt'
 [IO.File]::WriteAllText($marker,'preserve')
+Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi' | Out-Null
 Invoke-TestSetup
+if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi').State -ne 'Disabled') {
+    throw 'Yeniden kurulum kullanıcının devre dışı bıraktığı görevi açtı.'
+}
 if ([IO.File]::ReadAllText($marker) -ne 'preserve') { throw 'Reinstall did not preserve data.' }
 Write-Host 'Installer reinstall and data preservation passed.'
 # No maintenance, app launch, or uninstall is performed; the runner is discarded.

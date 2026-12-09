@@ -34,6 +34,7 @@ static class Baslatici
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "-SessizGuncelleme") return SessizGuncelleme();
         bool otomatik = Array.Exists(args, a => string.Equals(a, "-Otomatik", StringComparison.OrdinalIgnoreCase));
         bool yonetici = Array.Exists(args, a => a == YoneticiIsareti);
 
@@ -95,6 +96,27 @@ static class Baslatici
             return 0;
         }
         catch (Exception hata) { Hata("Uptoday başlatılamadı:\n" + hata.Message); return 1; }
+    }
+
+    static int SessizGuncelleme()
+    {
+        string kok = AppDomain.CurrentDomain.BaseDirectory;
+        string betik = Path.Combine(kok, @"Program\SessizGuncelleme.ps1");
+        string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        var bilgi = new ProcessStartInfo(powershell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + betik + "\"");
+        bilgi.UseShellExecute = false;
+        bilgi.CreateNoWindow = true;
+        bilgi.WorkingDirectory = kok;
+        try
+        {
+            // Görev Zamanlayıcı tarama bitene kadar bu örneği çalışıyor sayar.
+            using (var islem = Process.Start(bilgi))
+            {
+                islem.WaitForExit();
+                return islem.ExitCode;
+            }
+        }
+        catch { return 1; }
     }
 
     static bool AcikPencereyiGoster()

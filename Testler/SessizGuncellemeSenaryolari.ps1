@@ -1,0 +1,71 @@
+﻿#Requires -Version 5.1
+$ErrorActionPreference = 'Stop'
+$modulYolu = Join-Path (Split-Path -Parent $PSScriptRoot) 'Program\Motor\UptodayMotoru.psm1'
+$modul = Import-Module $modulYolu -Force -DisableNameChecking -PassThru
+$klasor = Join-Path ([IO.Path]::GetTempPath()) ('UptodayTarama-' + [guid]::NewGuid().ToString('N'))
+try {
+    & $modul {
+        param($klasor)
+        $dosya = Join-Path $klasor 'SonTarama.json'
+        function Read-TestRaporu { [IO.File]::ReadAllText($dosya) | ConvertFrom-Json }
+
+        function New-WuOturumu {
+            $arayici = [pscustomobject]@{ CanAutomaticallyUpgradeService = $true }
+            $arayici | Add-Member ScriptMethod Search {
+                param($sorgu)
+                if ($this.CanAutomaticallyUpgradeService) { throw 'Tarama, hizmet yükseltmesini açık bıraktı.' }
+                if ($sorgu -eq "IsInstalled=0 and IsHidden=0 and Type='Driver'") {
+                    return [pscustomobject]@{ ResultCode = 2; Updates = @() }
+                }
+                if ($sorgu -ne "IsInstalled=0 and IsHidden=0 and Type='Software'") { throw 'Hatalı WUA sorgusu.' }
+                [pscustomobject]@{ ResultCode = 2; Updates = @([pscustomobject]@{
+                    Identity = [pscustomobject]@{ UpdateID = 'KB-test'; RevisionNumber = 4 }
+                    Title = 'Windows güvenlik güncellemesi'
+                    BrowseOnly = $false
+                }) }
+            }
+            $oturum = [pscustomobject]@{ Arayici = $arayici }
+            $oturum | Add-Member ScriptMethod CreateUpdateSearcher { $this.Arayici }
+            $oturum
+        }
+        function Get-WingetYolu { 'Invoke-TestWinget' }
+        function Invoke-TestWinget {
+            $global:LASTEXITCODE = 0
+            if ($args.Count -ne 4 -or ($args[0..2] -join ' ') -ne 'upgrade --disable-interactivity --source') {
+                throw 'Tarama beklenmedik WinGet argümanları kullandı.'
+            }
+            if ($args[3] -eq 'msstore') {
+                $ara = Read-TestRaporu
+                if ($ara.Kaynaklar.Windows.Adaylar[0].Id -ne 'KB-test' -or
+                    $ara.Kaynaklar.Store.Durum -ne 'Taranıyor' -or $ara.Kaynaklar.Programlar.Durum -ne 'Bekliyor') {
+                    throw 'Ara rapor eksik.'
+                }
+                $global:LASTEXITCODE = 5
+                return
+            }
+            if ($args[3] -ne 'winget') { throw 'Yanlış kaynak.' }
+            '{0,-20}{1,-24}{2,-12}{3}' -f 'Name','Id','Version','Available'
+            '-' * 68
+            '{0,-20}{1,-24}{2,-12}{3}' -f 'Test Program','Uptoday.Fixture','1.0','1.1'
+        }
+
+        Invoke-SessizGuncellemeTaramasi -RaporKlasoru $klasor
+        $rapor = Read-TestRaporu
+        if (-not $rapor.BitisUtc -or $rapor.Kaynaklar.Windows.Durum -ne 'Güncelleme bulundu' -or
+            $rapor.Kaynaklar.Suruculer.Durum -ne 'Bu kapsamda güncelleme bulunmadı' -or
+            $rapor.Kaynaklar.Store.Durum -ne 'Doğrulanamadı' -or $rapor.Kaynaklar.Store.Neden -notmatch 'kod 5' -or
+            $rapor.Kaynaklar.Programlar.Adaylar[0].Kaynak -ne 'winget' -or
+            $rapor.Kaynaklar.Programlar.Adaylar[0].Yeni -ne '1.1') {
+            throw 'Dört kaynak birbirinden bağımsız raporlanmadı.'
+        }
+        $onceki = [IO.File]::ReadAllText($dosya)
+        $kilit = [IO.File]::Open((Join-Path $klasor 'Tarama.lock'), 'Open', 'ReadWrite', 'None')
+        try { Invoke-SessizGuncellemeTaramasi -RaporKlasoru $klasor } finally { $kilit.Dispose() }
+        if ([IO.File]::ReadAllText($dosya) -ne $onceki) { throw 'İkinci tarama raporu değiştirdi.' }
+    } $klasor
+} finally {
+    foreach ($ad in 'SonTarama.json','Tarama.lock') { [IO.File]::Delete((Join-Path $klasor $ad)) }
+    if ([IO.Directory]::Exists($klasor)) { [IO.Directory]::Delete($klasor) }
+}
+$global:LASTEXITCODE = 0
+Write-Host 'Sessiz tarama: kurulum yapmayan sorgular, dört ayrı sonuç, kaynak hatası ve tarama kilidi doğrulandı.'

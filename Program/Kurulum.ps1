@@ -25,6 +25,7 @@ $Veri      = Join-Path $env:ProgramData 'Uptoday'
 $exe       = Join-Path $Hedef 'Uptoday.exe'
 $Anahtar   = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday'
 $GorevAdi  = 'Uptoday'
+$TaramaGoreviAdi = 'Uptoday Guncelleme Taramasi'
 # 5.4'ten önceki ("Bakım Merkezi") konumlar: kurulumda yenilerine taşınır, kaldırmada silinir
 $EskiHedef    = Join-Path $env:ProgramFiles 'Bakim Merkezi'
 $EskiVeri     = Join-Path $env:ProgramData 'BakimMerkezi'
@@ -60,6 +61,7 @@ function Close-AcikProgram {
         Where-Object { $k = $_.CommandLine; $_.ProcessId -ne $PID -and $k -and
                        ($Hedef, $EskiHedef | Where-Object {
                            $k.IndexOf("$_\Program\Uptoday.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                           $k.IndexOf("$_\Program\SessizGuncelleme.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
                            $k.IndexOf("$_\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0
                        }) })
     if (-not $acik.Count) { return $true }
@@ -174,7 +176,7 @@ try {
         if (-not (Close-AcikProgram)) { exit }
         # Silinemeyen her öğe sonunda kullanıcıya bildirilir; başarı yalnızca her şey gerçekten silindiyse gösterilir
         $kalanlar = New-Object System.Collections.Generic.List[string]
-        foreach ($g in $GorevAdi, $EskiGorevAdi) {
+        foreach ($g in $GorevAdi, $EskiGorevAdi, $TaramaGoreviAdi) {
             if (-not (Get-ScheduledTask -TaskName $g -ErrorAction SilentlyContinue)) { continue }
             try { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction Stop } catch { $kalanlar.Add("Zamanlanmış görev: $g") }
         }
@@ -210,7 +212,7 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\SessizGuncelleme.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
     }
     foreach ($klasor in 'Program\Arayuz', 'Program\Motor') {
@@ -300,6 +302,10 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
                 -ArgumentList "/c ping 127.0.0.1 -n 6 >nul & rmdir /s /q `"$EskiHedef`""
         }
     }
+    Import-Module (Join-Path $Hedef 'Program\Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
+    $eskiTaramaGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $TaramaGoreviAdi -ErrorAction SilentlyContinue
+    Set-SessizGuncellemeGorevi -GorevAdi $TaramaGoreviAdi -DevreDisi:($eskiTaramaGorevi.State -eq 'Disabled')
+
     # Only the staging directories created by this successful transaction are removed.
     $kurulumTamam = $true
     Remove-Item -LiteralPath $kurulumDosyalari.Hazirlik,$kurulumDosyalari.Yedek -Recurse -Force -ErrorAction SilentlyContinue
