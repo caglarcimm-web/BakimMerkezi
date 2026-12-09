@@ -352,6 +352,22 @@ try {
     Assert-Test ($UI.SurucuGrid.Items.Count -eq 0 -and $UI.SurucuOzet.Text -match 'yok') 'Empty driver list failed.'
     Set-SurucuUreticisi ([pscustomobject]@{Ad='Dell';Model='XPS 13';Kaynak='Sistem';Sanal=$false;Arac='Dell Command | Update';Adres='https://www.dell.com/support/home'})
     Assert-Test ($UI.BtnSurucuUretici.Visibility -eq 'Visible' -and $UI.SurucuUreticiMetni.Text -match 'Dell XPS 13') 'Manufacturer tool missing.'
+    function Open-Adres($Adres) { $script:TestAracHedefi = $Adres }
+    $gpu = [pscustomobject]@{ PNPClass='Display'; DeviceID='PCI\VEN_10DE&DEV_1234' }
+    $apps = @([pscustomobject]@{Name='NVIDIA App'; AppID='com.nvidia.nvapp'})
+    $tools = @(Get-SurucuAraclari $null 'GenuineIntel' @($gpu,$gpu) $apps)
+    Set-SurucuUreticisi $null $tools
+    $items = $UI.BtnSurucuUretici.ContextMenu.Items
+    if ($items.Count -ne 2 -or $items[0].Tag -notlike 'https://www.intel.com/*') { throw 'Wrong hybrid tools.' }
+    $items[1].RaiseEvent([System.Windows.RoutedEventArgs]::new([Windows.Controls.MenuItem]::ClickEvent))
+    Assert-Test ($script:TestAracHedefi -eq 'shell:AppsFolder\com.nvidia.nvapp') 'Wrong installed app target.'
+    foreach ($brand in 'HP','Lenovo','ASUS','Dell') {
+        $oem = [pscustomobject]@{ Ad=$brand; Kaynak='Sistem' }
+        $options = @(Get-SurucuAraclari $oem 'AuthenticAMD' @() $apps)
+        Assert-Test ($options.Count -eq 2 -and $options[0].Hedef -like "https://*.$brand.com/*" -and $options[1].Hedef -like 'https://www.amd.com/*') 'Incorrect OEM or AMD tool.'
+    }
+    $vm = [pscustomobject]@{ Sanal=$true }
+    Assert-Test (@(Get-SurucuAraclari $vm 'GenuineIntel' @($gpu) $apps).Count -eq 0) 'VM offered hardware tools.'
     Set-SurucuUreticisi $null
     Assert-Test ($UI.BtnSurucuUretici.Visibility -eq 'Collapsed') 'Unknown manufacturer showed a tool button.'
     $script:TestConfirm=$false

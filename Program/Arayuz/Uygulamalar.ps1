@@ -100,7 +100,7 @@ function Start-SeciliGuncelleme {
 $script:SurucuTablosu = $null
 $script:SurucuTaramaGuncel = $false
 
-function Set-SurucuUreticisi($Uretici) {
+function Set-SurucuUreticisi($Uretici, $Araclar) {
     $UI.SurucuUreticiMetni.Text = if (-not $Uretici) { 'Bilgisayar üreticisi doğrulanamadı; model uyumlu sürücüler için bilgisayarın ya da anakartın üreticisinin destek sayfasına bakın.' }
         elseif ($Uretici.Sanal) { 'Sanal makine: üretici sürücüsü gerekmez.' }
         else {
@@ -108,8 +108,26 @@ function Set-SurucuUreticisi($Uretici) {
             $arac = if ($Uretici.Arac) { $Uretici.Arac } else { 'üreticinin destek sayfası' }
             "$tur üreticisi: $("$($Uretici.Ad) $($Uretici.Model)".Trim()) · Model uyumlu sürücüler için: $arac"
         }
-    $UI.BtnSurucuUretici.Tag = if ($Uretici) { $Uretici.Adres }
-    $UI.BtnSurucuUretici.Visibility = if ($UI.BtnSurucuUretici.Tag) { 'Visible' } else { 'Collapsed' }
+    $dugme = $UI.BtnSurucuUretici
+    $menu = [Windows.Controls.ContextMenu]::new()
+    $menu.PlacementTarget = $dugme
+    $menu.Placement = 'Bottom'
+    if ($Uretici.Adres) {
+        $Araclar = @($Araclar) + @([pscustomobject]@{ Ad="$($Uretici.Ad) · Model desteği"; Hedef=$Uretici.Adres })
+    }
+    foreach ($arac in $Araclar) {
+        if (-not $arac.Hedef) { continue }
+        $oge = [Windows.Controls.MenuItem]::new()
+        $oge.Header = $arac.Ad
+        $oge.Tag = $arac.Hedef
+        $oge.Add_Click({
+            $hedef = $this.Tag
+            Invoke-Guvenli { Open-Adres $hedef }
+        })
+        [void]$menu.Items.Add($oge)
+    }
+    $dugme.ContextMenu = $menu
+    $dugme.Visibility = if ($menu.Items.Count) { 'Visible' } else { 'Collapsed' }
 }
 
 function Set-SurucuTablosu($Liste) {
@@ -212,4 +230,4 @@ function Start-SurucuKurulumu {
 
 $UI.BtnSurucuTara.Add_Click({ Invoke-Guvenli { Start-SurucuTarama } })
 $UI.BtnSurucuKur.Add_Click({ Invoke-Guvenli { Start-SurucuKurulumu } })
-$UI.BtnSurucuUretici.Add_Click({ Invoke-Guvenli { if ($UI.BtnSurucuUretici.Tag) { Open-Adres "$($UI.BtnSurucuUretici.Tag)" } } })
+$UI.BtnSurucuUretici.Add_Click({ Invoke-Guvenli { $UI.BtnSurucuUretici.ContextMenu.IsOpen = $true } })
