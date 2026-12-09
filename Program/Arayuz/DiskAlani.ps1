@@ -37,7 +37,7 @@ function Set-DiskSonucu($Sonuc) {
     $script:DiskSonuc = $Sonuc
     Update-DiskSurucuListesi
     $surucu = @($UI.DiskSurucuSecim.ItemsSource | Where-Object { $_.Kok -eq $Sonuc.Kok.Yol }) | Select-Object -First 1
-    $metin = "$('{0:N0}' -f $Sonuc.Klasor) klasör ve $('{0:N0}' -f $Sonuc.Dosya) dosya çözümlendi: $(Format-Boyut $Sonuc.Kok.Bayt) ($('{0:N0}' -f $Sonuc.Sure.TotalSeconds) sn)."
+    $metin = "$('{0:N0}' -f $Sonuc.Klasor) klasör ve $('{0:N0}' -f $Sonuc.Dosya) dosya çözümlendi. Mantıksal boyut: $(Format-Boyut $Sonuc.Kok.Bayt) ($('{0:N0}' -f $Sonuc.Sure.TotalSeconds) sn)."
     if ($surucu) {
         $kullanilan = $surucu.Toplam - $surucu.Bos
         $metin += " Sürücüde $(Format-Boyut $kullanilan) dolu, $(Format-Boyut $surucu.Bos) boş."
@@ -45,7 +45,7 @@ function Set-DiskSonucu($Sonuc) {
         $UI.DiskDoluluk.Visibility = 'Visible'
     }
     if ($Sonuc.Durduruldu) { $metin += ' Çözümleme durduruldu; boyutlar eksik.' }
-    if ($Sonuc.Erisilemeyen) { $metin += " $('{0:N0}' -f $Sonuc.Erisilemeyen) klasöre erişilemedi; boyutları sayılmadı." }
+    if ($Sonuc.Erisilemeyen) { $metin += " $('{0:N0}' -f $Sonuc.Erisilemeyen) klasöre erişilemedi. Toplam eksik olabilir." }
     $UI.DiskCozumOzet.Text = $metin
     Set-DiskDosyaTablosu
     Show-DiskKlasoru $Sonuc.Kok
@@ -70,8 +70,8 @@ function Show-DiskKlasoru($Dugum) {
         }
     }
     $satirlar = @(foreach ($a in $Dugum.Altlar) {
-        $not = if ($a.Baglanti) { 'Bağlantı; içeriği başka bir yerde, sayılmadı.' }
-               elseif ($a.Erisilemedi) { 'Erişilemedi; boyutu sayılmadı.' }
+        $not = if ($a.Baglanti) { 'Bağlantı veya çevrimdışı klasör. İçerik sayılmadı.' }
+               elseif ($a.Kismi -or $a.Erisilemedi) { 'Kısmi sonuç. Yalnızca okunabilen içerik sayıldı.' }
                else { $script:DiskKlasorNotlari[$a.Ad] }
         & $satir $a.Ad $a.Yol $a.Bayt ('{0:N0}' -f $a.DosyaSayisi) $a.SonDegisiklik $not $a
     })

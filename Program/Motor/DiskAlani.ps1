@@ -15,7 +15,7 @@ namespace Uptoday {
         public string Ad; public string Yol; public DiskDugumu Ust;
         public long Bayt, DosyaSayisi, DogrudanBayt, DogrudanSayi;
         public DateTime SonDegisiklik = DateTime.MinValue;
-        public bool Erisilemedi, Baglanti;
+        public bool Erisilemedi, Baglanti, Kismi;
         public List<DiskDugumu> Altlar = new List<DiskDugumu>();
     }
     public class DiskDosyasi {
@@ -23,6 +23,7 @@ namespace Uptoday {
     }
     public class DiskTaramasi {
         public DiskDugumu Kok; public bool Durduruldu; public int Erisilemeyen, Klasor; public long Dosya;
+        public List<DiskDosyasi> Indirmeler = new List<DiskDosyasi>();
         public List<DiskDosyasi> BuyukDosyalar = new List<DiskDosyasi>();
         public List<DiskDosyasi> KopyaAdaylari = new List<DiskDosyasi>();
     }
@@ -35,11 +36,19 @@ namespace Uptoday {
             return new DiskDosyasi { Ad = f.Name, Yol = f.FullName, Klasor = f.DirectoryName, Bayt = f.Length, SonDegisiklik = f.LastWriteTime };
         }
 
-        public static DiskTaramasi Tara(string kok, long buyukEsik, int buyukSayi, long kopyaEsik) {
+        public static DiskTaramasi Tara(string kok, long buyukEsik, int buyukSayi, long kopyaEsik, string indirilen) {
             Iptal = false;
             var t = new DiskTaramasi();
             var kokBilgi = new DirectoryInfo(kok);
             t.Kok = new DiskDugumu { Ad = kokBilgi.FullName, Yol = kokBilgi.FullName };
+            for (var parent = kokBilgi; parent != null; parent = parent.Parent) {
+                if ((parent.Attributes & (Bulut | FileAttributes.ReparsePoint)) != 0)
+                    throw new IOException("Bağlantı veya çevrimdışı konum taranamaz.");
+            }
+            var eski = DateTime.UtcNow.AddDays(-30);
+            var uzantilar = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+                ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".iso", ".zip", ".rar", ".7z", ".crdownload", ".part", ".download"
+            };
             var sira = new List<DiskDugumu>();
             var yigin = new Stack<DiskDugumu>();
             yigin.Push(t.Kok);
@@ -49,35 +58,46 @@ namespace Uptoday {
                 var d = yigin.Pop();
                 sira.Add(d);
                 t.Klasor++;
+                bool indirme = !String.IsNullOrEmpty(indirilen) && d.Yol.TrimEnd('\\').StartsWith(indirilen, StringComparison.OrdinalIgnoreCase)
+                    && (d.Yol.Length == indirilen.Length || d.Yol[indirilen.Length] == '\\');
                 IEnumerable<FileSystemInfo> ogeler;
                 try { ogeler = new DirectoryInfo(d.Yol).EnumerateFileSystemInfos(); }
                 catch { d.Erisilemedi = true; t.Erisilemeyen++; continue; }
                 try {
                     foreach (var o in ogeler) {
+                        if (Iptal) { t.Durduruldu = true; break; }
                         var a = o.Attributes;
                         var k = o as DirectoryInfo;
                         if (k != null) {
                             var alt = new DiskDugumu { Ad = k.Name, Yol = k.FullName, Ust = d, SonDegisiklik = k.LastWriteTime };
                             d.Altlar.Add(alt);
                             // Bağlantılar (junction, symlink) izlenmez: aynı veri iki kez sayılmasın
-                            if ((a & FileAttributes.ReparsePoint) != 0) alt.Baglanti = true; else yigin.Push(alt);
+                            if ((a & (FileAttributes.ReparsePoint | Bulut)) != 0) alt.Baglanti = true; else yigin.Push(alt);
                             continue;
                         }
                         var f = (FileInfo)o;
-                        if ((a & Bulut) != 0) continue;
+                        if ((a & (Bulut | FileAttributes.ReparsePoint)) != 0) continue;
                         d.DogrudanBayt += f.Length; d.DogrudanSayi++; t.Dosya++;
                         if (f.LastWriteTime > d.SonDegisiklik) d.SonDegisiklik = f.LastWriteTime;
-                        if (f.Length >= buyukEsik) buyuk.Add(Dosya(f));
-                        if (f.Length >= kopyaEsik && (a & (FileAttributes.System | FileAttributes.ReparsePoint)) == 0) t.KopyaAdaylari.Add(Dosya(f));
+                        bool normal = (a & (FileAttributes.System | FileAttributes.Hidden)) == 0;
+                        bool eskiIndirme = indirme && normal && uzantilar.Contains(f.Extension)
+                            && f.LastWriteTimeUtc < eski && f.CreationTimeUtc < eski;
+                        if (!eskiIndirme && f.Length < buyukEsik && f.Length < kopyaEsik) continue;
+                        var dosya = Dosya(f);
+                        if (eskiIndirme) t.Indirmeler.Add(dosya);
+                        if (f.Length >= buyukEsik) buyuk.Add(dosya);
+                        if (normal && f.Length >= kopyaEsik) t.KopyaAdaylari.Add(dosya);
                     }
                 } catch { d.Erisilemedi = true; t.Erisilemeyen++; }
             }
             // Alttan üste topla: keşif sırasının tersi, her düğümü üstünden önce işler
             for (int i = sira.Count - 1; i >= 0; i--) {
                 var d = sira[i];
+                d.Kismi |= d.Erisilemedi || t.Durduruldu;
                 d.Bayt += d.DogrudanBayt; d.DosyaSayisi += d.DogrudanSayi;
                 d.Altlar.Sort((x, y) => y.Bayt.CompareTo(x.Bayt));
                 if (d.Ust != null) {
+                    d.Ust.Kismi |= d.Kismi;
                     d.Ust.Bayt += d.Bayt; d.Ust.DosyaSayisi += d.DosyaSayisi;
                     if (d.SonDegisiklik > d.Ust.SonDegisiklik) d.Ust.SonDegisiklik = d.SonDegisiklik;
                 }
@@ -85,6 +105,21 @@ namespace Uptoday {
             buyuk.Sort((x, y) => y.Bayt.CompareTo(x.Bayt));
             t.BuyukDosyalar = buyuk.Count > buyukSayi ? buyuk.GetRange(0, buyukSayi) : buyuk;
             return t;
+        }
+
+        public static string TamOzet(string yol, long boy, DateTime tarih) {
+            using (var s = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+            using (var h = SHA256.Create()) {
+                if (s.Length != boy || File.GetLastWriteTime(yol) != tarih) return null;
+                var buffer = new byte[65536];
+                int n;
+                while ((n = s.Read(buffer, 0, buffer.Length)) > 0) {
+                    if (Iptal) return null;
+                    h.TransformBlock(buffer, 0, n, null, 0);
+                }
+                h.TransformFinalBlock(new byte[0], 0, 0);
+                return BitConverter.ToString(h.Hash);
+            }
         }
 
         // Baş, orta ve sondan 1 MB'lık örneklerin özeti; aynı boyutlu dosyaları hızlıca ayırır
@@ -125,46 +160,53 @@ function Get-IndirilenlerKlasoru {
     if (Test-Path -LiteralPath $yol -PathType Container) { $yol }
 }
 
-function Get-KisiselKlasorler {
-    @(@('Desktop', 'MyDocuments', 'MyPictures', 'MyVideos', 'MyMusic' | ForEach-Object { [Environment]::GetFolderPath($_) }) + (Get-IndirilenlerKlasoru) |
+function Get-KisiselKlasorler($Indirilen = (Get-IndirilenlerKlasoru)) {
+    @(@('Desktop', 'MyDocuments', 'MyPictures', 'MyVideos', 'MyMusic' | ForEach-Object { [Environment]::GetFolderPath($_) }) + $Indirilen |
       Where-Object { $_ } | ForEach-Object { "$($_.TrimEnd('\'))\" } | Sort-Object -Unique)
 }
 
 # Taşıma yalnızca kişisel klasörlerdeki sıradan dosyalar için. Uygulama verisi, yedekler (ör. iPhone yedeği)
 # ve programlar dışarıda kalır; içlerindeki tek bir dosyayı taşımak onları bozabilir.
-function Get-DiskDosyaEngeli([string]$Yol, [string[]]$Klasorler = (Get-KisiselKlasorler)) {
+function Get-DiskDosyaEngeli([string]$Yol, [string[]]$Klasorler = (Get-KisiselKlasorler), $Indirilen = (Get-IndirilenlerKlasoru)) {
     if ($Yol -notmatch '^[A-Za-z]:\\[^\\]' -or $Yol.Contains('"')) { return 'Yerel bir dosya değil.' }
     $ust = @($Klasorler | Where-Object { $Yol.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -First 1
     if (-not $ust) { return 'Yalnızca Masaüstü, Belgeler, İndirilenler, Resimler, Videolar ve Müzik klasörlerindeki dosyalar taşınabilir.' }
     if ($Yol.Substring($ust.Length) -match '(^|\\)\.') { return 'Gizli klasördeki dosyalar taşınmaz.' }
-    $indirilen = Get-IndirilenlerKlasoru
     $indirmede = $indirilen -and $Yol.StartsWith("$($indirilen.TrimEnd('\'))\", [StringComparison]::OrdinalIgnoreCase)
     if ($Yol -match '\.(exe|dll|sys|lnk|ini)$' -and -not $indirmede) { return 'Program dosyası taşınmaz.' }
     return $null
 }
 
-function Get-EskiIndirmeler([int]$Gun = 30) {
-    $klasor = Get-IndirilenlerKlasoru
-    if (-not $klasor) { return @() }
-    $esik = (Get-Date).AddDays(-$Gun)
-    @(Get-ChildItem -LiteralPath $klasor -File -Force -ErrorAction SilentlyContinue | Where-Object {
-        $_.Extension -in '.exe', '.msi', '.msix', '.iso', '.zip', '.rar', '.7z' -and $_.LastWriteTime -lt $esik -and
-        -not ($_.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Offline))
-    } | ForEach-Object { [pscustomobject]@{ Ad = $_.Name; Yol = $_.FullName; Klasor = $_.DirectoryName; Bayt = $_.Length; SonDegisiklik = $_.LastWriteTime } })
-}
-
 # Aynı boyuttaki büyük dosyaları örnek özetiyle eşleştirir; en çok $EnCokDosya dosya okunur
 function Find-MuhtemelKopyalar($Adaylar, [int]$EnCokDosya = 300) {
+    $kalanBayt = [long]1GB
     $okunan = 0
     $sonuc = New-Object System.Collections.Generic.List[object]
     foreach ($g in @($Adaylar | Group-Object Bayt | Where-Object Count -gt 1 | Sort-Object { [long]$_.Name } -Descending)) {
-        if ($okunan + $g.Count -gt $EnCokDosya) { break }
+        if ([Uptoday.DiskTarayici]::Iptal -or $okunan -ge $EnCokDosya) { break }
+        if ($okunan + $g.Count -gt $EnCokDosya) { continue }
         $okunan += $g.Count
         $ozetler = foreach ($d in $g.Group) {
+            if ([Uptoday.DiskTarayici]::Iptal) { break }
             try { [pscustomobject]@{ Dosya = $d; Ozet = [Uptoday.DiskTarayici]::OrnekOzeti($d.Yol) } } catch {}
         }
         foreach ($e in @($ozetler | Group-Object Ozet | Where-Object Count -gt 1)) {
-            foreach ($x in $e.Group) { $x.Dosya | Add-Member -NotePropertyName Grup -NotePropertyValue $e.Count -Force; $sonuc.Add($x.Dosya) }
+            $boy = [long]$e.Group[0].Dosya.Bayt * $e.Count
+            $tam = $boy -le $kalanBayt
+            if ($tam) {
+                $kalanBayt -= $boy
+                foreach ($x in $e.Group) {
+                    $d = $x.Dosya
+                    try { $x.Ozet = [Uptoday.DiskTarayici]::TamOzet($d.Yol, $d.Bayt, $d.SonDegisiklik) }
+                    catch { $x.Ozet = $null }
+                }
+            }
+            foreach ($grup in $e.Group | Where-Object Ozet | Group-Object Ozet | Where-Object Count -gt 1) {
+                foreach ($x in $grup.Group) {
+                    $x.Dosya | Add-Member -NotePropertyMembers @{ Grup=$grup.Count; TamEslesme=$tam } -Force
+                    $sonuc.Add($x.Dosya)
+                }
+            }
         }
     }
     $sonuc.ToArray()
@@ -175,17 +217,18 @@ function Invoke-DiskCozumlemesi {
     if ($Yol -notmatch '^[A-Za-z]:\\') { throw 'Geçerli bir yerel sürücü veya klasör seçin.' }
     Initialize-DiskTarayici
     $saat = [Diagnostics.Stopwatch]::StartNew()
-    $t = [Uptoday.DiskTarayici]::Tara($Yol, $BuyukEsik, $BuyukSayi, $KopyaEsik)
-    $kisisel = Get-KisiselKlasorler
+    $indirilen = "$(Get-IndirilenlerKlasoru)".TrimEnd('\')
+    $t = [Uptoday.DiskTarayici]::Tara($Yol, $BuyukEsik, $BuyukSayi, $KopyaEsik, $indirilen)
+    $kisisel = Get-KisiselKlasorler $indirilen
     # Kopya yalnızca kişisel klasörlerde aranır; uygulama ve yedek klasörlerindeki aynı içerikli dosyalar bilinçlidir
-    $kopyalar = if ($t.Durduruldu) { @() } else { @(Find-MuhtemelKopyalar @($t.KopyaAdaylari | Where-Object { -not (Get-DiskDosyaEngeli $_.Yol $kisisel) })) }
+    $kopyalar = if ($t.Durduruldu) { @() } else { @(Find-MuhtemelKopyalar @($t.KopyaAdaylari | Where-Object { -not (Get-DiskDosyaEngeli $_.Yol $kisisel $indirilen) })) }
 
     # Aynı dosya birden fazla nedenle listelenebilir; tek satırda birleştir
     $dosyalar = [ordered]@{}
     $ekle = {
         param($d, [string]$Neden, [string]$Not)
         if (-not $dosyalar.Contains($d.Yol)) {
-            $engel = Get-DiskDosyaEngeli $d.Yol $kisisel
+            $engel = Get-DiskDosyaEngeli $d.Yol $kisisel $indirilen
             $dosyalar[$d.Yol] = [pscustomobject]@{
                 Tur = $Neden; Ad = $d.Ad; Yol = $d.Yol; Klasor = $d.Klasor; Bayt = [long]$d.Bayt; Boyut = Format-Boyut $d.Bayt
                 SonDegisiklik = $d.SonDegisiklik; Tarih = $d.SonDegisiklik.ToString('dd.MM.yyyy'); Not = $Not
@@ -196,10 +239,13 @@ function Invoke-DiskCozumlemesi {
             if ($Not) { $s.Not = (("$($s.Not) $Not")).Trim() }
         }
     }
-    foreach ($d in $kopyalar) { & $ekle $d 'Muhtemel kopya' "$($d.Grup) dosyanın boyutu ve içerik örnekleri aynı." }
-    $indirilen = Get-IndirilenlerKlasoru
-    if ($indirilen -and $indirilen.StartsWith($t.Kok.Yol, [StringComparison]::OrdinalIgnoreCase)) {
-        foreach ($d in Get-EskiIndirmeler) { & $ekle $d 'Eski indirme' 'İndirilenler''de 30 günden eski kurulum dosyası veya arşiv.' }
+    foreach ($d in $kopyalar) {
+        if ($d.TamEslesme) { & $ekle $d 'Aynı içerik' "$($d.Grup) dosyanın tam SHA-256 özeti eşleşti. Bir kopyayı saklayın." }
+        else { & $ekle $d 'Muhtemel kopya' "$($d.Grup) dosyanın yalnızca boyutu ve içerik örnekleri eşleşti." }
+    }
+    foreach ($d in $t.Indirmeler) {
+        if ($d.Ad -match '\.(crdownload|part|download)$') { & $ekle $d 'Yarım indirme adayı' '30 gündür değişmeyen indirme parçası. Devam eden indirmeleri kontrol edin.' }
+        else { & $ekle $d 'Eski indirme' 'İndirilenler klasöründe 30 günden eski kurulum dosyası veya arşiv.' }
     }
     $sistemNotu = @{
         'pagefile.sys' = 'Windows sanal belleği; Windows yönetir, silmeyin.'; 'swapfile.sys' = 'Windows sanal belleği; Windows yönetir, silmeyin.'
@@ -208,7 +254,7 @@ function Invoke-DiskCozumlemesi {
     foreach ($d in $t.BuyukDosyalar) { & $ekle $d 'Büyük dosya' $sistemNotu[$d.Ad] }
 
     [pscustomobject]@{
-        Kok = $t.Kok; Durduruldu = $t.Durduruldu; Erisilemeyen = $t.Erisilemeyen; Klasor = $t.Klasor; Dosya = $t.Dosya
+        Kok = $t.Kok; Durduruldu = $t.Durduruldu -or [Uptoday.DiskTarayici]::Iptal; Erisilemeyen = $t.Erisilemeyen; Klasor = $t.Klasor; Dosya = $t.Dosya
         Dosyalar = @($dosyalar.Values | Sort-Object Bayt -Descending); Sure = $saat.Elapsed
     }
 }

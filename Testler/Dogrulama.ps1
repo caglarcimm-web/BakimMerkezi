@@ -499,8 +499,26 @@ try {
         if (@($r.Dosyalar).Count -ne 3 -or @($r.Dosyalar | Where-Object KutuyaUygun).Count) { throw 'Disk analyzer big files wrong or temp files marked movable.' }
         $kopya = @(Find-MuhtemelKopyalar @($r.Dosyalar | ForEach-Object { [pscustomobject]@{ Ad=$_.Ad; Yol=$_.Yol; Klasor=$_.Klasor; Bayt=$_.Bayt; SonDegisiklik=$_.SonDegisiklik } }))
         if ((@($kopya | ForEach-Object Ad | Sort-Object) -join ',') -ne 'bir.bin,iki.bin') { throw "Duplicate detection wrong: $(@($kopya | ForEach-Object Ad) -join ',')" }
+        function Get-IndirilenlerKlasoru { $diskA }
+        $alt = [IO.Directory]::CreateDirectory((Join-Path $diskA 'alt'))
+        $eski = Join-Path $alt.FullName 'yarim.crdownload'
+        [IO.File]::WriteAllText($eski,'test')
+        [IO.File]::SetCreationTimeUtc($eski,[datetime]::UtcNow.AddDays(-45))
+        [IO.File]::SetLastWriteTimeUtc($eski,[datetime]::UtcNow.AddDays(-40))
+        [IO.File]::WriteAllText((Join-Path $alt.FullName 'yeni.part'),'test')
+        $bytes = [byte[]]::new(6MB)
+        foreach ($ad in 'a.bin','b.bin','c.bin') {
+            if ($ad -eq 'c.bin') { $bytes[2MB] = 1 }
+            [IO.File]::WriteAllBytes((Join-Path $diskA $ad),$bytes)
+        }
+        $scan = Invoke-DiskCozumlemesi -Yol $diskKok -KopyaEsik 5MB
+        if ($scan.Kok.Bayt -ne (27MB + 8) -or @($scan.Dosyalar | Where-Object Tur -eq 'Aynı içerik').Count -ne 2 -or
+            @($scan.Dosyalar | Where-Object Tur -eq 'Yarım indirme adayı').Count -ne 1 -or $scan.Dosyalar.Ad -contains 'c.bin') {
+            throw "Disk content or download detection failed: $($scan.Dosyalar.Ad) $($scan.Dosyalar.Tur)"
+        }
         $kisisel = @("$diskA\")
         if (Get-DiskDosyaEngeli (Join-Path $diskA 'bir.bin') $kisisel) { throw 'Personal file rejected.' }
+        function Get-IndirilenlerKlasoru { $null }
         foreach ($yol in (Join-Path $diskB 'iki.bin'), (Join-Path $diskA '.gizli\x.bin'), (Join-Path $diskA 'arac.exe')) {
             if (-not (Get-DiskDosyaEngeli $yol $kisisel)) { throw "Unsafe disk move allowed: $yol" }
         }
