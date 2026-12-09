@@ -71,6 +71,80 @@ function Get-GeciciDosyaGB {
 }
 
 # Hızlı ek denetimler (birkaç saniye). Okunamayan değer $null kalır ve puanı etkilemez.
+function Get-PilKapasiteOrani($Tasarim, $Dolu) {
+    if (-not $Tasarim -or @($Tasarim).Count -ne @($Dolu).Count) { return }
+    $toplam = 0.0
+    $mevcut = 0.0
+    $gorulen = @{}
+    foreach ($pil in $Tasarim) {
+        $id = "$($pil.InstanceName)"
+        if (-not $id -or $gorulen.ContainsKey($id)) { return }
+        $gorulen[$id] = $true
+        $kayit = @($Dolu | Where-Object InstanceName -eq $id)
+        if ($kayit.Count -ne 1) { return }
+        $ilk = [double]$pil.DesignedCapacity
+        $tam = [double]$kayit[0].FullChargedCapacity
+        if ($ilk -le 0 -or $tam -le 0 -or $ilk -ge 4294967295 -or $tam -ge 4294967295) { return }
+        $toplam += $ilk
+        $mevcut += $tam
+    }
+    if ($toplam -gt 0) { [int][math]::Min(100.0, [math]::Round(100 * $mevcut / $toplam)) }
+}
+
+function Get-PilSaglikOlcumu {
+    try {
+        $tasarimlar = @(Get-CimInstance -Namespace root/wmi -ClassName BatteryStaticData -ErrorAction Stop)
+        $kapasiteler = @(Get-CimInstance -Namespace root/wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop)
+        Get-PilKapasiteOrani $tasarimlar $kapasiteler
+    } catch { return $null }
+}
+
+function Get-KaynakYuku([int]$OrnekSayisi = 3) {
+    $islemci = @()
+    $bellek = @()
+    for ($i=0; $i -lt $OrnekSayisi; $i++) {
+        if ($i) { Start-Sleep -Seconds 1 }
+        try {
+            $yuk = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop).PercentProcessorTime
+            if ($null -ne $yuk -and $yuk -ge 0 -and $yuk -le 100) { $islemci += [double]$yuk }
+        } catch {}
+        try {
+            $os = Get-CimInstance Win32_OperatingSystem -Property TotalVisibleMemorySize,FreePhysicalMemory -ErrorAction Stop
+            if ($os.TotalVisibleMemorySize -gt 0 -and $null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) {
+                $bellek += 100 * (1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize)
+            }
+        } catch {}
+    }
+    [pscustomobject]@{
+        Islemci = if ($islemci.Count -eq $OrnekSayisi) { [math]::Round(($islemci | Measure-Object -Average).Average) } else { $null }
+        Bellek = if ($bellek.Count -eq $OrnekSayisi) { [math]::Round(($bellek | Measure-Object -Average).Average) } else { $null }
+        IslemciYuksek = $islemci.Count -eq 3 -and ($islemci | Measure-Object -Minimum).Minimum -ge 90
+        BellekYuksek = $bellek.Count -eq 3 -and ($bellek | Measure-Object -Minimum).Minimum -ge 90
+    }
+}
+
+function Get-DiskSensorleri($Disk) {
+    $rc = try { $Disk | Get-StorageReliabilityCounter -ErrorAction Stop } catch { $null }
+    [pscustomobject]@{
+        Sicaklik = if ($rc.Temperature -gt 0 -and $rc.Temperature -le 125) { $rc.Temperature } else { $null }
+        Asinma = if ("$($Disk.MediaType)" -eq 'SSD' -and $null -ne $rc.Wear -and $rc.Wear -ge 0 -and $rc.Wear -le 100) { $rc.Wear } else { $null }
+    }
+}
+
+function Get-KapanmaOzeti($Olaylar) {
+    $mavi = @($Olaylar | Where-Object { $_.Id -eq 1001 -and $_.ProviderName -eq 'Microsoft-Windows-WER-SystemErrorReporting' })
+    $ani = 0
+    foreach ($olay in $Olaylar) {
+        if ($olay.Id -ne 41 -or $olay.ProviderName -ne 'Microsoft-Windows-Kernel-Power') { continue }
+        $kod = if ($olay.Properties.Count) { $olay.Properties[0].Value }
+        if ($kod -gt 0 -and $olay.TimeCreated -and ($mavi | Where-Object {
+            $_.TimeCreated -and [math]::Abs(($_.TimeCreated - $olay.TimeCreated).TotalMinutes) -le 5
+        })) { continue }
+        $ani++
+    }
+    [pscustomobject]@{ Mavi=$mavi.Count; Ani=$ani; Toplam=$mavi.Count + $ani }
+}
+
 function Get-EkSaglikDenetimleri($Nt, $FizikselDisk) {
     $s = @{ DestekBitti = $null; GuvenlikDuvariKapali = $null; UacKapali = $null; CokmeSayisi = $null; SorunluAygit = $null; PilSagligi = $null; SistemDiskiHDD = $null }
 
@@ -95,18 +169,13 @@ function Get-EkSaglikDenetimleri($Nt, $FizikselDisk) {
     try {
         $olaylar = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 1001; StartTime = (Get-Date).AddDays(-7)
             ProviderName = 'Microsoft-Windows-Kernel-Power', 'Microsoft-Windows-WER-SystemErrorReporting' } -ErrorAction Stop)
-        # Mavi ekranda Windows hem 1001 hem BugCheck kodlu 41 yazar; 41 yalnızca kodsuz (ani kapanma) ise ayrıca sayılır
-        $s.CokmeSayisi = @($olaylar | Where-Object { $_.Id -eq 1001 -or "$($_.Properties[0].Value)" -eq '0' }).Count
+        $s.CokmeSayisi = (Get-KapanmaOzeti $olaylar).Toplam
     } catch { if ($_.FullyQualifiedErrorId -match 'NoMatchingEventsFound') { $s.CokmeSayisi = 0 } }
 
     # 22 = kullanıcının kapattığı aygıt; sorun sayılmaz
-    try { $s.SorunluAygit = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22' -ErrorAction Stop).Count } catch {}
+    try { $s.SorunluAygit = @(Get-CimInstance Win32_PnPEntity -Filter 'Present=TRUE AND ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22' -ErrorAction Stop).Count } catch {}
 
-    try {
-        $tasarim = (@(Get-CimInstance -Namespace root/wmi -ClassName BatteryStaticData -ErrorAction Stop) | Measure-Object DesignedCapacity -Sum).Sum
-        $dolu = (@(Get-CimInstance -Namespace root/wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop) | Measure-Object FullChargedCapacity -Sum).Sum
-        if ($tasarim -gt 0 -and $dolu -gt 0) { $s.PilSagligi = [int][math]::Min(100, [math]::Round($dolu * 100 / $tasarim)) }
-    } catch {}
+    $s.PilSagligi = Get-PilSaglikOlcumu
 
     try {
         $no = (Get-Partition -DriveLetter $env:SystemDrive[0] -ErrorAction Stop | Select-Object -First 1).DiskNumber
@@ -136,32 +205,29 @@ function Get-SistemOzeti {
     if (-not $os -or -not $os.TotalVisibleMemorySize -or -not $os.LastBootUpTime) { throw 'Sistem bilgileri doğrulanamadı.' }
     $nt  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
     $acik = (Get-Date) - $os.LastBootUpTime
+    $yuk = if ($Tarama) { Get-KaynakYuku } else { Get-KaynakYuku 1 }
 
     $diskler = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Where-Object { $_.Size } | ForEach-Object {
         $toplam = [double]$_.Size
         [pscustomobject]@{
             Harf       = $_.DeviceID
             Etiket     = $_.VolumeName
+            AlanDurumu = if ($null -ne $_.FreeSpace) { Get-DiskAlanDurumu $_.DeviceID ($toplam / 1GB) ($_.FreeSpace / 1GB) } else { 'Bilinmiyor' }
             ToplamGB   = [math]::Round($toplam / 1GB, 0)
-            BosGB      = $(if ($null -ne $_.FreeSpace) { [math]::Round($_.FreeSpace / 1GB, 1) } else { $null })
-            DoluYuzde  = $(if ($null -ne $_.FreeSpace) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) } else { $null })
+            BosGB      = $(if ($null -ne $_.FreeSpace -and $_.FreeSpace -ge 0 -and $_.FreeSpace -le $toplam) { [math]::Round($_.FreeSpace / 1GB, 1) } else { $null })
+            DoluYuzde  = $(if ($null -ne $_.FreeSpace -and $_.FreeSpace -ge 0 -and $_.FreeSpace -le $toplam) { [math]::Round((1 - $_.FreeSpace / $toplam) * 100) } else { $null })
         }
     })
 
     $fiziksel = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object {
-        $sicaklik = $null; $asinma = $null
-        try {
-            $rc = $_ | Get-StorageReliabilityCounter -ErrorAction Stop
-            if ($rc.Temperature) { $sicaklik = $rc.Temperature }
-            if ("$($_.MediaType)" -eq 'SSD' -and $null -ne $rc.Wear -and $rc.Wear -ge 0 -and $rc.Wear -le 100) { $asinma = $rc.Wear }
-        } catch {}
+        $sensor = Get-DiskSensorleri $_
         [pscustomobject]@{
             Ad       = $_.FriendlyName
             Saglik   = "$($_.HealthStatus)"
             Tur      = "$($_.MediaType)"
             BoyutGB  = [math]::Round($_.Size / 1GB, 0)
-            Sicaklik = $sicaklik
-            Asinma   = $asinma
+            Sicaklik = $sensor.Sicaklik
+            Asinma   = $sensor.Asinma
         }
     })
 
@@ -212,7 +278,9 @@ function Get-SistemOzeti {
         SurucuUreticisi = $surucuUreticisi
         SurucuAraclari = $surucuAraclari
         RamGB          = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
-        RamKullanim    = $(if ($null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -ge 0 -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize) { [math]::Round((1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize) * 100) } else { $null })
+        RamKullanim    = $yuk.Bellek
+        IslemciYuku    = $yuk.Islemci
+        KaynakYuku     = $yuk
         EkranKartlari  = $ekranKartlari
         AcikGun        = $acik.Days
         AcikSaat       = $acik.Hours
@@ -273,7 +341,7 @@ function Set-SaglikPuani($o) {
 
     $sistemDiskiAz = $false
     foreach ($d in $o.Diskler) {
-        $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
+        $alan = if ($d.AlanDurumu) { $d.AlanDurumu } else { Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB }
         if ($alan -notin 'Kritik','Az') { continue }
         $sistemDiski = $d.Harf -eq $env:SystemDrive
         $eylem = if ($sistemDiski) { $sistemDiskiAz = $true; 'Temizlik' } else { 'Depolama' }
@@ -344,7 +412,7 @@ function Set-SaglikPuani($o) {
     }
     if ($o.PilSagligi -gt 0 -and $o.PilSagligi -lt 70) {
         if ($o.PilSagligi -lt 50) { $puan -= 10 }
-        Add-Oneri 78 'Pil durumunu inceleyin' "Pil kapasitesi ilk kapasitesinin %$($o.PilSagligi) seviyesinde. Şarj süresi kısalmış olabilir." 'Donanim'
+        Add-Oneri 78 'Pil durumunu inceleyin' "Pil kapasitesi ilk kapasitesinin %$($o.PilSagligi) seviyesinde. Tek şarjla kullanım süresi kısalmış olabilir." 'Donanim'
     }
     if ($o.SistemDiskiHDD -eq $true) {
         Add-Oneri 90 'Sistem diskinin türünü inceleyin' 'Windows mekanik diskte kurulu. SSD ile yükseltme açılış ve dosya erişimini hızlandırabilir.' 'Donanim'
@@ -356,8 +424,11 @@ function Set-SaglikPuani($o) {
         $puan -= 5
         Add-Oneri 32 'Bekleyen yeniden başlatmayı tamamlayın' 'Windows güncellemeleri yeniden başlatma bekliyor. Açık çalışmalarınızı kaydedip Windows Update ekranındaki durumu kontrol edin.' 'WindowsUpdate'
     }
-    if ($null -ne $o.RamKullanim -and $o.RamKullanim -ge 90) {
-        Add-Oneri 74 'Bellek kullanan uygulamaları inceleyin' "RAM kullanımı tarama sırasında %$($o.RamKullanim) ölçüldü. Hangi uygulamaların bellek kullandığını kontrol edin." 'GorevYoneticisi'
+    if ($o.KaynakYuku.IslemciYuksek) {
+        Add-Oneri 73 'İşlemci kullanan uygulamaları inceleyin' "Üç ölçümde de işlemci kullanımı en az %90 oldu. Ortalama %$($o.IslemciYuku). Yük devam ederse Görev Yöneticisi’nde CPU sütununu kontrol edin." 'GorevYoneticisi'
+    }
+    if ($o.KaynakYuku.BellekYuksek) {
+        Add-Oneri 74 'Bellek kullanan uygulamaları inceleyin' "RAM kullanımı üç ölçümde de en az %90 oldu. Ortalama %$($o.RamKullanim) ölçüldü. Hangi uygulamaların bellek kullandığını kontrol edin." 'GorevYoneticisi'
     }
     if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) {
         Add-Oneri 57 'Son bakım raporunu inceleyin' "Son bakımda $($o.SonBakim.Hata) hata kaydedildi. Başarısız adımları ve nedenlerini raporda kontrol edin." 'Raporlar'
@@ -421,8 +492,10 @@ function Get-DonanimAyrintilari {
     Get-DonanimKategori 'Ses aygıtları' { Get-CimInstance Win32_SoundDevice -ErrorAction Stop } {
         param($d) New-DonanimSatiri "$($d.Name)" @($d.Manufacturer)
     }
+    $pilOrani = Get-PilSaglikOlcumu
     Get-DonanimKategori 'Pil' { Get-CimInstance Win32_Battery -ErrorAction Stop } {
-        param($d) New-DonanimSatiri "$($d.Name)" @($(if ($null -ne $d.EstimatedChargeRemaining -and $d.EstimatedChargeRemaining -le 100) { "%$($d.EstimatedChargeRemaining) şarj" }))
+        param($d) New-DonanimSatiri "$($d.Name)" @($(if ($null -ne $d.EstimatedChargeRemaining -and $d.EstimatedChargeRemaining -le 100) { "%$($d.EstimatedChargeRemaining) şarj" }),
+            $(if ($null -ne $pilOrani) { "Toplam tam dolum kapasitesi tasarımın %$pilOrani kadarı" } else { 'Pil kapasitesi doğrulanamadı' }))
     }
 }
 

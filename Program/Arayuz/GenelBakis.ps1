@@ -140,6 +140,8 @@ function Update-GenelBakis($o) {
     $sayi = @($o.Oneriler | Where-Object { $_ }).Count
     $eksik = ($null -eq $o.DefenderAcik -and -not $o.DigerAntivirus) -or (-not @($o.FizikselDisk).Count) -or (@($o.FizikselDisk | Where-Object { $_.Saglik -notin 'Healthy','Warning','Unhealthy' }).Count -gt 0)
     if ($o.UygulamaTaramaDurumu -in 'WingetYok','Baglanti','Denetlenemedi') { $eksik = $true }
+    if ($null -eq $o.CokmeSayisi -or $null -eq $o.RamKullanim -or $null -eq $o.IslemciYuku -or
+        -not $o.Diskler -or ($o.Diskler | Where-Object { $null -eq $_.BosGB })) { $eksik = $true }
     $UI.PuanAciklama.Text = if ($sayi) { "$sayi bakım önerisi var." } elseif ($eksik) { 'Denetim tüm alanları doğrulayamadı.' } else { 'Denetlenen alanlarda dikkat gerektiren durum görülmedi.' }
     if ($eksik) { $UI.PuanAciklama.Text += ' Bazı sağlık bilgileri doğrulanamadı.' }
     if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = 'İncelenecek durumlar var' }
@@ -175,7 +177,7 @@ function Update-GenelBakis($o) {
     # Sistem
     $UI.BilgiIsletim.Text    = "$($o.Isletim) · derleme $($o.Derleme)"
     $UI.BilgiModel.Text      = $o.Model
-    $UI.BilgiIslemci.Text    = $o.Islemci
+    $UI.BilgiIslemci.Text = if ($null -ne $o.IslemciYuku) { "$($o.Islemci) · %$($o.IslemciYuku) kullanımda" } else { "$($o.Islemci) · yük doğrulanamadı" }
     $UI.BilgiBellek.Text     = if ($null -ne $o.RamKullanim) { "$($o.RamGB) GB · %$($o.RamKullanim) kullanımda" } else { "$($o.RamGB) GB · kullanım doğrulanamadı" }
     $UI.BilgiEkranKarti.Text = (@($o.EkranKartlari) -join "`n")
     Set-SurucuUreticisi $o.SurucuUreticisi $o.SurucuAraclari
@@ -220,18 +222,20 @@ function Update-GenelBakis($o) {
         $cubuk.Style = $Pencere.FindResource('DiskCubugu')
         $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
         # Gezgin'deki sürücü çubuğu renkleri
-        $alan = Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB
+        $alan = if ($d.AlanDurumu) { $d.AlanDurumu } else { Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB }
         $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DC2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#0EA5E9' })
         if ($null -eq $d.DoluYuzde) { $cubuk.Visibility = 'Collapsed' }
         [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
         [void]$UI.DiskPanel.Children.Add($s)
     }
     foreach ($f in $o.FizikselDisk) {
-        $saglikli = $f.Saglik -eq 'Healthy'
+        $uyari = $f.Sicaklik -ge 70 -or $f.Asinma -ge 80
+        $saglikli = $f.Saglik -eq 'Healthy' -and -not $uyari
         $ek = @()
-        if ($f.Sicaklik) { $ek += "$($f.Sicaklik)°C" }
+        if ($f.Sicaklik) { $ek += "$($f.Sicaklik)°C" } else { $ek += 'sıcaklık bilinmiyor' }
         if ($null -ne $f.Asinma) { $ek += "aşınma %$($f.Asinma)" }
-        $sorunlu = $f.Saglik -in 'Warning','Unhealthy'
+        elseif ($f.Tur -eq 'SSD') { $ek += 'aşınma bilinmiyor' }
+        $sorunlu = $uyari -or $f.Saglik -in 'Warning','Unhealthy'
         $deger = $(if ($saglikli) { 'Sağlıklı' } elseif ($sorunlu) { 'İnceleyin' } else { 'Doğrulanamadı' })
         if ($ek.Count) { $deger += ' · ' + ($ek -join ' · ') }
         [void]$UI.DiskPanel.Children.Add((New-DurumSatiri 0xEDA2 $(if ($saglikli) { '#16A34A' } elseif ($sorunlu) { '#DC2626' } else { '#6B7280' }) $f.Ad $deger))

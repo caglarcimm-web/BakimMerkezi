@@ -198,13 +198,17 @@ try {
     Show-Sayfa 'Genel'
     $o=[pscustomobject]@{
         Puan=100;Oneriler=@();SonBakim=[pscustomobject]@{Tarih=(Get-Date).ToString('o');Hata=0;Uyari=0;BekleyenSayisi=0;Rapor=$null};
-        Isletim='Windows';Derleme='1234';Model='Test PC';Islemci='Test CPU';RamGB=16;RamKullanim=30;EkranKartlari=@('Test GPU');AcikGun=0;AcikSaat=1;Bilgisayar='TEST';Kullanici='TEST';
+        Isletim='Windows';Derleme='1234';Model='Test PC';Islemci='Test CPU';IslemciYuku=37;CokmeSayisi=0;RamGB=16;RamKullanim=30;EkranKartlari=@('Test GPU');AcikGun=0;AcikSaat=1;Bilgisayar='TEST';Kullanici='TEST';
         DefenderAcik=$true;DefenderModu='Normal';DefenderImzaGun=0;YenidenBaslat=$false;Haftalik=[pscustomobject]@{Kurulu=$false};
         Diskler=@([pscustomobject]@{Harf='C:';Etiket='Test';BosGB=100;ToplamGB=200;DoluYuzde=50});FizikselDisk=@([pscustomobject]@{Ad='Test SSD';Saglik='Healthy';Sicaklik=40;Asinma=0})
     }
     Update-GenelBakis $o
     Assert-Test ($UI.SonBakimDetay.Text -notmatch '\b0\b') 'Zero counters visible.'
     Assert-Test ($UI.OneriKart.Visibility -eq 'Collapsed') 'Empty recommendations visible.'
+    Assert-Test ($UI.BilgiIslemci.Text -match '%37' -and $UI.BilgiBellek.Text -match '%30') 'CPU and RAM readings missing.'
+    $o.IslemciYuku=$null
+    Update-GenelBakis $o
+    Assert-Test ($UI.BilgiIslemci.Text -match 'doğrulanamadı' -and $UI.PuanBaslik.Text -match 'kısmen') 'Missing processor reading treated as healthy.'
     Assert-Test ($UI.BtnSonRaporGenel.Visibility -eq 'Collapsed') 'Missing report button visible.'
     $o.Puan=70; $o.SonBakim.BekleyenSayisi=2; $o.Oneriler=@([pscustomobject]@{Oncelik=45;Baslik='İnceleyin';Neden='Test warning';Eylem='WindowsUpdate'}); $o.FizikselDisk[0].Saglik='Unknown'; $o.DefenderAcik=$null; $o.DefenderModu='Unknown'
     Update-GenelBakis $o

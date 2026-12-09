@@ -14,6 +14,37 @@ if ($uyari -notmatch '1 hata' -or $uyari -notmatch '\b2\b' -or $uyari -match '\b
 $ornek = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;AcikGun=10;SonBakim=$null;Puan=0;Oneriler=@()}
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 100 -or $ornek.Oneriler.Count -ne 0) { throw 'Bakim gecmisi veya calisma suresi saglik puanini hatali etkiliyor.' }
+& (Get-Module UptodayMotoru) {
+    $design = @([pscustomobject]@{InstanceName='A';DesignedCapacity=30000},[pscustomobject]@{InstanceName='B';DesignedCapacity=10000})
+    $full = @([pscustomobject]@{InstanceName='B';FullChargedCapacity=5000},[pscustomobject]@{InstanceName='A';FullChargedCapacity=25000})
+    if ((Get-PilKapasiteOrani $design $full) -ne 75) { throw 'Weighted capacity incorrect.' }
+    $full[0].InstanceName='C'
+    if ($null -ne (Get-PilKapasiteOrani $design $full)) { throw 'Unmatched cells counted.' }
+    $now = Get-Date
+    $events = @(
+        [pscustomobject]@{Id=41;ProviderName='Microsoft-Windows-Kernel-Power';TimeCreated=$now;Properties=@(@{Value=123})}
+        [pscustomobject]@{Id=1001;ProviderName='Microsoft-Windows-WER-SystemErrorReporting';TimeCreated=$now.AddSeconds(40)}
+        [pscustomobject]@{Id=41;ProviderName='Microsoft-Windows-Kernel-Power';TimeCreated=$now.AddDays(-1);Properties=@(@{Value=123})}
+    )
+    if ((Get-KapanmaOzeti $events).Toplam -ne 2) { throw 'Crash correlation failed.' }
+    function Start-Sleep { param($Seconds) }
+    $samples = [Collections.Generic.Queue[int]]::new()
+    function Get-CimInstance {
+        [CmdletBinding()]param($ClassName,$Filter,$Property)
+        if ($ClassName -eq 'Win32_OperatingSystem') { return [pscustomobject]@{TotalVisibleMemorySize=1000;FreePhysicalMemory=50} }
+        [pscustomobject]@{PercentProcessorTime=$samples.Dequeue()}
+    }
+    foreach ($v in 100,80,100,90,95,100,101,90,90) { $samples.Enqueue($v) }
+    $load = Get-KaynakYuku
+    if ($load.IslemciYuksek -or -not $load.BellekYuksek -or $load.Bellek -ne 95) { throw 'Transient load or RAM misclassified.' }
+    if (-not (Get-KaynakYuku).IslemciYuksek -or $null -ne (Get-KaynakYuku).Islemci) { throw 'CPU sample validity failed.' }
+    function Get-StorageReliabilityCounter {
+        [CmdletBinding()]param([Parameter(ValueFromPipeline)]$Disk)
+        process { [pscustomobject]@{Temperature=255;Wear=101} }
+    }
+    $sensor = Get-DiskSensorleri ([pscustomobject]@{MediaType='SSD'})
+    if ($null -ne $sensor.Sicaklik -or $null -ne $sensor.Asinma) { throw 'Invalid sensor reading accepted.' }
+}
 # Bakimsiz bilgisayar: eski Windows guncellemesi, eski virus tanimlari ve biriken gecici dosyalar puani dusurur
 $bakimsiz = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=40;YenidenBaslat=$false;SonBakim=$null;SonGuncellemeGun=200;GeciciGB=6.2;Puan=0;Oneriler=@()}
 Set-SaglikPuani $bakimsiz
