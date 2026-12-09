@@ -444,11 +444,26 @@ try {
             [IO.Directory]::Move($Yol, $tasinan)
         }
 
+        $olaylar = @()
+        function Get-WinEvent { [CmdletBinding()]param($FilterHashtable,$MaxEvents) $olaylar }
+        if ((Test-KalintiAdi 'Decoder' 'Code') -or -not (Test-KalintiAdi 'Archive-Kit' 'Archive Kit')) { throw 'Residue name boundary failed.' }
         $aday = Find-ProgramKalinti -Aranan 'ArchiveKit' | Where-Object Konum -eq $AdayYolu
         if (-not $aday.KutuyaUygun -or $aday.Bayt -ne 7 -or $aday.Program -notmatch 'ArchiveKit.*ad benzerliği' -or
             $aday.Bilgi -notmatch '90 gündür') { throw 'Residue scan lost size, reason, association or eligibility.' }
         $belirsiz = Find-ProgramKalinti -Aranan 'Archive' | Where-Object Konum -eq $AdayYolu
         if ($belirsiz.KutuyaUygun) { throw 'A partial name match enabled recycling.' }
+        if (-not $belirsiz) { throw 'Camel case match lost.' }
+        $olaylar = @([pscustomobject]@{TimeCreated=$Eski.AddDays(2);Properties=@(@{Value='Archive Kit'},$null,$null,@{Value='0'})})
+        $msi = Find-ProgramKalinti 'Archive Kit' | Where-Object Konum -eq $AdayYolu
+        if ($msi.Program -notmatch 'Windows Installer') { throw 'MSI evidence lost.' }
+        $olaylar[0].TimeCreated=$Eski.AddDays(-1)
+        if ((Find-ProgramKalinti 'ArchiveKit' | Where-Object Konum -eq $AdayYolu).KutuyaUygun) { throw 'Reused folder offered.' }
+        $olaylar[0].Properties[3].Value='1603'
+        if ((Get-KalintiKaldirmaKayitlari).Count) { throw 'Failed uninstall accepted.' }
+        $olaylar = @()
+        $npm = Join-Path $env:LOCALAPPDATA 'npm-cache'
+        [void][IO.Directory]::CreateDirectory($npm)
+        if (-not (Find-ProgramKalinti 'Node.js' | Where-Object Konum -eq $npm)) { throw 'Known owner missed.' }
         $eskiDurum = Get-KalintiKlasorOzeti -Yol $AdayYolu
         if (-not (Get-KalintiKutuEngeli $AdayYolu '' $eskiDurum)) { throw 'Unassociated folder was offered for recycling.' }
         $exe = Join-Path $AdayYolu 'tool.exe'
