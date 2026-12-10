@@ -1,4 +1,8 @@
 {
+  "Windows açılışında güncellemeler": "Updates at Windows startup",
+  "Uptoday, Windows, Microsoft Store, sürücü ve uygulama güncellemelerini arka planda denetler. Ana pencere açılmaz.": "Uptoday checks for Windows, Microsoft Store, driver, and application updates in the background without opening its main window.",
+  "Arka planı aç": "Turn on background updates",
+  "Arka planı kapat": "Turn off background updates",
   "Açıklama": "Description",
   "Açılışta başlamasın": "Disable at startup",
   "Açılışta başlasın": "Enable at startup",

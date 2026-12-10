@@ -106,11 +106,13 @@ Invoke-ZamanliGuncelleme -Tur Windows -Simdi $simdi.AddMinutes(15) -Calistir { t
 [void][IO.Directory]::CreateDirectory($veri)
 $marker=Join-Path $veri 'CI-settings-preservation.txt'
 [IO.File]::WriteAllText($marker,'preserve')
-Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi' | Out-Null
-Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Windows Yamalari' | Out-Null
-Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store' | Out-Null
-Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Program Guncellemeleri' | Out-Null
-Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Surucu Guncellemeleri' | Out-Null
+if ((Get-UptodayBackgroundStartup).Etkin -ne 5) { throw 'A clean install did not enable all background update tasks.' }
+Set-UptodayBackgroundStartup -Etkin $false
+if ((Get-UptodayBackgroundStartup).Etkin -ne 0) { throw 'The startup setting did not disable all five real tasks.' }
+Set-UptodayBackgroundStartup -Etkin $true
+if ((Get-UptodayBackgroundStartup).Etkin -ne 5) { throw 'The startup setting did not re-enable all five real tasks.' }
+Write-Host 'Startup setting disabled and re-enabled all five scheduled tasks on the Windows runner.'
+Set-UptodayBackgroundStartup -Etkin $false
 Invoke-TestSetup
 if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi').State -ne 'Disabled') {
     throw 'Yeniden kurulum kullanıcının devre dışı bıraktığı görevi açtı.'

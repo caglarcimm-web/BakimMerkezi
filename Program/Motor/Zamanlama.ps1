@@ -56,6 +56,53 @@ function Remove-HaftalikBakim {
     foreach ($g in $script:GorevAdi, 'Bilgisayar Bakim Araci') { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction SilentlyContinue }
 }
 
+$script:ArkaPlanBaslangicGorevleri = @(
+    'Uptoday Guncelleme Taramasi',
+    'Uptoday Microsoft Store',
+    'Uptoday Program Guncellemeleri',
+    'Uptoday Windows Yamalari',
+    'Uptoday Surucu Guncellemeleri'
+)
+
+function Get-UptodayBackgroundStartup {
+    $gorevler = @(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop |
+        Where-Object { $_.TaskName -in $script:ArkaPlanBaslangicGorevleri })
+    [pscustomobject]@{
+        Toplam = $script:ArkaPlanBaslangicGorevleri.Count
+        Etkin = @($gorevler | Where-Object { $_.State -ne 'Disabled' }).Count
+        Gorevler = $gorevler
+    }
+}
+
+function Set-UptodayBackgroundStartup {
+    param([Parameter(Mandatory)][bool]$Etkin)
+
+    $durum = Get-UptodayBackgroundStartup
+    if ($Etkin -and $durum.Gorevler.Count -ne $durum.Toplam) {
+        throw (Get-UptodayText 'Bazı Uptoday görevleri eksik. Görevleri yeniden oluşturmak için Uptoday kurulumunu tekrar çalıştırın.' 'Some Uptoday tasks are missing. Run Uptoday Setup again to restore them.')
+    }
+
+    $komut = if ($Etkin) { 'Enable-ScheduledTask' } else { 'Disable-ScheduledTask' }
+    $geriAl = if ($Etkin) { 'Disable-ScheduledTask' } else { 'Enable-ScheduledTask' }
+    $degisen = [Collections.Generic.List[string]]::new()
+    try {
+        foreach ($gorev in $durum.Gorevler) {
+            if (($gorev.State -ne 'Disabled') -eq $Etkin) { continue }
+            & $komut -TaskPath '\' -TaskName $gorev.TaskName -ErrorAction Stop | Out-Null
+            $degisen.Add($gorev.TaskName)
+        }
+        $sonuc = Get-UptodayBackgroundStartup
+        if (($Etkin -and $sonuc.Etkin -ne $sonuc.Toplam) -or (-not $Etkin -and $sonuc.Etkin)) {
+            throw (Get-UptodayText 'Başlangıç görevlerinin yeni durumu doğrulanamadı.' 'Could not verify the new startup task status.')
+        }
+    } catch {
+        foreach ($ad in $degisen) {
+            try { & $geriAl -TaskPath '\' -TaskName $ad -ErrorAction Stop | Out-Null } catch {}
+        }
+        throw
+    }
+}
+
 function Set-SessizGuncellemeGorevi {
     param([string]$GorevAdi = 'Uptoday Guncelleme Taramasi', [switch]$DevreDisi, [ValidateSet('Tarama','Store','Programlar')][string]$Tur = 'Tarama')
     $kurulum = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Uptoday'

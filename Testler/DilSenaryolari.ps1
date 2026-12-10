@@ -59,6 +59,18 @@ Write-Host "New Windows PowerShell instance opened with saved language $language
                 $script:UptodayLanguage = $choice
                 $xaml = Read-UptodayXaml (Join-Path $program 'Arayuz')
                 $window = [Windows.Markup.XamlReader]::Load([System.Xml.XmlNodeReader]::new($xaml))
+                $window.FindName('SayfaGenel').Visibility = 'Collapsed'
+                $settings = $window.FindName('SayfaAyar')
+                $settings.Visibility = 'Visible'
+                $size = [Windows.Size]::new(960,600)
+                $window.Content.Measure($size)
+                $window.Content.Arrange([Windows.Rect]::new(0,0,$size.Width,$size.Height))
+                $window.Content.UpdateLayout()
+                $selector = $window.FindName('AyarDil')
+                $selectorBottom = $selector.TranslatePoint([Windows.Point]::new(0,0),$settings).Y + $selector.ActualHeight
+                if ($settings.VerticalOffset -ne 0 -or $selector.ActualHeight -le 0 -or $selectorBottom -gt $settings.ViewportHeight) {
+                    throw "The language selector is not visible without scrolling in $choice."
+                }
                 $menu = $window.FindName('MenuAyar')
                 $caption = [System.Windows.Automation.AutomationProperties]::GetName($menu)
                 $tags = ($window.FindName('AyarDil').Items | ForEach-Object Tag) -join ','
@@ -73,15 +85,22 @@ Write-Host "New Windows PowerShell instance opened with saved language $language
                 AyarRaporAc = $window.FindName('AyarRaporAc')
                 AyarRaporGun = $window.FindName('AyarRaporGun')
                 AyarGeriBildirim = $window.FindName('AyarGeriBildirim')
+                ArkaPlanBaslangicDurum = $window.FindName('ArkaPlanBaslangicDurum')
+                BtnArkaPlanBaslangicAc = $window.FindName('BtnArkaPlanBaslangicAc')
+                BtnArkaPlanBaslangicKapat = $window.FindName('BtnArkaPlanBaslangicKapat')
                 HaftalikDurum = $window.FindName('HaftalikDurum')
                 BtnHaftalikKaldir = $window.FindName('BtnHaftalikKaldir')
             }
             $script:TercihMesaji = $null
+            function Get-UptodayBackgroundStartup { [pscustomobject]@{Toplam=5; Etkin=5; Gorevler=@(1,2,3,4,5)} }
             function Show-Kutu($metin) { $script:TercihMesaji = $metin }
             function Get-HaftalikBakim { [pscustomobject]@{Kurulu=$false} }
             function Get-Firca($renk) { [Windows.Media.Brushes]::Gray }
             . (Join-Path $program 'Arayuz\Ayarlar.ps1')
             Update-AyarSayfasi
+            if ($UI.ArkaPlanBaslangicDurum.Text -notmatch '^On\.' -or $UI.BtnArkaPlanBaslangicAc.IsEnabled -or -not $UI.BtnArkaPlanBaslangicKapat.IsEnabled) {
+                throw 'The startup setting does not reflect the active update tasks.'
+            }
             if ($UI.AyarDil.SelectedItem.Tag -cne 'en' -or (Test-AyarDegisti)) { throw 'Settings did not load the saved language.' }
             $UI.AyarDil.SelectedIndex = 1
             if (-not (Test-AyarDegisti)) { throw 'Changing the language did not mark settings as edited.' }
