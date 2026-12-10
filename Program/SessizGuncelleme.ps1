@@ -9,11 +9,20 @@ if (-not $profil) { throw 'Yerel kullanıcı profili bulunamadı.' }
 $kullaniciVerisi = Join-Path $profil 'Uptoday'
 $kilit = Join-Path $kullaniciVerisi 'UygulamaGuncelleme.lock'
 if ($StoreGuncelle) {
-    Invoke-SessizStoreGuncellemeleri -RaporKlasoru (Join-Path $kullaniciVerisi 'StoreGuncellemeleri') -KilitDosyasi $kilit
+    Invoke-ZamanliGuncelleme -Tur Store -Calistir {
+        param($deneme)
+        Invoke-SessizStoreGuncellemeleri -RaporKlasoru (Join-Path $kullaniciVerisi 'StoreGuncellemeleri') -KilitDosyasi $kilit -Deneme $deneme
+    }
 } elseif ($ProgramlariGuncelle) {
-    $veri = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday'
-    $haric = @(Read-Liste 'HaricTutulanlar.txt' -Klasor $veri)
-    Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru (Join-Path $kullaniciVerisi 'ProgramGuncellemeleri') -KilitDosyasi $kilit -HaricTutulanlar $haric
+    Invoke-ZamanliGuncelleme -Tur Programlar -Calistir {
+        param($deneme)
+        $veri = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday'
+        $haric = @(Read-Liste 'HaricTutulanlar.txt' -Klasor $veri)
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru (Join-Path $kullaniciVerisi 'ProgramGuncellemeleri') -KilitDosyasi $kilit -HaricTutulanlar $haric -Deneme $deneme
+    }
 } else {
-    Invoke-SessizGuncellemeTaramasi -RaporKlasoru (Join-Path $profil 'Uptoday\GuncellemeTaramasi')
+    Invoke-ZamanliGuncelleme -Tur Tarama -Calistir {
+        param($deneme)
+        Invoke-SessizGuncellemeTaramasi -RaporKlasoru (Join-Path $kullaniciVerisi 'GuncellemeTaramasi') -Deneme $deneme
+    }
 }

@@ -65,6 +65,12 @@ Son 30 çalışma %LOCALAPPDATA%\Uptoday\ProgramGuncellemeleri klasöründe sakl
 
 Genel Bakış, dört kaynağın son kontrolünü, en son doğrulanan kurulumu ve bekleyen yeniden başlatma durumunu gösterir. **Güncelleme geçmişi** içinden bir işlem seçerek paketleri, kurulum sonuçlarını ve atlama nedenlerini inceleyebilirsiniz. Önceki sürümlerdeki kayıtlı arka plan sonuçları da görünür. Elle yapılan sürücü ve program işlemleri ile bakımda kaydedilen Windows Update ve uygulama sonuçları bu sürümden itibaren geçmişe yazılır.
 
+### Arka plan çalışma aralıkları
+
+Windows yama görevi bilgisayar açıldığında, tarama, Store ve program görevleri kullanıcı oturumu açıldığında tetiklenir. Bilgisayar açık kaldığında görevler 15 dakikada bir çalışma zamanının gelip gelmediğine bakar. Normal kontroller yaklaşık altı saatte bir yapılır. Uptoday bu aralıkta açık kalmaz.
+
+Bağlantı kesintisi veya başka bir kurulum nedeniyle ertelenen işlem yaklaşık 15, 30, 60 ve 120 dakika arayla yeniden denenir. Sorun sürerse görev normal aralığa döner. İşlem sonucu ve planlanan deneme zamanı güncelleme geçmişine yazılır. Oturum kapalıyken kullanıcıya ait görevler çalışmaz.
+
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.

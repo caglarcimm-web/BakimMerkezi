@@ -56,6 +56,7 @@ function Show-GuncellemeGecmisAyrintisi {
     }
     $UI.GuncellemeGecmisNeden.Text = @(if ($r.Neden) { $r.Neden }
         if ($r.Kapsam) { $r.Kapsam }
+        if ($r.SonrakiDeneme) { "Kayda geçen sonraki deneme zamanı $($r.SonrakiDeneme)." }
         if ($r.HaricTutulanSayisi) { "$($r.HaricTutulanSayisi) paket hariç tutma listesinde." }
         if ($r.YenidenBaslat) { 'Bu işlem yeniden başlatma gereksinimi bildirdi.' }) -join ' '
 }

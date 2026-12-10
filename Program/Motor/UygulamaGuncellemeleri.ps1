@@ -104,6 +104,9 @@ function Get-KuruluPaketSurumu($Yol, $Id, $Kaynak, [switch]$Etkilesimsiz, [switc
         else { $argumanlar += '--accept-source-agreements' }
         if ($KullaniciKapsami) { $argumanlar += @('--scope','user') }
         $liste = @(& $Yol @argumanlar 2>$null)
+        if ($Etkilesimsiz -and (Get-ArkaPlanGeciciNedeni $LASTEXITCODE)) {
+            throw [ComponentModel.Win32Exception]::new($LASTEXITCODE, 'Kurulu sürüm geçici olarak okunamadı.')
+        }
         if ($LASTEXITCODE -ne 0) { return }
         # --source ile sınırlandırılmış listede WinGet kaynak sütununu gizleyebilir.
         $desen = '\s+' + [regex]::Escape($Id) + '\s+([^\s…]+)(?:\s+\S+)?(?:\s+' + [regex]::Escape($Kaynak) + ')?\s*$'
@@ -111,7 +114,10 @@ function Get-KuruluPaketSurumu($Yol, $Id, $Kaynak, [switch]$Etkilesimsiz, [switc
             if ($satir -match $desen) { $Matches[1] }
         })
         if ($surumler.Count -eq 1 -and $surumler[0] -notin 'Unknown','<','>') { return $surumler[0] }
-    } catch { Bilgi "Kurulu sürüm okunamadı: $($_.Exception.Message)" }
+    } catch {
+        if ($Etkilesimsiz -and (Get-ArkaPlanIstisnaNedeni $_.Exception)) { throw }
+        Bilgi "Kurulu sürüm okunamadı: $($_.Exception.Message)"
+    }
 }
 
 function Invoke-UygulamaGuncelleme {

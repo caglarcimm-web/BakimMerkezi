@@ -63,6 +63,7 @@ function ConvertTo-GuncellemeOlayi([string]$Anahtar, [string]$Kaynak, [string]$I
     $atlanan = @($paketler | Where-Object Durum -in 'Atlandı','Ertelendi','Güncelleme yok').Count + [int]$Kayit.HaricTutulanSayisi
     $durum = if ($bitis) { [string]$Kayit.Durum } else { 'Tamamlanma kaydı yok' }
     $zaman = if ($bitis) { $bitis } else { $baslangic }
+    $tekrar = ConvertTo-GuncellemeZamani $Kayit.SonrakiDenemeUtc
     [pscustomobject]@{
         Anahtar = $Anahtar
         Kaynak = $Kaynak
@@ -71,6 +72,7 @@ function ConvertTo-GuncellemeOlayi([string]$Anahtar, [string]$Kaynak, [string]$I
         Tarih = $zaman.ToLocalTime().ToString('dd.MM.yyyy HH:mm')
         Durum = $durum
         Neden = [string]$Kayit.Neden
+        SonrakiDeneme = if ($tekrar) { $tekrar.ToLocalTime().ToString('dd.MM.yyyy HH:mm') } else { $null }
         Kapsam = [string]$Kayit.Kapsam
         HaricTutulanSayisi = [int]$Kayit.HaricTutulanSayisi
         Kurulan = $kurulan
@@ -183,7 +185,7 @@ function Get-GuncellemeGecmisi {
                                 }
                             }
                         })
-                        $kayit = [pscustomobject]@{ BaslangicUtc=$tarama.BaslangicUtc; BitisUtc=$r.BitisUtc; Durum=$r.Durum; Neden=$r.Neden; Kapsam=$r.Kapsam; Paketler=$paketler }
+                        $kayit = [pscustomobject]@{ BaslangicUtc=$tarama.BaslangicUtc; BitisUtc=$r.BitisUtc; Durum=$r.Durum; Neden=$r.Neden; Kapsam=$r.Kapsam; SonrakiDenemeUtc=$r.SonrakiDenemeUtc; Paketler=$paketler }
                         $kayitlar.Add((ConvertTo-GuncellemeOlayi "Tarama-$id" $id 'Otomatik tarama' $kayit))
                     } catch { $okunamayan++ }
                 }

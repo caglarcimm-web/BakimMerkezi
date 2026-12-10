@@ -62,6 +62,12 @@ function Invoke-TestSetup {
         $program.Triggers[0].Delay -ne 'PT3M' -or $program.Principal.RunLevel -ne 'Limited') {
         throw 'Program güncelleme görevinin eylemi, tetikleyicisi veya yetkisi yanlış.'
     }
+    foreach ($gorev in $tarama,$yama,$store,$program) {
+        $tekrar = $gorev.Triggers[0].Repetition
+        if ($tekrar.Interval -ne 'PT15M' -or $tekrar.Duration -or $tekrar.StopAtDurationEnd -or -not $gorev.Settings.StartWhenAvailable) {
+            throw "Arka plan görevi 15 dakikada bir süresiz tetiklenmiyor: $($gorev.TaskName)"
+        }
+    }
     $shell=New-Object -ComObject WScript.Shell
     $exe=Join-Path $hedef 'Uptoday.exe'
     foreach ($folder in 'CommonPrograms','CommonDesktopDirectory') {
@@ -76,6 +82,13 @@ function Invoke-TestSetup {
 }
 Invoke-TestSetup
 Write-Host 'Fresh installer smoke test passed.'
+$simdi = [DateTime]::UtcNow
+Invoke-ZamanliGuncelleme -Tur Windows -Simdi $simdi -Calistir {}
+$durumKaydi = Get-ArkaPlanDurumu Windows
+if ((ConvertTo-GuncellemeZamani $durumKaydi.SonrakiUtc) -ne $simdi.AddHours(6)) {
+    throw 'Windows görevinin çalışma aralığı kayıt defterinden yeniden okunamadı.'
+}
+Invoke-ZamanliGuncelleme -Tur Windows -Simdi $simdi.AddMinutes(15) -Calistir { throw 'Yeniden çağrı normal aralıktan önce çalıştı.' }
 [void][IO.Directory]::CreateDirectory($veri)
 $marker=Join-Path $veri 'CI-settings-preservation.txt'
 [IO.File]::WriteAllText($marker,'preserve')

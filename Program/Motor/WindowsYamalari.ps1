@@ -34,7 +34,14 @@ function Find-WindowsYamalari($Oturum) {
     $arayici = $Oturum.CreateUpdateSearcher()
     $arayici.CanAutomaticallyUpgradeService = $false
     $sonuc = $arayici.Search("IsInstalled=0 and IsHidden=0 and Type='Software' and IsAssigned=1 and BrowseOnly=0")
-    if ($sonuc.ResultCode -ne 2) { throw "Windows Update araması tamamlanamadı (kod $($sonuc.ResultCode))." }
+    if ($sonuc.ResultCode -ne 2) {
+        foreach ($uyari in $sonuc.Warnings) {
+            if (Get-ArkaPlanGeciciNedeni $uyari.HResult) {
+                throw [Runtime.InteropServices.COMException]::new('Windows Update araması geçici olarak tamamlanamadı.', [int]$uyari.HResult)
+            }
+        }
+        throw "Windows Update araması tamamlanamadı (kod $($sonuc.ResultCode))."
+    }
     foreach ($g in $sonuc.Updates) { $g }
 }
 
@@ -58,6 +65,7 @@ function Invoke-TekWindowsYamasi($Oturum, $Guncelleme, $Kayit) {
     if ($kurucu.IsBusy) {
         $Kayit.Durum = 'Ertelendi'
         $Kayit.Neden = 'Başka bir Windows güncellemesi kuruluyor.'
+        $Kayit.GeciciNeden = 'Kurulum'
         return
     }
 
@@ -69,6 +77,7 @@ function Invoke-TekWindowsYamasi($Oturum, $Guncelleme, $Kayit) {
         $Kayit.IndirmeKodu = [int]$indirme.ResultCode
         $Kayit.IndirmeHResult = '0x{0:X8}' -f [int]$indirme.HResult
         if ($indirme.ResultCode -ne 2 -or -not $Guncelleme.IsDownloaded) {
+            $Kayit.GeciciNeden = Get-ArkaPlanGeciciNedeni $indirme.HResult
             $Kayit.Durum = 'İndirilemedi'
             $Kayit.Neden = 'Windows Update indirmeyi tamamlamadı.'
             return
@@ -87,13 +96,14 @@ function Invoke-TekWindowsYamasi($Oturum, $Guncelleme, $Kayit) {
         $Kayit.Durum = 'Kurulum uyarılı'
         $Kayit.Neden = 'Windows Update kurulumu uyarılarla tamamladı.'
     } else {
+        $Kayit.GeciciNeden = Get-ArkaPlanGeciciNedeni $sonuc.HResult
         $Kayit.Durum = 'Kurulamadı'
         $Kayit.Neden = 'Windows Update kurulumu tamamlamadı.'
     }
 }
 
 function Invoke-SessizWindowsYamalari {
-    param([Parameter(Mandatory)][string]$RaporKlasoru)
+    param([Parameter(Mandatory)][string]$RaporKlasoru, $Deneme)
     [void][IO.Directory]::CreateDirectory($RaporKlasoru)
     $simdi = [DateTime]::UtcNow
     $dosya = Join-Path $RaporKlasoru ('Windows-' + $simdi.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -115,6 +125,12 @@ function Invoke-SessizWindowsYamalari {
             return
         }
 
+        if ($Deneme -and -not (Test-ArkaPlanAgBaglantisi)) {
+            $rapor.Durum = 'Ertelendi'
+            $rapor.Neden = 'Ağ bağlantısı yok.'
+            Set-ArkaPlanErteleme $Deneme Baglanti $rapor
+            return
+        }
         $oturum = New-WuOturumu
         $uygun = @()
         foreach ($g in Find-WindowsYamalari $oturum) {
@@ -131,6 +147,7 @@ function Invoke-SessizWindowsYamalari {
                 KurulumKodu = $null
                 KurulumHResult = $null
                 YenidenBaslatGerekli = $false
+                GeciciNeden = $null
             }
             $rapor.Paketler += $kayit
             if (-not $engel) { $uygun += @{ Guncelleme = $g; Kayit = $kayit } }
@@ -144,25 +161,43 @@ function Invoke-SessizWindowsYamalari {
                 $kayit.Neden = 'Kalan yamalar yeniden başlatmadan sonra değerlendirilecek.'
                 continue
             }
+            if ($Deneme.Neden) {
+                $kayit.Durum = 'Ertelendi'
+                $kayit.Neden = 'Önceki paketin bağlantı veya kurulum engeli devam ediyor.'
+                continue
+            }
             $kayit.Durum = 'İşleniyor'
             Save-SessizGuncellemeRaporu $rapor $dosya
             try { Invoke-TekWindowsYamasi $oturum $aday.Guncelleme $kayit }
             catch {
                 $kayit.Durum = 'Doğrulanamadı'
                 $kayit.Neden = $_.Exception.Message
+                $kayit.GeciciNeden = Get-ArkaPlanIstisnaNedeni $_.Exception
                 if (Test-WindowsYamaYenidenBaslatma) { $kayit.YenidenBaslatGerekli = $true }
             }
             if ($kayit.YenidenBaslatGerekli) { $rapor.YenidenBaslatGerekli = $true }
+            elseif ($Deneme -and $kayit.GeciciNeden) {
+                $kayit.Durum = 'Ertelendi'
+                $rapor.Neden = $kayit.Neden
+                Set-ArkaPlanErteleme $Deneme $kayit.GeciciNeden $rapor
+            }
         }
         if ($uygun.Count) {
             $rapor.Durum = if ($rapor.YenidenBaslatGerekli) { 'Yeniden başlatma bekliyor' }
+                elseif ($Deneme.Neden) { 'Ertelendi' }
                 elseif (@($uygun | Where-Object { $_.Kayit.Durum -ne 'Kuruldu' }).Count) { 'Bazı yamalar tamamlanmadı' }
                 else { 'Kurulum tamamlandı' }
         }
     } catch {
-        $rapor.Durum = 'Tamamlanamadı'
+        $gecici = Get-ArkaPlanIstisnaNedeni $_.Exception
         $rapor.Neden = $_.Exception.Message
-        throw
+        if ($Deneme -and $gecici) {
+            $rapor.Durum = 'Ertelendi'
+            Set-ArkaPlanErteleme $Deneme $gecici $rapor
+        } else {
+            $rapor.Durum = 'Tamamlanamadı'
+            throw
+        }
     } finally {
         $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
         Save-SessizGuncellemeRaporu $rapor $dosya

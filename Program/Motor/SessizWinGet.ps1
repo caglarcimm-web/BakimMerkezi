@@ -4,7 +4,7 @@
         winget = @{ Tur = 'Microsoft.PreIndexed.Package'; Kimlik = 'Microsoft.Winget.Source_8wekyb3d8bbwe'; Sunucu = 'cdn.winget.microsoft.com'; Yol = '^/cache/?$' }
     }[$Kaynak]
     $cikti = @(& $Yol source export --name $Kaynak 2>$null)
-    if ($LASTEXITCODE -ne 0) { throw "WinGet kaynağı okunamadı: $Kaynak." }
+    if ($LASTEXITCODE -ne 0) { throw [ComponentModel.Win32Exception]::new($LASTEXITCODE, "WinGet kaynağı okunamadı: $Kaynak.") }
     $tanim = ($cikti -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
     $adres = $null
     if (@($tanim).Count -ne 1 -or $tanim.Name -ne $Kaynak -or
@@ -27,6 +27,9 @@ function ConvertTo-SayisalPaketSurumu([string]$Surum) {
 
 function Get-WinGetSabitlemeNedeni([string]$Yol, [string]$Id, [string]$Kaynak) {
     $satirlar = @(& $Yol pin list --source $Kaynak --disable-interactivity --authentication-mode silent --output-locale en-US 2>$null)
+    if (Get-ArkaPlanGeciciNedeni $LASTEXITCODE) {
+        throw [ComponentModel.Win32Exception]::new($LASTEXITCODE, 'WinGet sabitleme durumu geçici olarak okunamadı.')
+    }
     if ($LASTEXITCODE -ne 0) { return 'WinGet sabitleme durumu doğrulanamadı.' }
     $kimlik = '(?:^|\s)' + [regex]::Escape($Id) + '(?:\s|$)'
     if ($satirlar -match $kimlik) { return 'Paket WinGet üzerinden sabitlendi. Otomatik güncelleme atlandı.' }
@@ -49,6 +52,9 @@ function Get-WinGetSabitlemeNedeni([string]$Yol, [string]$Id, [string]$Kaynak) {
 
 function Get-SessizProgramKurucu([string]$Yol, $Paket) {
     $satirlar = @(& $Yol show --id $Paket.Id --exact --source winget --version $Paket.HedefSurum --scope user --disable-interactivity --authentication-mode silent --output-locale en-US 2>$null)
+    if (Get-ArkaPlanGeciciNedeni $LASTEXITCODE) {
+        throw [ComponentModel.Win32Exception]::new($LASTEXITCODE, 'Yükleyici bilgisi geçici olarak okunamadı.')
+    }
     if ($LASTEXITCODE -ne 0) { return }
     $tur = @($satirlar | ForEach-Object { if ($_ -match '^\s*Installer Type:\s*(msix|appx|msi|wix)\s*$') { $Matches[1] } })
     $ozet = @($satirlar -match '^\s*Installer SHA256:\s*[a-f0-9]{64}\s*$')
@@ -123,7 +129,8 @@ function Invoke-TekSessizWinGetGuncellemesi([string]$Yol, [string]$Kaynak, $Pake
         { $_ -in '0x8A150041','0x8A150042','0x8A150046','0x8A150076','0x8A150078' } { 'Kaynak veya paket kullanıcı onayı ya da etkileşimi istiyor.' }
         '0x8A150068' { 'Paket WinGet üzerinden sabitlendi.' }
         { $_ -in '0x8A150101','0x8A150103','0x8A150111','0x80073D02' } { 'Uygulama veya bir dosyası kullanımda.' }
-        '0x8A150102' { 'Başka bir uygulama kurulumu sürüyor.' }
+        { $_ -in '0x8A150102','0x00000652','0x80070652' } { 'Başka bir uygulama kurulumu sürüyor.' }
+        { (Get-ArkaPlanGeciciNedeni $_) -eq 'Baglanti' } { 'WinGet güncelleme kaynağına bağlanamadı.' }
         { $_ -in '0x8A150109','0x8A15010A','0x8A15010B','0x00000BC2','0x00000669' } {
             $Paket.Durum = 'Doğrulanamadı'
             'Kurulum yeniden başlatma bildirdi. Yeniden başlattıktan sonra sürümü kontrol edin.'
@@ -138,8 +145,8 @@ function Invoke-TekSessizWinGetGuncellemesi([string]$Yol, [string]$Kaynak, $Pake
 }
 
 function Invoke-SessizStoreGuncellemeleri {
-    param([Parameter(Mandatory)][string]$RaporKlasoru, [string]$KilitDosyasi)
-    Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $RaporKlasoru -KilitDosyasi $KilitDosyasi
+    param([Parameter(Mandatory)][string]$RaporKlasoru, [string]$KilitDosyasi, $Deneme)
+    Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $RaporKlasoru -KilitDosyasi $KilitDosyasi -Deneme $Deneme
 }
 
 function Invoke-SessizWinGetGuncellemeleri {
@@ -147,7 +154,8 @@ function Invoke-SessizWinGetGuncellemeleri {
         [Parameter(Mandatory)][ValidateSet('msstore','winget')][string]$Kaynak,
         [Parameter(Mandatory)][string]$RaporKlasoru,
         [string]$KilitDosyasi,
-        [string[]]$HaricTutulanlar = @()
+        [string[]]$HaricTutulanlar = @(),
+        $Deneme
     )
     $program = $Kaynak -eq 'winget'
     $onek = if ($program) { 'Programlar' } else { 'Store' }
@@ -168,18 +176,19 @@ function Invoke-SessizWinGetGuncellemeleri {
     Save-SessizGuncellemeRaporu $rapor $dosya
     $kilit = $null
     try {
+        if ($Deneme -and -not (Test-ArkaPlanAgBaglantisi)) {
+            $rapor.Durum = 'Ertelendi'
+            $rapor.Neden = 'Ağ bağlantısı yok.'
+            Set-ArkaPlanErteleme $Deneme Baglanti $rapor
+            return
+        }
         if ($KilitDosyasi) {
-            $son = [DateTime]::UtcNow.AddSeconds(60)
-            do {
-                try { $kilit = [IO.File]::Open($KilitDosyasi, 'OpenOrCreate', 'ReadWrite', 'None') }
-                catch [IO.IOException] {
-                    if (($_.Exception.HResult -band 0xffff) -notin 32,33) { throw }
-                    Start-Sleep -Seconds 2
-                }
-            } until ($kilit -or [DateTime]::UtcNow -ge $son)
-            if (-not $kilit) {
+            try { $kilit = [IO.File]::Open($KilitDosyasi, 'OpenOrCreate', 'ReadWrite', 'None') }
+            catch [IO.IOException] {
+                if (($_.Exception.HResult -band 0xffff) -notin 32,33) { throw }
                 $rapor.Durum = 'Ertelendi'
                 $rapor.Neden = 'Başka bir sessiz uygulama güncellemesi sürüyor.'
+                Set-ArkaPlanErteleme $Deneme Kurulum $rapor
                 return
             }
         }
@@ -224,20 +233,44 @@ function Invoke-SessizWinGetGuncellemeleri {
                 continue
             }
 
+            if ($Deneme.Neden) {
+                $paket.Durum = 'Ertelendi'
+                $paket.Neden = 'Önceki paketin bağlantı veya kurulum engeli devam ediyor.'
+                continue
+            }
             $paket.Durum = 'İşleniyor'
             Save-SessizGuncellemeRaporu $rapor $dosya
-            try { Invoke-TekSessizWinGetGuncellemesi $yol $Kaynak $paket }
-            catch { $paket.Durum = 'Doğrulanamadı'; $paket.Neden = $_.Exception.Message }
+            $gecici = $null
+            try {
+                Invoke-TekSessizWinGetGuncellemesi $yol $Kaynak $paket
+                $gecici = Get-ArkaPlanGeciciNedeni $paket.WinGetKodu
+            } catch {
+                $paket.Durum = 'Doğrulanamadı'
+                $paket.Neden = $_.Exception.Message
+                $gecici = Get-ArkaPlanIstisnaNedeni $_.Exception
+            }
+            if ($Deneme -and $gecici) {
+                if ($paket.WinGetKodu -ne '0x00000000') { $paket.Durum = 'Ertelendi' }
+                $rapor.Neden = $paket.Neden
+                Set-ArkaPlanErteleme $Deneme $gecici $rapor
+            }
         }
         if ($rapor.Paketler.Count) {
-            $rapor.Durum = if (@($rapor.Paketler | Where-Object { $_.Durum -ne 'Güncellendi' }).Count) {
+            $rapor.Durum = if ($Deneme.Neden) { 'Ertelendi' }
+            elseif (@($rapor.Paketler | Where-Object { $_.Durum -ne 'Güncellendi' }).Count) {
                 'Atlanan veya tamamlanamayan paketler var'
             } else { 'Güncellemeler tamamlandı' }
         }
     } catch {
-        $rapor.Durum = 'Tamamlanamadı'
+        $gecici = Get-ArkaPlanIstisnaNedeni $_.Exception
         $rapor.Neden = $_.Exception.Message
-        throw
+        if ($Deneme -and $gecici) {
+            $rapor.Durum = 'Ertelendi'
+            Set-ArkaPlanErteleme $Deneme $gecici $rapor
+        } else {
+            $rapor.Durum = 'Tamamlanamadı'
+            throw
+        }
     } finally {
         if ($kilit) { $kilit.Dispose() }
         $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')

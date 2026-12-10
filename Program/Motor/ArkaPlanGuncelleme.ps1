@@ -1,0 +1,92 @@
+﻿function Get-ArkaPlanGeciciNedeni($Kod) {
+    if ($null -eq $Kod) { return }
+    $hex = if ($Kod -is [string]) { $Kod -replace '^0x','' } else { '{0:X8}' -f [int]$Kod }
+    if ($hex -in '00000652','80070652','8A150102','80240009','80240016','8024001B') { return 'Kurulum' }
+    if ($hex -in '00002EE2','00002EE7','00002EFD','00002EFE','80072EE2','80072EE7','80072EFD','80072EFE','800704CF','8A150045','8A15006D','8A150107','8024001F','8024401C','80244022','8024402C') { return 'Baglanti' }
+}
+
+function Get-ArkaPlanIstisnaNedeni([Exception]$Hata) {
+    while ($Hata) {
+        if ($Hata -is [ComponentModel.Win32Exception]) {
+            $neden = Get-ArkaPlanGeciciNedeni $Hata.NativeErrorCode
+            if ($neden) { return $neden }
+        }
+        $neden = Get-ArkaPlanGeciciNedeni $Hata.HResult
+        if ($neden) { return $neden }
+        $Hata = $Hata.InnerException
+    }
+}
+
+function Test-ArkaPlanAgBaglantisi {
+    [Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable()
+}
+
+function Set-ArkaPlanErteleme($Deneme, [string]$Neden, $Rapor) {
+    if (-not $Deneme -or -not $Neden) { return }
+    if (-not $Deneme.Neden) { $Deneme.Neden = $Neden }
+    $Rapor.SonrakiDenemeUtc = $Deneme.TekrarUtc.ToString('o')
+}
+
+function Get-ArkaPlanDurumu([string]$Tur) {
+    $yol = if ($Tur -eq 'Windows') { 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' }
+        else { 'HKCU:\Software\Uptoday\ArkaPlanGuncelleme' }
+    try {
+        $metin = Get-ItemPropertyValue -LiteralPath $yol -Name "ArkaPlan-$Tur" -ErrorAction Stop
+        if ($metin -is [string] -and $metin.Length -le 1024) { ConvertFrom-Json -InputObject $metin -ErrorAction Stop }
+    } catch {}
+}
+
+function Save-ArkaPlanDurumu([string]$Tur, $Durum) {
+    $kok = if ($Tur -eq 'Windows') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
+    $yol = if ($Tur -eq 'Windows') { 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' }
+        else { 'Software\Uptoday\ArkaPlanGuncelleme' }
+    $anahtar = if ($Tur -eq 'Windows') { $kok.OpenSubKey($yol, $true) } else { $kok.CreateSubKey($yol) }
+    if (-not $anahtar) { throw 'Arka plan görevinin durum kaydı açılamadı.' }
+    try { $anahtar.SetValue("ArkaPlan-$Tur", ($Durum | ConvertTo-Json -Compress), [Microsoft.Win32.RegistryValueKind]::String) }
+    finally { $anahtar.Dispose() }
+}
+
+function Invoke-ZamanliGuncelleme {
+    param(
+        [Parameter(Mandatory)][ValidateSet('Tarama','Store','Programlar','Windows')][string]$Tur,
+        [Parameter(Mandatory)][scriptblock]$Calistir,
+        [datetime]$Simdi = [DateTime]::UtcNow
+    )
+    $onceki = Get-ArkaPlanDurumu $Tur
+    $son = ConvertTo-GuncellemeZamani $onceki.SonDenemeUtc
+    $sonraki = ConvertTo-GuncellemeZamani $onceki.SonrakiUtc
+    $gecerli = $onceki.Bicim -eq 1 -and $son -and $sonraki -and $son -le $Simdi.AddMinutes(1) -and
+        $sonraki -gt $son -and $sonraki -le $son.AddHours(6)
+    # Görev tetiklerinin küçük başlama farkları bir tam 15 dakikalık aralığa dönüşmesin.
+    if ($gecerli -and $sonraki -gt $Simdi.AddSeconds(30)) { return }
+
+    $adim = 0
+    if ($gecerli -and "$($onceki.Erteleme)" -match '^[1-4]$') { $adim = [int]$onceki.Erteleme }
+    $beklemeler = @(15,30,60,120)
+    $normalUtc = $Simdi.AddHours(6)
+    $tekrarUtc = if ($adim -lt $beklemeler.Count) { $Simdi.AddMinutes($beklemeler[$adim]) } else { $normalUtc }
+    $deneme = @{ Neden=$null; TekrarUtc=$tekrarUtc }
+    $kayit = [ordered]@{
+        Bicim = 1
+        SonDenemeUtc = $Simdi.ToString('o')
+        SonrakiUtc = $tekrarUtc.ToString('o')
+        Erteleme = if ($adim -lt $beklemeler.Count) { $adim + 1 } else { 0 }
+        Neden = 'IslemKesildi'
+    }
+    # Kesilen bir süreç de bir sonraki tetikte aralıksız yeniden çalışmasın.
+    Save-ArkaPlanDurumu $Tur $kayit
+    try {
+        & $Calistir $deneme
+    } catch {
+        if (-not $deneme.Neden) { $deneme.Neden = Get-ArkaPlanIstisnaNedeni $_.Exception }
+        if (-not $deneme.Neden) { $deneme.Neden = 'Hata' }
+        throw
+    } finally {
+        $kayit.Neden = $deneme.Neden
+        if ($deneme.Neden -notin 'Baglanti','Kurulum') {
+            $kayit.SonrakiUtc = $normalUtc.ToString('o')
+            $kayit.Erteleme = 0
+        }
+        Save-ArkaPlanDurumu $Tur $kayit
+    }
+}

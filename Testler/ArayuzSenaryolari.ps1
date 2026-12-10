@@ -104,14 +104,14 @@ try {
     $paket = [pscustomobject]@{ Ad='Test paketi'; Durum='Atlandı'; Neden='Paket sabitlendi'; Surum='1.0 → Hedef 2.0' }
     $islem = [pscustomobject]@{
         Anahtar='store'; Etiket='10.12.2026 11:30 · Microsoft Store'; Islem='Arka plan kurulumu'
-        Durum='Tamamlandı'; Kurulan=0; Atlanan=1; Paketler=@($paket); YenidenBaslat=$true
+        Durum='Tamamlandı'; Kurulan=0; Atlanan=1; Paketler=@($paket); YenidenBaslat=$true; SonrakiDeneme='10.12.2026 11:45'
     }
     $oncekiIslem = [pscustomobject]@{ Anahtar='win'; Etiket='10.12.2026 10:30 · Windows Update'; Islem='Tarama'; Durum='Doğrulanamadı'; Neden='Ağ yok'; Paketler=@() }
     $gecmis = [pscustomobject]@{ Kaynaklar=$ozet; Gecmis=@($islem,$oncekiIslem); YenidenBaslat='Gerekli'; Okunamayan=1 }
     Set-GuncellemeGecmisPaneli $gecmis
     Assert-Test ($UI.GuncellemeKaynakGrid.Items.Count -eq 4 -and $UI.GuncellemeYenidenBaslat.Text -match 'gerekiyor' -and
         $UI.GuncellemeKayitUyarisi.Visibility -eq 'Visible' -and $UI.GuncellemePaketGrid.Items.Count -eq 1 -and
-        $UI.GuncellemePaketGrid.Items[0].Neden -eq 'Paket sabitlendi') 'Update overview missed sources, restart, or the package reason.'
+        $UI.GuncellemePaketGrid.Items[0].Neden -eq 'Paket sabitlendi' -and $UI.GuncellemeGecmisNeden.Text -match '11:45') 'Update overview missed sources, restart, or the package reason.'
     $UI.GuncellemeGecmisSecim.SelectedIndex = 1
     Show-GuncellemeGecmisAyrintisi
     Assert-Test ($UI.GuncellemeGecmisNeden.Text -eq 'Ağ yok' -and $UI.GuncellemePaketGrid.Visibility -eq 'Collapsed') 'Empty or failed update event did not retain its reason.'
