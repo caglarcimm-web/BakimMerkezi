@@ -1423,31 +1423,6 @@
                 <StackPanel Margin="12,0,12,12">
                     <Border Style="{StaticResource Kart}">
                         <StackPanel>
-                            <TextBlock Text="Haftalık otomatik bakım" Style="{StaticResource KartBaslik}"/>
-                            <TextBlock x:Name="HaftalikDurum" Text="-" Style="{StaticResource Soluk}" Margin="0,-6,0,12"/>
-                            <WrapPanel>
-                                <TextBlock Text="Gün" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <ComboBox x:Name="HaftalikGun" AutomationProperties.Name="Haftalık bakım günü" Width="140" SelectedIndex="6" VerticalContentAlignment="Center" Padding="8,6">
-                                    <ComboBoxItem Content="Pazartesi" Tag="Monday"/>
-                                    <ComboBoxItem Content="Salı" Tag="Tuesday"/>
-                                    <ComboBoxItem Content="Çarşamba" Tag="Wednesday"/>
-                                    <ComboBoxItem Content="Perşembe" Tag="Thursday"/>
-                                    <ComboBoxItem Content="Cuma" Tag="Friday"/>
-                                    <ComboBoxItem Content="Cumartesi" Tag="Saturday"/>
-                                    <ComboBoxItem Content="Pazar" Tag="Sunday"/>
-                                </ComboBox>
-                                <TextBlock Text="Saat" VerticalAlignment="Center" Margin="20,0,8,0"/>
-                                <TextBox x:Name="HaftalikSaat" AutomationProperties.Name="Haftalık bakım saati (SS:DD)" Width="80" Text="20:00"/>
-                                <Button x:Name="BtnHaftalikKur" Content="Otomatik bakımı aç" Style="{StaticResource AnaDugme}" Margin="20,0,8,0"/>
-                                <Button x:Name="BtnHaftalikKaldir" Content="Otomatik bakımı kapat" Style="{StaticResource IkincilDugme}" Margin="0"/>
-                            </WrapPanel>
-                            <TextBlock Style="{StaticResource Soluk}" FontSize="14" Margin="0,12,0,0"
-                                       Text="Haftalık bakım her zaman tam bakımdır. Bilgisayar o saatte kapalıysa ilk açılışta yapılır; yalnızca yönetici hesabı oturum açıkken çalışır."/>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Kart}" Margin="0,12,0,0">
-                        <StackPanel>
                             <TextBlock Text="Seçenekler" Style="{StaticResource KartBaslik}"/>
                             <WrapPanel Margin="0,0,0,6">
                                 <TextBlock Text="Uygulama dili" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -1470,6 +1445,44 @@
                             <CheckBox x:Name="AyarGeriBildirim" Content="Geri bildirim gönder"/>
                             <TextBlock Text="Hata ve bakım sonuçlarından kısa bir özet gönderilir; dosyalarınızın içeriği gönderilmez." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <Button x:Name="BtnAyarKaydet" Content="Ayarları kaydet" Style="{StaticResource AnaDugme}" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Kart}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Windows açılışında güncellemeler" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock x:Name="ArkaPlanBaslangicDurum" Style="{StaticResource Soluk}" Margin="0,-6,0,8"/>
+                            <TextBlock Text="Uptoday, Windows, Microsoft Store, sürücü ve uygulama güncellemelerini arka planda denetler. Ana pencere açılmaz."
+                                       Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                            <WrapPanel>
+                                <Button x:Name="BtnArkaPlanBaslangicAc" Content="Arka planı aç" Style="{StaticResource AnaDugme}" Margin="0,0,8,0"/>
+                                <Button x:Name="BtnArkaPlanBaslangicKapat" Content="Arka planı kapat" Style="{StaticResource IkincilDugme}" Margin="0"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Kart}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Haftalık otomatik bakım" Style="{StaticResource KartBaslik}"/>
+                            <TextBlock x:Name="HaftalikDurum" Text="-" Style="{StaticResource Soluk}" Margin="0,-6,0,12"/>
+                            <WrapPanel>
+                                <TextBlock Text="Gün" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <ComboBox x:Name="HaftalikGun" AutomationProperties.Name="Haftalık bakım günü" Width="140" SelectedIndex="6" VerticalContentAlignment="Center" Padding="8,6">
+                                    <ComboBoxItem Content="Pazartesi" Tag="Monday"/>
+                                    <ComboBoxItem Content="Salı" Tag="Tuesday"/>
+                                    <ComboBoxItem Content="Çarşamba" Tag="Wednesday"/>
+                                    <ComboBoxItem Content="Perşembe" Tag="Thursday"/>
+                                    <ComboBoxItem Content="Cuma" Tag="Friday"/>
+                                    <ComboBoxItem Content="Cumartesi" Tag="Saturday"/>
+                                    <ComboBoxItem Content="Pazar" Tag="Sunday"/>
+                                </ComboBox>
+                                <TextBlock Text="Saat" VerticalAlignment="Center" Margin="20,0,8,0"/>
+                                <TextBox x:Name="HaftalikSaat" AutomationProperties.Name="Haftalık bakım saati (SS:DD)" Width="80" Text="20:00"/>
+                                <Button x:Name="BtnHaftalikKur" Content="Otomatik bakımı aç" Style="{StaticResource AnaDugme}" Margin="20,0,8,0"/>
+                                <Button x:Name="BtnHaftalikKaldir" Content="Otomatik bakımı kapat" Style="{StaticResource IkincilDugme}" Margin="0"/>
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Soluk}" FontSize="14" Margin="0,12,0,0"
+                                       Text="Haftalık bakım her zaman tam bakımdır. Bilgisayar o saatte kapalıysa ilk açılışta yapılır; yalnızca yönetici hesabı oturum açıkken çalışır."/>
                         </StackPanel>
                     </Border>
 

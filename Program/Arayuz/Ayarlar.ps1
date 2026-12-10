@@ -1,5 +1,33 @@
 ﻿# ------------------------------------------------------------ Ayarlar -----------
+function Update-ArkaPlanBaslangicAyari {
+    $UI.BtnArkaPlanBaslangicAc.IsEnabled = $false
+    $UI.BtnArkaPlanBaslangicKapat.IsEnabled = $false
+    try { $durum = Get-UptodayBackgroundStartup }
+    catch {
+        $UI.ArkaPlanBaslangicDurum.Text = Get-UptodayText 'Başlangıç görevlerinin durumu okunamadı.' 'Could not read the startup task status.'
+        return
+    }
+    $eksik = $durum.Gorevler.Count -ne $durum.Toplam
+    $UI.BtnArkaPlanBaslangicAc.IsEnabled = -not $eksik -and $durum.Etkin -lt $durum.Toplam
+    $UI.BtnArkaPlanBaslangicKapat.IsEnabled = $durum.Etkin -gt 0
+    $UI.ArkaPlanBaslangicDurum.Text = if ($eksik) {
+        Get-UptodayText "Bazı görevler eksik. $($durum.Toplam) görevden $($durum.Etkin) tanesi etkin. Eksik görevler için Uptoday kurulumunu tekrar çalıştırın." "Some tasks are missing. $($durum.Etkin) of $($durum.Toplam) tasks are active. Run Uptoday Setup again to restore missing tasks."
+    } elseif ($durum.Etkin -eq $durum.Toplam) {
+        Get-UptodayText 'Açık. Zamanlanmış görevler Windows açılışında kullanıcı onayı beklemeden çalışır.' 'On. Scheduled tasks run at Windows startup without waiting for approval.'
+    } elseif ($durum.Etkin -eq 0) {
+        Get-UptodayText 'Kapalı. Yeni arka plan kontrolleri otomatik başlamaz.' 'Off. No new background checks will start automatically.'
+    } else {
+        Get-UptodayText "Kısmen açık. $($durum.Toplam) görevden $($durum.Etkin) tanesi etkin." "Partially on. $($durum.Etkin) of $($durum.Toplam) tasks are active."
+    }
+}
+
+function Save-ArkaPlanBaslangicAyari([bool]$Etkin) {
+    try { Set-UptodayBackgroundStartup -Etkin $Etkin }
+    finally { Update-ArkaPlanBaslangicAyari }
+}
+
 function Update-AyarSayfasi {
+    Update-ArkaPlanBaslangicAyari
     $a = Get-BakimAyarlari
     foreach ($item in $UI.AyarDil.Items) {
         if ($item.Tag -eq $a.ArayuzDili) { $UI.AyarDil.SelectedItem = $item; break }

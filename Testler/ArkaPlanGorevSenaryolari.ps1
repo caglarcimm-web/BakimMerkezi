@@ -2,6 +2,44 @@
 $ErrorActionPreference = 'Stop'
 $klasor = Join-Path ([IO.Path]::GetTempPath()) ('UptodayArkaPlan-' + [guid]::NewGuid().ToString('N'))
 try {
+    # Restrict the settings control to the five Uptoday update tasks.
+    & (Get-Module UptodayMotoru) {
+        $gorevler = [ordered]@{}
+        foreach ($ad in $script:ArkaPlanBaslangicGorevleri + @('Uptoday', 'Other app')) { $gorevler.Add($ad, 'Ready') }
+        $aksayan = $null
+        function Get-ScheduledTask {
+            [CmdletBinding()]param($TaskPath)
+            if ($TaskPath -cne '\') { throw 'Unexpected task scope.' }
+            foreach ($ad in $gorevler.Keys) { [pscustomobject]@{TaskName=$ad; State=$gorevler[$ad]} }
+        }
+        function Enable-ScheduledTask {
+            [CmdletBinding()]param($TaskPath,$TaskName)
+            if ($TaskPath -cne '\' -or $TaskName -notin $script:ArkaPlanBaslangicGorevleri) { throw 'Unexpected task was targeted.' }
+            $gorevler[$TaskName] = 'Ready'
+        }
+        function Disable-ScheduledTask {
+            [CmdletBinding()]param($TaskPath,$TaskName)
+            if ($TaskPath -cne '\' -or $TaskName -notin $script:ArkaPlanBaslangicGorevleri) { throw 'Unexpected task was targeted.' }
+            if ($TaskName -eq $aksayan) { throw 'Simulated Task Scheduler failure.' }
+            $gorevler[$TaskName] = 'Disabled'
+        }
+        if ((Get-UptodayBackgroundStartup).Etkin -ne 5) { throw 'Active background updates were not recognized.' }
+        Set-UptodayBackgroundStartup -Etkin $false
+        if ((Get-UptodayBackgroundStartup).Etkin -ne 0 -or $gorevler['Uptoday'] -ne 'Ready' -or $gorevler['Other app'] -ne 'Ready') {
+            throw 'Disabling background updates left tasks running or changed unrelated tasks.'
+        }
+        Set-UptodayBackgroundStartup -Etkin $true
+        $aksayan = 'Uptoday Windows Yamalari'
+        $hataAlindi = $false
+        try { Set-UptodayBackgroundStartup -Etkin $false } catch { $hataAlindi = $true }
+        if (-not $hataAlindi -or (Get-UptodayBackgroundStartup).Etkin -ne 5) { throw 'Partial scheduling failure changed startup settings.' }
+        $aksayan = $null
+        $gorevler.Remove('Uptoday Microsoft Store')
+        $hataAlindi = $false
+        try { Set-UptodayBackgroundStartup -Etkin $true } catch { $hataAlindi = $true }
+        $sonuc = Get-UptodayBackgroundStartup
+        if (-not $hataAlindi -or $sonuc.Gorevler.Count -ne 4 -or $sonuc.Etkin -ne 4) { throw 'Missing task was reported as enabled.' }
+    }
     & (Get-Module UptodayMotoru) {
         param($klasor)
         $saat = [datetime]::UtcNow

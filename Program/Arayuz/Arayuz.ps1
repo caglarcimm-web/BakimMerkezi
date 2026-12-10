@@ -625,6 +625,8 @@ $UI.BtnKlasorSil.Add_Click({ Invoke-Guvenli { Start-KalintiTasima } })
 $UI.BtnOzetYenile.Add_Click({  Invoke-Guvenli { Update-Ozet } })
 $UI.BtnSaglikTara.Add_Click({  Invoke-Guvenli { Start-SaglikTaramasi } })
 
+$UI.BtnArkaPlanBaslangicAc.Add_Click({ Invoke-Guvenli { Save-ArkaPlanBaslangicAyari $true } })
+$UI.BtnArkaPlanBaslangicKapat.Add_Click({ Invoke-Guvenli { Save-ArkaPlanBaslangicAyari $false } })
 $UI.BtnHaftalikKur.Add_Click({ Invoke-Guvenli { Save-HaftalikAyar } })
 $UI.BtnHaftalikKaldir.Add_Click({
     Invoke-Guvenli {
