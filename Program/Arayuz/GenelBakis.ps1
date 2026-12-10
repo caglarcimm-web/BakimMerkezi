@@ -53,6 +53,7 @@ function Show-GuncellemeGecmisAyrintisi {
         if ($r.Paketler.Count) { $UI.GuncellemeGecmisOzet.Text += " · $($r.Paketler.Count) aday" }
     } elseif ($r.Paketler.Count -or $r.HaricTutulanSayisi) {
         $UI.GuncellemeGecmisOzet.Text += " · $($r.Kurulan) kuruldu · $($r.Atlanan) atlandı"
+        if ($r.OnayBekleyen) { $UI.GuncellemeGecmisOzet.Text += " · $($r.OnayBekleyen) onay bekliyor" }
     }
     $UI.GuncellemeGecmisNeden.Text = @(if ($r.Neden) { $r.Neden }
         if ($r.Kapsam) { $r.Kapsam }

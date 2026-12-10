@@ -28,7 +28,7 @@ function Set-ArkaPlanErteleme($Deneme, [string]$Neden, $Rapor) {
 }
 
 function Get-ArkaPlanDurumu([string]$Tur) {
-    $yol = if ($Tur -eq 'Windows') { 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' }
+    $yol = if ($Tur -in 'Windows','Suruculer') { 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' }
         else { 'HKCU:\Software\Uptoday\ArkaPlanGuncelleme' }
     try {
         $metin = Get-ItemPropertyValue -LiteralPath $yol -Name "ArkaPlan-$Tur" -ErrorAction Stop
@@ -37,10 +37,10 @@ function Get-ArkaPlanDurumu([string]$Tur) {
 }
 
 function Save-ArkaPlanDurumu([string]$Tur, $Durum) {
-    $kok = if ($Tur -eq 'Windows') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
-    $yol = if ($Tur -eq 'Windows') { 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' }
+    $kok = if ($Tur -in 'Windows','Suruculer') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
+    $yol = if ($Tur -in 'Windows','Suruculer') { 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday' }
         else { 'Software\Uptoday\ArkaPlanGuncelleme' }
-    $anahtar = if ($Tur -eq 'Windows') { $kok.OpenSubKey($yol, $true) } else { $kok.CreateSubKey($yol) }
+    $anahtar = if ($Tur -in 'Windows','Suruculer') { $kok.OpenSubKey($yol, $true) } else { $kok.CreateSubKey($yol) }
     if (-not $anahtar) { throw 'Arka plan görevinin durum kaydı açılamadı.' }
     try { $anahtar.SetValue("ArkaPlan-$Tur", ($Durum | ConvertTo-Json -Compress), [Microsoft.Win32.RegistryValueKind]::String) }
     finally { $anahtar.Dispose() }
@@ -48,7 +48,7 @@ function Save-ArkaPlanDurumu([string]$Tur, $Durum) {
 
 function Invoke-ZamanliGuncelleme {
     param(
-        [Parameter(Mandatory)][ValidateSet('Tarama','Store','Programlar','Windows')][string]$Tur,
+        [Parameter(Mandatory)][ValidateSet('Tarama','Store','Programlar','Windows','Suruculer')][string]$Tur,
         [Parameter(Mandatory)][scriptblock]$Calistir,
         [datetime]$Simdi = [DateTime]::UtcNow
     )
@@ -58,7 +58,11 @@ function Invoke-ZamanliGuncelleme {
     $gecerli = $onceki.Bicim -eq 1 -and $son -and $sonraki -and $son -le $Simdi.AddMinutes(1) -and
         $sonraki -gt $son -and $sonraki -le $son.AddHours(6)
     # Görev tetiklerinin küçük başlama farkları bir tam 15 dakikalık aralığa dönüşmesin.
-    if ($gecerli -and $sonraki -gt $Simdi.AddSeconds(30)) { return }
+    if ($gecerli -and $sonraki -gt $Simdi.AddSeconds(30)) {
+        if ($Tur -ne 'Suruculer' -or $onceki.YenidenBaslat -ne $true) { return }
+        $acilis = Get-SurucuAcilisZamani
+        if (-not $acilis -or $acilis -le $son) { return }
+    }
 
     $adim = 0
     if ($gecerli -and "$($onceki.Erteleme)" -match '^[1-4]$') { $adim = [int]$onceki.Erteleme }
@@ -83,6 +87,7 @@ function Invoke-ZamanliGuncelleme {
         throw
     } finally {
         $kayit.Neden = $deneme.Neden
+        $kayit.YenidenBaslat = [bool]$deneme.YenidenBaslat
         if ($deneme.Neden -notin 'Baglanti','Kurulum') {
             $kayit.SonrakiUtc = $normalUtc.ToString('o')
             $kayit.Erteleme = 0

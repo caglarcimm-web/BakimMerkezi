@@ -62,7 +62,14 @@ function Invoke-TestSetup {
         $program.Triggers[0].Delay -ne 'PT3M' -or $program.Principal.RunLevel -ne 'Limited') {
         throw 'Program güncelleme görevinin eylemi, tetikleyicisi veya yetkisi yanlış.'
     }
-    foreach ($gorev in $tarama,$yama,$store,$program) {
+    $surucu = Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Surucu Guncellemeleri'
+    if ($surucu.Actions.Count -ne 1 -or
+        $surucu.Actions[0].Arguments -notlike '*\Program\SessizWindowsYamalari.ps1" -Suruculer' -or
+        $surucu.Triggers.Count -ne 1 -or $surucu.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskBootTrigger' -or
+        $surucu.Triggers[0].Delay -ne 'PT8M' -or $surucu.Principal.UserId -notin 'SYSTEM','S-1-5-18') {
+        throw 'Sürücü görevinin eylemi, açılış tetikleyicisi veya hesabı yanlış.'
+    }
+    foreach ($gorev in $tarama,$yama,$store,$program,$surucu) {
         $tekrar = $gorev.Triggers[0].Repetition
         if ($tekrar.Interval -ne 'PT15M' -or $tekrar.Duration -or $tekrar.StopAtDurationEnd -or -not $gorev.Settings.StartWhenAvailable) {
             throw "Arka plan görevi 15 dakikada bir süresiz tetiklenmiyor: $($gorev.TaskName)"
@@ -96,6 +103,7 @@ Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi' | Ou
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Windows Yamalari' | Out-Null
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store' | Out-Null
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Program Guncellemeleri' | Out-Null
+Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Surucu Guncellemeleri' | Out-Null
 Invoke-TestSetup
 if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi').State -ne 'Disabled') {
     throw 'Yeniden kurulum kullanıcının devre dışı bıraktığı görevi açtı.'
@@ -108,6 +116,9 @@ if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store').State 
 }
 if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Program Guncellemeleri').State -ne 'Disabled') {
     throw 'Yeniden kurulum devre dışı bırakılan program güncelleme görevini açtı.'
+}
+if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Surucu Guncellemeleri').State -ne 'Disabled') {
+    throw 'Yeniden kurulum devre dışı bırakılan sürücü görevini açtı.'
 }
 if ([IO.File]::ReadAllText($marker) -ne 'preserve') { throw 'Reinstall did not preserve data.' }
 Write-Host 'Installer reinstall and data preservation passed.'

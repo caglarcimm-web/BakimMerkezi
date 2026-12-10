@@ -77,6 +77,7 @@ function ConvertTo-GuncellemeOlayi([string]$Anahtar, [string]$Kaynak, [string]$I
         HaricTutulanSayisi = [int]$Kayit.HaricTutulanSayisi
         Kurulan = $kurulan
         Atlanan = $atlanan
+        OnayBekleyen = @($paketler | Where-Object Durum -eq 'Onay bekliyor').Count
         YenidenBaslat = $Kayit.YenidenBaslatGerekli -eq $true -or @($paketler | Where-Object YenidenBaslat).Count -gt 0
         Paketler = $paketler
     }
@@ -138,6 +139,7 @@ function Get-GuncellemeGecmisi {
         @{ Id='Windows'; Kok=$MakineKlasoru; Klasor='WindowsGuncellemeleri'; Onek='Windows-'; Islem='Arka plan kurulumu' }
         @{ Id='Windows'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek='Windows-'; Islem='Bakım' }
         @{ Id='Suruculer'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek='Suruculer-'; Islem='Sürücü işlemi' }
+        @{ Id='Suruculer'; Kok=$MakineKlasoru; Klasor='SurucuGuncellemeleri'; Onek='Suruculer-'; Islem='Arka plan kurulumu' }
     )
     if (-not $KullaniciKayitlariniGizle) {
         $kaynaklar += @(

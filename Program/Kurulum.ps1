@@ -27,6 +27,7 @@ $Anahtar   = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday'
 $GorevAdi  = 'Uptoday'
 $TaramaGoreviAdi = 'Uptoday Guncelleme Taramasi'
 $YamaGoreviAdi = 'Uptoday Windows Yamalari'
+$SurucuGoreviAdi = 'Uptoday Surucu Guncellemeleri'
 $StoreGoreviAdi = 'Uptoday Microsoft Store'
 $ProgramGoreviAdi = 'Uptoday Program Guncellemeleri'
 # 5.4'ten önceki ("Bakım Merkezi") konumlar: kurulumda yenilerine taşınır, kaldırmada silinir
@@ -62,6 +63,8 @@ if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
 function Close-AcikProgram {
     $yamaGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $YamaGoreviAdi -ErrorAction SilentlyContinue
     if ($yamaGorevi.State -eq 'Running') { throw 'Uptoday Windows yamalarını işliyor. Görev tamamlanınca yeniden deneyin.' }
+    $surucuGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $SurucuGoreviAdi -ErrorAction SilentlyContinue
+    if ($surucuGorevi.State -eq 'Running') { throw 'Uptoday sürücüleri güncelliyor. Görev tamamlanınca yeniden deneyin.' }
     $storeGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $StoreGoreviAdi -ErrorAction SilentlyContinue
     if ($storeGorevi.State -eq 'Running') { throw 'Uptoday Microsoft Store güncellemelerini işliyor. Görev tamamlanınca yeniden deneyin.' }
     $programGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $ProgramGoreviAdi -ErrorAction SilentlyContinue
@@ -185,7 +188,7 @@ try {
         if (-not (Close-AcikProgram)) { exit }
         # Silinemeyen her öğe sonunda kullanıcıya bildirilir; başarı yalnızca her şey gerçekten silindiyse gösterilir
         $kalanlar = New-Object System.Collections.Generic.List[string]
-        foreach ($g in $GorevAdi, $EskiGorevAdi, $TaramaGoreviAdi, $YamaGoreviAdi, $StoreGoreviAdi, $ProgramGoreviAdi) {
+        foreach ($g in $GorevAdi, $EskiGorevAdi, $TaramaGoreviAdi, $YamaGoreviAdi, $StoreGoreviAdi, $ProgramGoreviAdi, $SurucuGoreviAdi) {
             if (-not (Get-ScheduledTask -TaskName $g -ErrorAction SilentlyContinue)) { continue }
             try { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction Stop } catch { $kalanlar.Add("Zamanlanmış görev: $g") }
         }
@@ -317,6 +320,8 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
     $eskiYamaGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $YamaGoreviAdi -ErrorAction SilentlyContinue
     $eskiStoreGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $StoreGoreviAdi -ErrorAction SilentlyContinue
     $eskiProgramGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $ProgramGoreviAdi -ErrorAction SilentlyContinue
+    $eskiSurucuGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $SurucuGoreviAdi -ErrorAction SilentlyContinue
+    $surucuGoreviKaydedildi = $false
     $storeGoreviKaydedildi = $false
     $programGoreviKaydedildi = $false
     try {
@@ -324,8 +329,13 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
         $storeGoreviKaydedildi = $true
         Set-SessizGuncellemeGorevi -GorevAdi $ProgramGoreviAdi -Tur Programlar -DevreDisi:($eskiProgramGorevi.State -eq 'Disabled')
         $programGoreviKaydedildi = $true
+        Set-SessizWindowsYamaGorevi -GorevAdi $SurucuGoreviAdi -Suruculer -DevreDisi:($eskiSurucuGorevi.State -eq 'Disabled')
+        $surucuGoreviKaydedildi = $true
         Set-SessizWindowsYamaGorevi -GorevAdi $YamaGoreviAdi -DevreDisi:($eskiYamaGorevi.State -eq 'Disabled')
     } catch {
+        if ($surucuGoreviKaydedildi -and -not $eskiSurucuGorevi) {
+            Unregister-ScheduledTask -TaskPath '\' -TaskName $SurucuGoreviAdi -Confirm:$false -ErrorAction SilentlyContinue
+        }
         if ($programGoreviKaydedildi -and -not $eskiProgramGorevi) {
             Unregister-ScheduledTask -TaskPath '\' -TaskName $ProgramGoreviAdi -Confirm:$false -ErrorAction SilentlyContinue
         }

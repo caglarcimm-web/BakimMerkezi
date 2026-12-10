@@ -256,6 +256,11 @@ $modul = Get-Module UptodayMotoru
             $metinler = @($istege.Ozet | ForEach-Object Metin) -join ' | '
             if (($istege.AdimSonuclari | Where-Object Ad -eq 'Windows Update').Durum -ne 'Tamamlandı' -or $istege.IstegeBagliSurucu -ne 1 -or
                 $metinler -match 'yüklenecek güncelleme yok' -or $metinler -notmatch 'Zorunlu Windows güncellemeleri tamam') { throw "Optional driver messages contradictory: $metinler" }
+            $script:TestWuSonuc = [pscustomobject]@{ ResultCode = 2; Updates = @([pscustomobject]@{ BrowseOnly = $false; Type = 2; Title = 'Önerilen test sürücüsü' }) }
+            $ayri = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
+            if ($ayri.Hata -or (@($ayri.Ozet | ForEach-Object Metin) -join ' ') -notmatch 'ayrı güncelleme görevine') {
+                throw 'Tam bakım sürücü görevinin uyumluluk denetimini atladı.'
+            }
         } finally { Remove-Item function:\New-Object }
     } finally { $script:Cikis = $oncekiCikis }
     # Use a nonexistent test provider/key and mocks: no real registry operation.
@@ -1269,6 +1274,7 @@ Write-Host 'Update metadata and cache recovery passed.'
 . (Join-Path $PSScriptRoot 'ProgramGuncellemeSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'GuncellemeGecmisiSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'ArkaPlanGorevSenaryolari.ps1')
+. (Join-Path $PSScriptRoot 'SessizSurucuSenaryolari.ps1')
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0
 

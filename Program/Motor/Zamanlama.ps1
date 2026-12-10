@@ -95,7 +95,7 @@ function Set-SessizGuncellemeGorevi {
 }
 
 function Set-SessizWindowsYamaGorevi {
-    param([string]$GorevAdi = 'Uptoday Windows Yamalari', [switch]$DevreDisi)
+    param([string]$GorevAdi = 'Uptoday Windows Yamalari', [switch]$DevreDisi, [switch]$Suruculer)
     $kurulum = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Uptoday'
     $betik = Join-Path $kurulum 'Program\SessizWindowsYamalari.ps1'
     if (-not (Test-Path -LiteralPath $betik -PathType Leaf)) { throw 'Windows yama betiği bulunamadı.' }
@@ -103,12 +103,13 @@ function Set-SessizWindowsYamaGorevi {
     $servis = New-Object -ComObject Schedule.Service
     $servis.Connect()
     $gorev = $servis.NewTask(0)
-    $gorev.RegistrationInfo.Description = 'Uptoday - kararlı Windows güvenlik ve toplu güncellemeleri'
+    $gorev.RegistrationInfo.Description = if ($Suruculer) { 'Uptoday - önerilen Windows Update sürücüleri' }
+        else { 'Uptoday - kararlı Windows güvenlik ve toplu güncellemeleri' }
     $gorev.Principal.UserId = 'S-1-5-18'
     $gorev.Principal.LogonType = 5 # TASK_LOGON_SERVICE_ACCOUNT
     $gorev.Principal.RunLevel = 1
     $tetik = $gorev.Triggers.Create(8) # TASK_TRIGGER_BOOT
-    $tetik.Delay = 'PT5M'
+    $tetik.Delay = if ($Suruculer) { 'PT8M' } else { 'PT5M' }
     $tetik.Repetition.Interval = 'PT15M'
     $gorev.Settings.Enabled = -not $DevreDisi
     $gorev.Settings.StartWhenAvailable = $true
@@ -119,6 +120,7 @@ function Set-SessizWindowsYamaGorevi {
     $eylem = $gorev.Actions.Create(0) # TASK_ACTION_EXEC
     $eylem.Path = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     $eylem.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $betik
+    if ($Suruculer) { $eylem.Arguments += ' -Suruculer' }
     $eylem.WorkingDirectory = $kurulum
 
     # Sistem hesabıyla çalışan görevin tanımını yalnızca SYSTEM ve yöneticiler değiştirebilir.
@@ -128,7 +130,7 @@ function Set-SessizWindowsYamaGorevi {
 
 # --- Windows bildirimi (otomatik bakım bitince) ------------------------------------------
 function Show-WindowsBildirimi {
-    param([string]$Baslik, [string]$Metin)
+    param([string]$Baslik, [string]$Metin, [switch]$Sonuc)
     try {
         $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
         $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
@@ -136,5 +138,6 @@ function Show-WindowsBildirimi {
         $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$([Security.SecurityElement]::Escape($Baslik))</text><text>$([Security.SecurityElement]::Escape($Metin))</text></binding></visual></toast>")
         $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
-    } catch {}
+        if ($Sonuc) { return $true }
+    } catch { if ($Sonuc) { return $false } }
 }
