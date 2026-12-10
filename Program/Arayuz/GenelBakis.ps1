@@ -1,9 +1,63 @@
 ﻿# ------------------------------------------------------------ Genel Bakış -------
 function Start-SistemOzeti {
-    [void](Start-Is -Baslik 'Sistem bilgileri okunuyor' -Kod { $Sync.Sonuc = Get-SistemOzeti } -Bitince { Update-GenelBakis $Sync.Sonuc })
+    [void](Start-Is -Baslik 'Sistem bilgileri okunuyor' -Parametre ([bool]$script:FarkliHesap) -Kod {
+        $Sync.Sonuc = [pscustomobject]@{ Gecmis = (Get-GuncellemeGecmisi -KullaniciKayitlariniGizle:$P); Ozet = (Get-SistemOzeti) }
+    } -Bitince {
+        Set-GuncellemeGecmisPaneli $Sync.Sonuc.Gecmis
+        Update-GenelBakis $Sync.Sonuc.Ozet
+    })
 }
 function Start-SaglikTaramasi {
     [void](Start-Is -Baslik 'Bilgisayar taranıyor' -Kod { $Sync.Sonuc = Get-SistemOzeti -Tarama } -Bitince { Update-GenelBakis $Sync.Sonuc })
+}
+
+function Start-GuncellemeGecmisi {
+    [void](Start-Is -Baslik 'Güncelleme kayıtları okunuyor' -Parametre ([bool]$script:FarkliHesap) -Kod {
+        $Sync.Sonuc = Get-GuncellemeGecmisi -KullaniciKayitlariniGizle:$P
+    } -Bitince { Set-GuncellemeGecmisPaneli $Sync.Sonuc })
+}
+
+function Set-GuncellemeGecmisPaneli($Sonuc) {
+    if (-not $Sonuc) { return }
+    $anahtar = $UI.GuncellemeGecmisSecim.SelectedItem.Anahtar
+    $UI.GuncellemeKaynakGrid.ItemsSource = $Sonuc.Kaynaklar
+    $UI.GuncellemeYenidenBaslat.Text = switch ($Sonuc.YenidenBaslat) {
+        'Gerekli' { 'Yeniden başlatma gerekiyor. Açık çalışmalarınızı kaydedin.' }
+        'Doğrulanamadı' { 'Yeniden başlatma durumu doğrulanamadı.' }
+        default { 'Bekleyen yeniden başlatma yok.' }
+    }
+    $UI.GuncellemeYenidenBaslat.Foreground = Get-Firca $(if ($Sonuc.YenidenBaslat -eq 'Gerekli') { '#92400E' } else { '#475569' })
+    $uyarilar = @(if ($Sonuc.Okunamayan) { 'Bazı güncelleme kayıtları okunamadı.' }
+        if ($Sonuc.FarkliHesap) { 'Uptoday farklı bir yönetici hesabıyla çalışıyor. Oturum sahibinin kişisel güncelleme kayıtları gösterilemiyor.' })
+    $UI.GuncellemeKayitUyarisi.Text = $uyarilar -join ' '
+    $UI.GuncellemeKayitUyarisi.Visibility = if ($uyarilar.Count) { 'Visible' } else { 'Collapsed' }
+    $UI.GuncellemeGecmisSecim.ItemsSource = $Sonuc.Gecmis
+    $UI.GuncellemeGecmisSecim.IsEnabled = $Sonuc.Gecmis.Count -gt 0
+    $secili = $Sonuc.Gecmis | Where-Object Anahtar -eq $anahtar | Select-Object -First 1
+    if ($secili) { $UI.GuncellemeGecmisSecim.SelectedItem = $secili }
+    elseif ($Sonuc.Gecmis.Count) { $UI.GuncellemeGecmisSecim.SelectedIndex = 0 }
+    Show-GuncellemeGecmisAyrintisi
+}
+
+function Show-GuncellemeGecmisAyrintisi {
+    $r = $UI.GuncellemeGecmisSecim.SelectedItem
+    $UI.GuncellemePaketGrid.ItemsSource = @($r.Paketler | Where-Object { $_ })
+    $UI.GuncellemePaketGrid.Visibility = if ($r -and $r.Paketler.Count) { 'Visible' } else { 'Collapsed' }
+    if (-not $r) {
+        $UI.GuncellemeGecmisOzet.Text = 'Henüz güncelleme kaydı yok.'
+        $UI.GuncellemeGecmisNeden.Text = ''
+        return
+    }
+    $UI.GuncellemeGecmisOzet.Text = $r.Durum
+    if ($r.Islem -match 'tarama') {
+        if ($r.Paketler.Count) { $UI.GuncellemeGecmisOzet.Text += " · $($r.Paketler.Count) aday" }
+    } elseif ($r.Paketler.Count -or $r.HaricTutulanSayisi) {
+        $UI.GuncellemeGecmisOzet.Text += " · $($r.Kurulan) kuruldu · $($r.Atlanan) atlandı"
+    }
+    $UI.GuncellemeGecmisNeden.Text = @(if ($r.Neden) { $r.Neden }
+        if ($r.Kapsam) { $r.Kapsam }
+        if ($r.HaricTutulanSayisi) { "$($r.HaricTutulanSayisi) paket hariç tutma listesinde." }
+        if ($r.YenidenBaslat) { 'Bu işlem yeniden başlatma gereksinimi bildirdi.' }) -join ' '
 }
 
 # Günlük sürüm denetimi ayrı bir arka plan işinde: özet internet yanıtını beklemez, işlem yuvasını da tutmaz
@@ -194,8 +248,6 @@ function Update-GenelBakis($o) {
         $r = if ($o.DefenderImzaGun -le 3) { '#16A34A' } else { '#D97706' }
         $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE895 $r 'Virüs tanımları' $(if ($o.DefenderImzaGun -eq 0) { 'Bugün güncellendi' } else { "$($o.DefenderImzaGun) gün önce" }))) | Out-Null
     }
-    if ($o.YenidenBaslat) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#D97706' 'Yeniden başlatma' 'Bekleniyor')) | Out-Null }
-    else                  { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE777 '#16A34A' 'Yeniden başlatma' 'Gerekmiyor')) | Out-Null }
     if ($o.Haftalik.Kurulu -and -not $o.Haftalik.Etkin) {
         $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#D97706' 'Haftalık otomatik bakım' 'Devre dışı')) | Out-Null
     } elseif ($o.Haftalik.Kurulu) {

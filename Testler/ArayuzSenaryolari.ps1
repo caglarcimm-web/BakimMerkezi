@@ -19,7 +19,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima','Set-SeciliBaslangic'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Set-GuncellemeGecmisPaneli','Show-GuncellemeGecmisAyrintisi','Start-GuncellemeGecmisi','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima','Set-SeciliBaslangic'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -98,6 +98,27 @@ try {
     Assert-Test ($UI.SayfaRapor.Visibility -eq 'Visible' -and $UI.SayfaDonanim.Visibility -eq 'Collapsed') 'Reports page did not open from maintenance.'
     $UI.MenuGenel.IsChecked = $true
     Assert-Test ($UI.SayfaGenel.Visibility -eq 'Visible' -and $UI.SayfaRapor.Visibility -eq 'Collapsed') 'Menu did not return from a sub page.'
+    $ozet = @(foreach ($ad in 'Windows Update','Microsoft Store','Sürücüler','Kurulu programlar') {
+        [pscustomobject]@{ Ad=$ad; Tarih='10.12.2026 11:30'; Durum='Doğrulanamadı'; Kurulum='—' }
+    })
+    $paket = [pscustomobject]@{ Ad='Test paketi'; Durum='Atlandı'; Neden='Paket sabitlendi'; Surum='1.0 → Hedef 2.0' }
+    $islem = [pscustomobject]@{
+        Anahtar='store'; Etiket='10.12.2026 11:30 · Microsoft Store'; Islem='Arka plan kurulumu'
+        Durum='Tamamlandı'; Kurulan=0; Atlanan=1; Paketler=@($paket); YenidenBaslat=$true
+    }
+    $oncekiIslem = [pscustomobject]@{ Anahtar='win'; Etiket='10.12.2026 10:30 · Windows Update'; Islem='Tarama'; Durum='Doğrulanamadı'; Neden='Ağ yok'; Paketler=@() }
+    $gecmis = [pscustomobject]@{ Kaynaklar=$ozet; Gecmis=@($islem,$oncekiIslem); YenidenBaslat='Gerekli'; Okunamayan=1 }
+    Set-GuncellemeGecmisPaneli $gecmis
+    Assert-Test ($UI.GuncellemeKaynakGrid.Items.Count -eq 4 -and $UI.GuncellemeYenidenBaslat.Text -match 'gerekiyor' -and
+        $UI.GuncellemeKayitUyarisi.Visibility -eq 'Visible' -and $UI.GuncellemePaketGrid.Items.Count -eq 1 -and
+        $UI.GuncellemePaketGrid.Items[0].Neden -eq 'Paket sabitlendi') 'Update overview missed sources, restart, or the package reason.'
+    $UI.GuncellemeGecmisSecim.SelectedIndex = 1
+    Show-GuncellemeGecmisAyrintisi
+    Assert-Test ($UI.GuncellemeGecmisNeden.Text -eq 'Ağ yok' -and $UI.GuncellemePaketGrid.Visibility -eq 'Collapsed') 'Empty or failed update event did not retain its reason.'
+    Set-GuncellemeGecmisPaneli $gecmis
+    Assert-Test ($UI.GuncellemeGecmisSecim.SelectedItem.Anahtar -eq 'win') 'Refreshing history lost the selected event.'
+    Set-GuncellemeGecmisPaneli ([pscustomobject]@{ Kaynaklar=$ozet; Gecmis=@(); YenidenBaslat='Doğrulanamadı' })
+    Assert-Test (-not $UI.GuncellemeGecmisSecim.IsEnabled -and $UI.GuncellemeYenidenBaslat.Text -match 'doğrulanamadı') 'Empty or unknown reboot state was not handled.'
     $workArea = [System.Windows.Rect]::new(0,0,1280,720)
     $placement = Get-GuvenliPencereKonumu @{Left=900;Top=600;Width=1100;Height=700;Maximized=$true} $workArea 960 600
     Assert-Test ($placement.Left -eq 180 -and $placement.Top -eq 20 -and $placement.Maximized) 'Saved window was not clamped to usable area.'

@@ -1,0 +1,220 @@
+﻿function ConvertTo-GuncellemeZamani($Deger) {
+    if ($Deger -is [datetime]) { return $Deger.ToUniversalTime() }
+    $tarih = [datetimeoffset]::MinValue
+    if ([datetimeoffset]::TryParse([string]$Deger, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$tarih)) { return $tarih.UtcDateTime }
+}
+
+function Read-GuncellemeKaydi([IO.FileInfo]$Dosya) {
+    if ($Dosya.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Kayıt bağlantı içeriyor.' }
+    # Okuyucu açıkken arka plan görevi yeni raporu atomik olarak yerleştirebilsin.
+    $paylasim = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $akis = [IO.File]::Open($Dosya.FullName, 'Open', 'Read', $paylasim)
+    try {
+        if ($akis.Length -gt 2MB) { throw 'Güncelleme kaydı boyut sınırını aşıyor.' }
+        $okuyucu = [IO.BinaryReader]::new($akis)
+        try { $metin = [Text.Encoding]::UTF8.GetString($okuyucu.ReadBytes(2MB + 1)).TrimStart([char]0xfeff) }
+        finally { $okuyucu.Dispose() }
+        if ($metin.Length -gt 2MB) { throw 'Güncelleme kaydı boyut sınırını aşıyor.' }
+        $kayit = ConvertFrom-Json -InputObject $metin -ErrorAction Stop
+        if ($kayit.Bicim -ne 1 -or -not (ConvertTo-GuncellemeZamani $kayit.BaslangicUtc)) { throw 'Kayıt biçimi tanınmadı.' }
+        $kayit
+    } finally { $akis.Dispose() }
+}
+
+function Get-GuncellemeKayitDosyalari([string]$Klasor, [string]$Onek, [int]$Sinir = 30) {
+    $kl = Get-Item -LiteralPath $Klasor -ErrorAction SilentlyContinue
+    if (-not $kl) { return }
+    if (-not $kl.PSIsContainer -or ($kl.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Güncelleme kayıt klasörü doğrulanamadı.'
+    }
+    Get-ChildItem -LiteralPath $Klasor -File -Filter "$Onek*.json" -ErrorAction Stop |
+        Where-Object { $_.Name -match ('^' + [regex]::Escape($Onek) + '\d{8}T\d{13}Z-[a-f0-9]{32}\.json$') } |
+        Sort-Object Name -Descending | Select-Object -First $Sinir
+}
+
+function ConvertTo-GuncellemeOlayi([string]$Anahtar, [string]$Kaynak, [string]$Islem, $Kayit) {
+    $baslangic = ConvertTo-GuncellemeZamani $Kayit.BaslangicUtc
+    $bitis = ConvertTo-GuncellemeZamani $Kayit.BitisUtc
+    if (-not $baslangic -or ($bitis -and $bitis -lt $baslangic) -or -not $Kayit.Durum) { throw 'Eksik güncelleme kaydı.' }
+    $paketler = @(foreach ($p in $Kayit.Paketler) {
+        if (-not $p -or -not $p.Ad -or -not $p.Durum) { continue }
+        $once = if ($p.OncekiSurum) { $p.OncekiSurum } elseif ($p.TaramaSurumu) { $p.TaramaSurumu } else { $p.Kurulu }
+        $sonra = if ($p.SonrakiSurum) { "$($p.SonrakiSurum)" }
+            elseif ($p.HedefSurum) { "Hedef $($p.HedefSurum)" }
+            elseif ($p.Yeni) { "Hedef $($p.Yeni)" }
+            elseif (@($p.KB | Where-Object { $_ }).Count) { (@($p.KB | ForEach-Object { "KB$_" }) -join ', ') }
+        $kod = if ($p.WinGetKodu -and $p.WinGetKodu -ne '0x00000000') { $p.WinGetKodu }
+            elseif ($p.KurulumHResult -and $p.KurulumHResult -ne '0x00000000') { $p.KurulumHResult }
+            elseif ($p.IndirmeHResult -and $p.IndirmeHResult -ne '0x00000000') { $p.IndirmeHResult }
+        $neden = [string]$p.Neden
+        if ($kod) { $neden = "$neden ($kod)".Trim() }
+        [pscustomobject]@{
+            Ad = [string]$p.Ad
+            Durum = [string]$p.Durum
+            Surum = (@($once, $sonra | Where-Object { $_ }) -join ' → ')
+            Neden = $neden
+            Kuruldu = $p.Durum -in 'Güncellendi','Kuruldu' -or ($p.Durum -eq 'Yeniden başlatma bekliyor' -and $p.KurulumKodu -eq 2)
+            YenidenBaslat = $p.YenidenBaslatGerekli -eq $true -or $p.YenidenBaslat -eq $true -or
+                $p.WinGetKodu -in '0x8A150109','0x8A15010A','0x8A15010B','0x00000BC2','0x00000669'
+        }
+    })
+    $kurulan = @($paketler | Where-Object Kuruldu).Count
+    $atlanan = @($paketler | Where-Object Durum -in 'Atlandı','Ertelendi','Güncelleme yok').Count + [int]$Kayit.HaricTutulanSayisi
+    $durum = if ($bitis) { [string]$Kayit.Durum } else { 'Tamamlanma kaydı yok' }
+    $zaman = if ($bitis) { $bitis } else { $baslangic }
+    [pscustomobject]@{
+        Anahtar = $Anahtar
+        Kaynak = $Kaynak
+        Islem = $Islem
+        ZamanUtc = $zaman
+        Tarih = $zaman.ToLocalTime().ToString('dd.MM.yyyy HH:mm')
+        Durum = $durum
+        Neden = [string]$Kayit.Neden
+        Kapsam = [string]$Kayit.Kapsam
+        HaricTutulanSayisi = [int]$Kayit.HaricTutulanSayisi
+        Kurulan = $kurulan
+        Atlanan = $atlanan
+        YenidenBaslat = $Kayit.YenidenBaslatGerekli -eq $true -or @($paketler | Where-Object YenidenBaslat).Count -gt 0
+        Paketler = $paketler
+    }
+}
+
+function Save-UptodayGuncellemeKaydi {
+    param(
+        [Parameter(Mandatory)][ValidateSet('Windows','Store','Suruculer','Programlar')][string]$Kaynak,
+        [Parameter(Mandatory)][datetime]$Baslangic,
+        [object[]]$Paketler = @(),
+        [string]$Durum = 'İşlem tamamlandı',
+        [string]$Neden,
+        [string]$Kapsam,
+        [switch]$Tarama,
+        [switch]$Kullanici,
+        [switch]$Bakim,
+        [switch]$YenidenBaslat
+    )
+    # Elle çalıştırılan işlemler yükseltilmiş olabilir. Kullanıcı klasörüne yazma.
+    $veri = Get-VeriKlasoru
+    if (-not $veri) { return }
+    try {
+        $klasor = Join-Path $veri 'GuncellemeGecmisi'
+        [void][IO.Directory]::CreateDirectory($klasor)
+        if ((Get-Item -LiteralPath $klasor -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Kayıt klasörü bağlantı içeriyor.' }
+        $sid = if ($Kullanici) { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+        $onek = $Kaynak + '-' + $(if ($sid) { $sid + '-' })
+        $bitis = [DateTime]::UtcNow
+        $ad = $onek + $bitis.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json'
+        Save-SessizGuncellemeRaporu @{
+            Bicim=1; BaslangicUtc=$Baslangic.ToUniversalTime().ToString('o'); BitisUtc=$bitis.ToString('o')
+            Durum=$Durum; Neden=$Neden; Kapsam=$Kapsam; Paketler=@($Paketler)
+            Tarama=[bool]$Tarama; Bakim=[bool]$Bakim; KullaniciSid=$sid; YenidenBaslatGerekli=[bool]$YenidenBaslat
+        } (Join-Path $klasor $ad)
+        Get-GuncellemeKayitDosyalari $klasor $onek 200 | Select-Object -Skip 30 |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
+    } catch { Uyari 'İşlem sonucu güncelleme geçmişine yazılamadı.' }
+}
+
+function Save-UptodayUygulamaSonuclari {
+    param([datetime]$Baslangic, [object[]]$Sonuclar, [switch]$Bakim)
+    $store = @($Sonuclar | Where-Object Kaynak -eq 'msstore')
+    $programlar = @($Sonuclar | Where-Object Kaynak -ne 'msstore')
+    if ($store.Count) { Save-UptodayGuncellemeKaydi -Kaynak Store -Baslangic $Baslangic -Paketler $store -Kullanici -Bakim:$Bakim }
+    if ($programlar.Count) { Save-UptodayGuncellemeKaydi -Kaynak Programlar -Baslangic $Baslangic -Paketler $programlar -Kullanici -Bakim:$Bakim }
+}
+
+function Get-GuncellemeGecmisi {
+    param(
+        [string]$MakineKlasoru = (Get-VeriKlasoru),
+        [string]$KullaniciKlasoru = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Uptoday'),
+        [switch]$KullaniciKayitlariniGizle
+    )
+    $adlar = [ordered]@{ Windows='Windows Update'; Store='Microsoft Store'; Suruculer='Sürücüler'; Programlar='Kurulu programlar' }
+    $kayitlar = [Collections.Generic.List[object]]::new()
+    $okunamayan = 0
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $kaynaklar = @(
+        @{ Id='Windows'; Kok=$MakineKlasoru; Klasor='WindowsGuncellemeleri'; Onek='Windows-'; Islem='Arka plan kurulumu' }
+        @{ Id='Windows'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek='Windows-'; Islem='Bakım' }
+        @{ Id='Suruculer'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek='Suruculer-'; Islem='Sürücü işlemi' }
+    )
+    if (-not $KullaniciKayitlariniGizle) {
+        $kaynaklar += @(
+            @{ Id='Store'; Kok=$KullaniciKlasoru; Klasor='StoreGuncellemeleri'; Onek='Store-'; Islem='Arka plan kurulumu' }
+            @{ Id='Programlar'; Kok=$KullaniciKlasoru; Klasor='ProgramGuncellemeleri'; Onek='Programlar-'; Islem='Arka plan kurulumu' }
+            @{ Id='Store'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek="Store-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
+            @{ Id='Programlar'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek="Programlar-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
+        )
+    }
+    foreach ($k in $kaynaklar) {
+        if (-not $k.Kok) { continue }
+        try {
+            $kok = Get-Item -LiteralPath $k.Kok -ErrorAction SilentlyContinue
+            if ($kok -and ($kok.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Kayıt kökü bağlantı içeriyor.' }
+            foreach ($dosya in Get-GuncellemeKayitDosyalari (Join-Path $k.Kok $k.Klasor) $k.Onek) {
+                try {
+                    $r = Read-GuncellemeKaydi $dosya
+                    if ($k.Sid -and $r.KullaniciSid -ne $k.Sid) { throw 'Kullanıcı kaydı doğrulanamadı.' }
+                    if (-not $r.PSObject.Properties['Paketler']) { throw 'Paket bilgisi eksik.' }
+                    $islem = if ($r.Tarama) { 'Tarama' } elseif ($r.Bakim) { 'Bakım' } else { $k.Islem }
+                    $kayitlar.Add((ConvertTo-GuncellemeOlayi $dosya.Name $k.Id $islem $r))
+                } catch { $okunamayan++ }
+            }
+        } catch { $okunamayan++ }
+    }
+    if (-not $KullaniciKayitlariniGizle -and $KullaniciKlasoru) {
+        try {
+            foreach ($klasor in $KullaniciKlasoru, (Join-Path $KullaniciKlasoru 'GuncellemeTaramasi')) {
+                $kl = Get-Item -LiteralPath $klasor -ErrorAction SilentlyContinue
+                if ($kl -and ($kl.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Tarama klasörü bağlantı içeriyor.' }
+            }
+            $dosya = Get-Item -LiteralPath (Join-Path $KullaniciKlasoru 'GuncellemeTaramasi\SonTarama.json') -ErrorAction SilentlyContinue
+            if ($dosya) {
+                $tarama = Read-GuncellemeKaydi $dosya
+                foreach ($id in $adlar.Keys) {
+                    $r = $tarama.Kaynaklar.$id
+                    if (-not $r -or -not $r.Durum) { $okunamayan++; continue }
+                    if ($r.Durum -eq 'Bekliyor') { continue }
+                    try {
+                        $paketler = @(foreach ($p in $r.Adaylar) {
+                            if ($p.Ad) {
+                                [pscustomobject]@{
+                                    Ad=$p.Ad; Kurulu=$p.Kurulu; Yeni=$p.Yeni
+                                    Durum=if ($p.IstekUzerine) { 'İsteğe bağlı' } else { 'Güncelleme adayı' }
+                                }
+                            }
+                        })
+                        $kayit = [pscustomobject]@{ BaslangicUtc=$tarama.BaslangicUtc; BitisUtc=$r.BitisUtc; Durum=$r.Durum; Neden=$r.Neden; Kapsam=$r.Kapsam; Paketler=$paketler }
+                        $kayitlar.Add((ConvertTo-GuncellemeOlayi "Tarama-$id" $id 'Otomatik tarama' $kayit))
+                    } catch { $okunamayan++ }
+                }
+            }
+        } catch { $okunamayan++ }
+    }
+
+    $gecmis = @(foreach ($r in ($kayitlar | Sort-Object ZamanUtc -Descending)) {
+        $r | Add-Member -NotePropertyName Etiket -NotePropertyValue "$($r.Tarih) · $($adlar[$r.Kaynak]) · $($r.Islem)" -PassThru
+    })
+    $ozet = @(foreach ($id in $adlar.Keys) {
+        $onceki = @($gecmis | Where-Object Kaynak -eq $id)
+        $son = $onceki | Select-Object -First 1
+        $sonKurulum = $onceki | Where-Object Kurulan -gt 0 | Select-Object -First 1
+        $durum = if ($son) { $son.Durum }
+            elseif ($KullaniciKayitlariniGizle -and $id -in 'Store','Programlar') { 'Bu oturumun kayıtları gösterilemiyor' }
+            else { 'Henüz kayıt yok' }
+        [pscustomobject]@{
+            Ad=$adlar[$id]; Tarih=if ($son) { $son.Tarih } else { '—' }; Durum=$durum
+            Kurulum=if ($sonKurulum) { "$($sonKurulum.Kurulan) paket · $($sonKurulum.Tarih)" } else { '—' }
+        }
+    })
+
+    # Geçmişteki bir gereksinim yeni bir Windows oturumunda hâlâ bekliyormuş gibi gösterilmez.
+    $sonIstek = $gecmis | Where-Object YenidenBaslat | Select-Object -First 1
+    $acilis = try { ConvertTo-GuncellemeZamani (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime -ErrorAction Stop).LastBootUpTime } catch { $null }
+    $windows = try {
+        if (Test-YenidenBaslatmaBekliyor) { $true } else { [bool](Test-WindowsYamaYenidenBaslatma) }
+    } catch { $null }
+    $yeniden = if ($windows -or ($sonIstek -and $acilis -and $sonIstek.ZamanUtc -ge $acilis)) { 'Gerekli' }
+        elseif ($null -eq $windows -or ($sonIstek -and -not $acilis)) { 'Doğrulanamadı' }
+        else { 'Bekleyen yeniden başlatma yok' }
+    [pscustomobject]@{ Kaynaklar=$ozet; Gecmis=$gecmis; YenidenBaslat=$yeniden; Okunamayan=$okunamayan; FarkliHesap=[bool]$KullaniciKayitlariniGizle }
+}
