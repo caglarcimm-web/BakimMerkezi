@@ -248,15 +248,15 @@ function Get-UptodayUiStatus([string]$Text) {
 }
 
 function Start-SistemOzeti {
-    [void](Start-Is -Baslik 'Sistem bilgileri okunuyor' -Parametre ([bool]$script:FarkliHesap) -Kod {
-        $Sync.Sonuc = [pscustomobject]@{ Gecmis = (Get-GuncellemeGecmisi -KullaniciKayitlariniGizle:$P); Ozet = (Get-SistemOzeti) }
+    [void](Start-Is -Baslik 'Genel Bakış yükleniyor' -Parametre ([bool]$script:FarkliHesap) -Kod {
+        $Sync.Sonuc = [pscustomobject]@{ Gecmis = (Get-GuncellemeGecmisi -KullaniciKayitlariniGizle:$P); Ozet = (Get-KayitliSistemOzeti) }
     } -Bitince {
         Set-GuncellemeGecmisPaneli $Sync.Sonuc.Gecmis
         Update-GenelBakis $Sync.Sonuc.Ozet
     })
 }
 function Start-SaglikTaramasi {
-    [void](Start-Is -Baslik 'Bilgisayar taranıyor' -Kod { $Sync.Sonuc = Get-SistemOzeti -Tarama } -Bitince { Update-GenelBakis $Sync.Sonuc })
+    [void](Start-Is -Baslik 'Bilgisayar taranıyor' -Kod { $Sync.Sonuc = Get-KayitliSistemOzeti -Yenile } -Bitince { Update-GenelBakis $Sync.Sonuc })
 }
 
 function Start-GuncellemeGecmisi {
@@ -463,7 +463,9 @@ function Start-DonanimTarama {
 function Update-GenelBakis($o) {
     if (-not $o) { return }
     $script:SonOzetZamani = Get-Date
-    $UI.OzetZamani.Text = (Get-UptodayText 'Son okuma: ' 'Last checked: ') + $script:SonOzetZamani.ToString('HH:mm')
+    $UI.OzetZamani.Text = if ($o.OlcumZamani) {
+        (Get-UptodayText 'Son ölçüm: ' 'Last measured: ') + $o.OlcumZamani.ToString('dd.MM.yyyy HH:mm')
+    } else { '' }
 
     # Sağlık puanı
     $UI.PuanMetin.Text = "$($o.Puan)"

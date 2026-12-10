@@ -336,6 +336,23 @@ function Get-SurucuUreticisi {
     }
 }
 
+$script:UreticiGuncellemeAraclari = @(
+    @{ Marka='Dell'; Ad='Dell Command | Update'; Desen='^Dell Command\s*\|?\s*Update( for Windows Universal)?$' }
+    @{ Marka='Lenovo'; Ad='Lenovo System Update'; Desen='^Lenovo System Update$' }
+    @{ Marka='Lenovo'; Ad='Lenovo Vantage'; Desen='^Lenovo (Commercial )?Vantage$'; Adres='https://www.lenovo.com/us/en/software/vantage/' }
+    @{ Marka='Dell'; Ad='Dell SupportAssist'; Desen='^(Dell )?SupportAssist$'; Adres='https://www.dell.com/support/contents/en-us/article/product-support/self-support-knowledgebase/software-and-downloads/support-assist/supportassist-for-home' }
+    @{ Marka='ASUS'; Ad='MyASUS'; Desen='^MyASUS$'; Adres='https://www.asus.com/support/faq/1039718/' }
+    @{ Marka='HP'; Ad='HP Support Assistant'; Desen='^HP Support Assistant$'; Adres='https://support.hp.com/us-en/help/hp-support-assistant' }
+    @{ Marka='Intel'; Ad='Intel Driver & Support Assistant'; Desen='^Intel[® ]*Driver & Support Assistant$'; Adres='https://www.intel.com/content/www/us/en/support/detect.html' }
+    @{ Marka='AMD'; Ad='AMD Auto-Detect'; Desen='^AMD Software(: Adrenalin Edition)?$'; Adres='https://www.amd.com/en/support/download/drivers.html' }
+    @{ Marka='NVIDIA'; Ad='NVIDIA App'; Desen='^NVIDIA App$'; Adres='https://www.nvidia.com/en-us/software/nvidia-app/' }
+)
+
+function Test-SurucuAraciHedefi([string]$Hedef) {
+    if ($Hedef -cmatch '\Ashell:AppsFolder\\[a-zA-Z0-9_.!{}-]+\z') { return $true }
+    return $Hedef -cin @($script:UreticiAraclari.Adres + $script:UreticiGuncellemeAraclari.Adres | Where-Object { $_ })
+}
+
 # Kurulu araçlar Başlat menüsündeki uygulama kimliğiyle normal kullanıcı oturumunda açılır.
 function Get-SurucuAraclari($Uretici, $Islemci, $Aygitlar, $Uygulamalar) {
     if ($Uretici.Sanal) { return }
@@ -350,18 +367,7 @@ function Get-SurucuAraclari($Uretici, $Islemci, $Aygitlar, $Uygulamalar) {
     if (Test-Desenle $Islemci 'GenuineIntel|Intel') { $markalar += 'Intel' }
     if (Test-Desenle $Islemci 'AuthenticAMD|Advanced Micro Devices') { $markalar += 'AMD' }
 
-    $araclar = @(
-        @{ Marka='Dell'; Ad='Dell Command | Update'; Desen='^Dell Command\s*\|?\s*Update( for Windows Universal)?$' }
-        @{ Marka='Lenovo'; Ad='Lenovo System Update'; Desen='^Lenovo System Update$' }
-        @{ Marka='Lenovo'; Ad='Lenovo Vantage'; Desen='^Lenovo (Commercial )?Vantage$'; Adres='https://www.lenovo.com/us/en/software/vantage/' }
-        @{ Marka='Dell'; Ad='Dell SupportAssist'; Desen='^(Dell )?SupportAssist$'; Adres='https://www.dell.com/support/contents/en-us/article/product-support/self-support-knowledgebase/software-and-downloads/support-assist/supportassist-for-home' }
-        @{ Marka='ASUS'; Ad='MyASUS'; Desen='^MyASUS$'; Adres='https://www.asus.com/support/faq/1039718/' }
-        @{ Marka='HP'; Ad='HP Support Assistant'; Desen='^HP Support Assistant$'; Adres='https://support.hp.com/us-en/help/hp-support-assistant' }
-        @{ Marka='Intel'; Ad='Intel Driver & Support Assistant'; Desen='^Intel[® ]*Driver & Support Assistant$'; Adres='https://www.intel.com/content/www/us/en/support/detect.html' }
-        @{ Marka='AMD'; Ad='AMD Auto-Detect'; Desen='^AMD Software(: Adrenalin Edition)?$'; Adres='https://www.amd.com/en/support/download/drivers.html' }
-        @{ Marka='NVIDIA'; Ad='NVIDIA App'; Desen='^NVIDIA App$'; Adres='https://www.nvidia.com/en-us/software/nvidia-app/' }
-    )
-    foreach ($arac in $araclar) {
+    foreach ($arac in $script:UreticiGuncellemeAraclari) {
         if ($arac.Marka -notin $markalar) { continue }
         $kayit = @($Uygulamalar | Where-Object {
             $_.AppID -cmatch '^[a-zA-Z0-9_.!{}-]+$' -and (Test-Desenle $_.Name $arac.Desen)

@@ -21,7 +21,7 @@ $asts = foreach ($file in $uiScripts) {
     $ast
 }
 $functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Set-GuncellemeGecmisPaneli','Show-GuncellemeGecmisAyrintisi','Start-GuncellemeGecmisi','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima','Set-SeciliBaslangic'
-$functions += 'Get-UptodayUiStatus','Complete-BaslangicKalintilari','Invoke-BaslangicDegisikligi','Complete-BaslangicDegisikligi'
+$functions += 'Get-UptodayUiStatus','Complete-BaslangicKalintilari','Invoke-BaslangicDegisikligi','Complete-BaslangicDegisikligi','Start-SaglikTaramasi'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -97,7 +97,7 @@ $source = Get-Content -LiteralPath $uiScripts.FullName -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnBaslangicKalintiSil|BtnBaslangicKalintiTumu|BtnDonanimAc|BtnBakimRaporlar|BtnTemizlikTara|BtnTemizlikTum|BtnUygulamaTekrar|BtnTemizlikTekrar|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnUygulamaTara|BtnUygulamaGuncelle)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid)\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnSonucUygulamalar|BtnYenidenBaslatSonra|BtnDonanimTara|BtnSaglikTara|BtnBaslangicKalintiSil|BtnBaslangicKalintiTumu|BtnDonanimAc|BtnBakimRaporlar|BtnTemizlikTara|BtnTemizlikTum|BtnUygulamaTekrar|BtnTemizlikTekrar|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnUygulamaTara|BtnUygulamaGuncelle)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid)\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     Assert-Test (-not $UI.BtnBakimTara -and -not $UI.BakimOnizlemeBant -and -not $UI.MenuDonanim -and -not $UI.MenuRapor -and -not $UI.HizmetGrid -and -not $UI.AracPanel -and -not $UI.BtnDiskIncele) 'Removed screens are still in the window.'
@@ -251,6 +251,42 @@ try {
     Assert-Test ($UI.SonBakimDetay.Text -notmatch '\b0\b') 'Zero counters visible.'
     Assert-Test ($UI.OneriKart.Visibility -eq 'Collapsed') 'Empty recommendations visible.'
     Assert-Test ($UI.BilgiIslemci.Text -match '%37' -and $UI.BilgiBellek.Text -match '%30') 'CPU and RAM readings missing.'
+    $o | Add-Member -NotePropertyName OlcumZamani -NotePropertyValue ([datetime]::new(2026,1,2,9,3,0))
+    Update-GenelBakis $o
+    Assert-Test ($UI.OzetZamani.Text -eq 'Son ölçüm: 02.01.2026 09:03') 'The overview showed the current time instead of the measurement time.'
+    $snapshotFolder = Join-Path ([IO.Path]::GetTempPath()) ('UptodayOverviewUI-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($snapshotFolder)
+    $snapshotFile = Join-Path $snapshotFolder 'SistemOzeti.json'
+    try {
+        function Get-KayitliSistemOzeti([switch]$Yenile) {
+            & (Get-Module UptodayMotoru) {
+                param($dir,$fixture,$refresh)
+                function Get-UptodayUserHistoryFolder([switch]$Olustur) { $dir }
+                function Get-SonBakimDurumu { $fixture.SonBakim }
+                function Get-HaftalikBakim { $fixture.Haftalik }
+                function Get-SistemOzeti([switch]$Tarama) {
+                    $reading = $fixture | Select-Object -Property * -ExcludeProperty OlcumZamani
+                    $reading.Islemci = if ($Tarama) { 'Updated CPU reading' } else { 'Initial CPU reading' }
+                    $reading
+                }
+                Get-KayitliSistemOzeti -Yenile:$refresh
+            } $snapshotFolder $o ([bool]$Yenile)
+        }
+        Update-GenelBakis (Get-KayitliSistemOzeti)
+        $first = Get-Content -LiteralPath $snapshotFile -Raw -Encoding UTF8
+        Assert-Test ($UI.BilgiIslemci.Text -like 'Initial CPU reading*' -and ($first | ConvertFrom-Json).Ozet.Islemci -eq 'Initial CPU reading') 'First overview measurement was not displayed and saved.'
+        Update-GenelBakis (Get-KayitliSistemOzeti)
+        Assert-Test ($UI.BilgiIslemci.Text -like 'Initial CPU reading*' -and (Get-Content -LiteralPath $snapshotFile -Raw -Encoding UTF8) -ceq $first) 'Reopening the overview changed the saved measurement.'
+        Assert-Test ($UI.BtnSaglikTara.Content -eq 'Yeniden tara') 'The overview did not offer to rescan.'
+        $UI.BtnSaglikTara.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+        $saved = Get-Content -LiteralPath $snapshotFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        Assert-Test ($UI.BilgiIslemci.Text -like 'Updated CPU reading*' -and $saved.Ozet.Islemci -eq 'Updated CPU reading') 'The rescan button did not display and save the new measurement.'
+        Write-Host 'WPF overview: first reading saved and displayed, cached reading restored, and Rescan updated the saved result.'
+    } finally {
+        Remove-Item Function:\Get-KayitliSistemOzeti -ErrorAction SilentlyContinue
+        [IO.File]::Delete($snapshotFile)
+        [IO.Directory]::Delete($snapshotFolder)
+    }
     $o.IslemciYuku=$null
     Update-GenelBakis $o
     Assert-Test ($UI.BilgiIslemci.Text -match 'doğrulanamadı' -and $UI.PuanBaslik.Text -match 'kısmen') 'Missing processor reading treated as healthy.'
@@ -422,6 +458,8 @@ try {
         $options = @(Get-SurucuAraclari $oem 'AuthenticAMD' @() $apps)
         Assert-Test ($options.Count -eq 2 -and $options[0].Hedef -like "https://*.$brand.com/*" -and $options[1].Hedef -like 'https://www.amd.com/*') 'Incorrect OEM or AMD tool.'
     }
+    Set-SurucuUreticisi $null @([pscustomobject]@{Ad='Invalid cached target'; Hedef='https://example.invalid/drivers'})
+    Assert-Test ($UI.BtnSurucuUretici.Visibility -eq 'Collapsed') 'The driver menu accepted an unrecognized cached address.'
     $vm = [pscustomobject]@{ Sanal=$true }
     Assert-Test (@(Get-SurucuAraclari $vm 'GenuineIntel' @($gpu) $apps).Count -eq 0) 'VM offered hardware tools.'
     Set-SurucuUreticisi $null
