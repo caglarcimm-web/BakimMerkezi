@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
-if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) { throw 'Use a disposable GitHub Windows runner.' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not $env:RUNNER_TEMP) { throw 'Use a disposable GitHub Windows runner.' }
 $root = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $root 'Program\Motor\UptodayMotoru.psm1') -DisableNameChecking
 $version = Get-BakimSurumu
@@ -22,7 +22,10 @@ function Install-TestPackage([string]$File,[string]$Label,[switch]$Turkish) {
     $log = Join-Path $env:RUNNER_TEMP "Uptoday-$Label.log"
     $options = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"'))
     $expected = if ($ui -like 'tr-*') { 'tr' } else { 'en' }
-    if ($Turkish -and $expected -ne 'tr') { $options += '/LANG=tr'; $expected = 'tr' }
+    if ($Turkish -and $expected -ne 'tr') {
+        Write-Host "Windows display language is $ui; testing the installer in Turkish via /LANG=tr."
+        $options += '/LANG=tr'; $expected = 'tr'
+    }
     $proc = Start-Process -FilePath $File -ArgumentList $options -WindowStyle Hidden -PassThru
     if (-not $proc.WaitForExit(90000) -or $proc.ExitCode -ne 0) {
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 35 | Write-Host }
@@ -119,7 +122,7 @@ function New-TestData {
     [void](New-Item -Path $userKey -Force)
 }
 
-Install-TestPackage $setup clean
+Install-TestPackage $setup clean -Turkish
 Assert-StoreInstall
 New-TestData
 Remove-TestInstall $true
