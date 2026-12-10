@@ -28,9 +28,10 @@ function Get-GuncellemeKayitDosyalari([string]$Klasor, [string]$Onek, [int]$Sini
     if (-not $kl.PSIsContainer -or ($kl.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Güncelleme kayıt klasörü doğrulanamadı.'
     }
-    Get-ChildItem -LiteralPath $Klasor -File -Filter "$Onek*.json" -ErrorAction Stop |
+    $dosyalar = Get-ChildItem -LiteralPath $Klasor -File -Filter "$Onek*.json" -ErrorAction Stop |
         Where-Object { $_.Name -match ('^' + [regex]::Escape($Onek) + '\d{8}T\d{13}Z-[a-f0-9]{32}\.json$') } |
-        Sort-Object Name -Descending | Select-Object -First $Sinir
+        Sort-Object Name -Descending
+    if ($Sinir -gt 0) { $dosyalar | Select-Object -First $Sinir } else { $dosyalar }
 }
 
 function ConvertTo-GuncellemeOlayi([string]$Anahtar, [string]$Kaynak, [string]$Islem, $Kayit) {
@@ -143,8 +144,8 @@ function Get-GuncellemeGecmisi {
     )
     if (-not $KullaniciKayitlariniGizle) {
         $kaynaklar += @(
-            @{ Id='Store'; Kok=$KullaniciKlasoru; Klasor='StoreGuncellemeleri'; Onek='Store-'; Islem='Arka plan kurulumu' }
-            @{ Id='Programlar'; Kok=$KullaniciKlasoru; Klasor='ProgramGuncellemeleri'; Onek='Programlar-'; Islem='Arka plan kurulumu' }
+            @{ Id='Store'; Kok=$KullaniciKlasoru; Klasor='StoreGuncellemeleri'; Onek='Store-'; WinGet=$true; Islem='Arka plan kurulumu' }
+            @{ Id='Programlar'; Kok=$KullaniciKlasoru; Klasor='ProgramGuncellemeleri'; Onek='Programlar-'; WinGet=$true; Islem='Arka plan kurulumu' }
             @{ Id='Store'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek="Store-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
             @{ Id='Programlar'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek="Programlar-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
         )
@@ -154,7 +155,10 @@ function Get-GuncellemeGecmisi {
         try {
             $kok = Get-Item -LiteralPath $k.Kok -ErrorAction SilentlyContinue
             if ($kok -and ($kok.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Kayıt kökü bağlantı içeriyor.' }
-            foreach ($dosya in Get-GuncellemeKayitDosyalari (Join-Path $k.Kok $k.Klasor) $k.Onek) {
+            $klasor = Join-Path $k.Kok $k.Klasor
+            $dosyalar = if ($k.WinGet) { Get-SessizWinGetRaporDosyalari $klasor $k.Onek }
+                else { Get-GuncellemeKayitDosyalari $klasor $k.Onek }
+            foreach ($dosya in $dosyalar) {
                 try {
                     $r = Read-GuncellemeKaydi $dosya
                     if ($k.Sid -and $r.KullaniciSid -ne $k.Sid) { throw 'Kullanıcı kaydı doğrulanamadı.' }
