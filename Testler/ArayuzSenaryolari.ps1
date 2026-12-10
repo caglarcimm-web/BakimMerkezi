@@ -21,7 +21,7 @@ $asts = foreach ($file in $uiScripts) {
     $ast
 }
 $functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Set-GuncellemeGecmisPaneli','Show-GuncellemeGecmisAyrintisi','Start-GuncellemeGecmisi','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima','Set-SeciliBaslangic'
-$functions += 'Get-UptodayUiStatus'
+$functions += 'Get-UptodayUiStatus','Complete-BaslangicKalintilari','Invoke-BaslangicDegisikligi','Complete-BaslangicDegisikligi'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -46,9 +46,18 @@ function Invoke-Guvenli { param([scriptblock]$Blok) & $Blok }
 $Sync = @{Sonuc=$null;Denetlenemedi=$false}
 $script:TestConfirm=$false; $script:TestRemoval=0; $script:TestRefresh=0
 function Start-Is {
-    param($Baslik,[scriptblock]$Kod,$Parametre,[scriptblock]$Bitince)
+    param($Baslik,[scriptblock]$Kod,$Parametre,[scriptblock]$Bitince,[string]$YoneticiIslemi,[scriptblock]$IptalOlunca)
+    $script:TestYoneticiIslem=$YoneticiIslemi; $script:TestIsParametre=$Parametre
     $P=$Parametre; $Sync.Sonuc=$null; $Sync.Hata=$null
-    & $Kod
+    switch ($YoneticiIslemi) {
+        'SurucuKur' {
+            $Sync.Sonuc = [pscustomobject]@{ Kurulum=(Install-IstegeBagliSuruculer -Secilenler $P); Tarama=$null }
+        }
+        'BaslangicDegistir' {
+            $Sync.Sonuc = Invoke-BaslangicDegisikligi $P.Kayitlar $P.Acik
+        }
+        default { if ($Kod) { & $Kod } }
+    }
     if ($Bitince) { & $Bitince }
     return $true
 }
@@ -389,6 +398,7 @@ try {
     Assert-Test ($script:DriverCalls -eq 0 -and $script:TestOnayMetni -match 'Paket sürümü daha yeni' -and $script:TestOnayMetni -match 'Display device.*Publisher' -and $script:TestOnayMetni -match '1\.2\.3.*2\.3\.4') 'Driver preview missed metadata or bypassed consent.'
     $script:TestConfirm=$true
     Start-SurucuKurulumu
+    Assert-Test ($script:TestYoneticiIslem -eq 'SurucuKur') 'Driver installation did not request the system operation.'
     Assert-Test ($script:DriverCalls -eq 1 -and $UI.SurucuSonucPanel.Visibility -eq 'Visible' -and
         $UI.SurucuSonucOzet.Text -match '1 kuruldu.*1 atlandı' -and $UI.SurucuSonucMetni.Text -match 'revizyonu değişti' -and
         $UI.SurucuYenidenBaslat.Text -match 'gerekiyor') 'Driver outcome, skipped reason or reboot status missing.'
@@ -429,6 +439,21 @@ try {
     function Set-BaslangicDurumu { throw 'Unexpected startup change.' }
     Set-SeciliBaslangic $false
     Assert-Test ($script:TestOnayMetni -match 'Bildirimler gecikebilir' -and $script:TestOnayMetni -notmatch 'Test 30') 'Startup preview omitted impact or included unselected rows.'
+    $oncekiYenileme = $script:TestRefresh
+    $degisenBaslangic = [Collections.Generic.List[string]]::new()
+    function Set-BaslangicDurumu { param($Onay,$Kayit,$Acik) $degisenBaslangic.Add($Kayit) }
+    Set-BaslangicTablosu @(
+        [pscustomobject]@{Ad='User';Kayit='User';Oneri='Kapatılabilir';Etki='Bilinmiyor';Acik=$true;Onay='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'}
+        [pscustomobject]@{Ad='Machine';Kayit='Machine';Oneri='Kapatılabilir';Etki='Bilinmiyor';Acik=$true;Onay='HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'}
+    )
+    foreach ($row in $script:BaslangicTablosu.Rows) { $row['Sec'] = $true }
+    $script:TestConfirm=$true
+    Set-SeciliBaslangic $false
+    Assert-Test ($script:TestYoneticiIslem -eq 'BaslangicDegistir' -and $script:TestIsParametre.Kayitlar.Count -eq 1 -and
+        $script:TestIsParametre.Kayitlar[0].Kayit -eq 'Machine' -and ($degisenBaslangic -join ',') -eq 'Machine,User') 'Mixed startup selection sent a user record to the elevated operation.'
+    $script:TestRefresh = $oncekiYenileme
+    $script:TestConfirm=$false
+    function Set-BaslangicDurumu { throw 'Unexpected startup change.' }
     Set-GereksizTablosu @([pscustomobject]@{Ad='Test';Oneri='Test';Aciklama='Test';Paket='Test';Pfn='Test';GeriYuklenebilir=$true})
     Assert-Test ($UI.GereksizGrid.Items.Count -eq 1 -and $UI.GereksizOzet.Text -notmatch '\b0\b') 'App removal list failed.'
     Assert-Test (-not $UI.BtnGereksizKaldir.IsEnabled) 'Windows removal enabled without selection.'
@@ -494,6 +519,7 @@ try {
     Assert-Test ($script:TestCleanCount -eq 0) 'Cleanup ran without confirmation.'
     $script:TestConfirm=$true
     $UI.BtnTemizlikUygula.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    Assert-Test (-not $script:TestYoneticiIslem) 'User-only cleanup unnecessarily requested elevation.'
     Assert-Test ($script:TestCleanCount -eq 1 -and -not $UI.BtnTemizlikUygula.IsEnabled) 'Confirmed cleanup failed to refresh.'
     Assert-Test ($UI.TemizlikSonucPanel.Visibility -eq 'Visible' -and $UI.TemizlikSonucOzet.Text -match 'hesaplanan boyutu' -and $UI.TemizlikSonucMetni.Text -match 'fixture.tmp.*Erişim izni yok') 'Cleanup result or skip reason missing.'
     Assert-Test ($UI.BtnTemizlikTekrar.Visibility -eq 'Visible') 'Cleanup retry missing.'

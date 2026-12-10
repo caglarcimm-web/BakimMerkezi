@@ -867,9 +867,6 @@ Write-Host 'Selected application update revalidation and outcomes passed.'
 Write-Host 'Driver preview, batch results, revision checks and reboot outcomes passed.'
 # Tek kopya kilidi: yonetici izinleriyle acilir, baska is parcacigi ayni kilidi alamaz (sistemde kalici bir sey olusturmaz)
 $baslaticiAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $kok 'Program\Uptoday.ps1'), [ref]$null, [ref]$null)
-$kilitFn = $baslaticiAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Open-TekKopyaKilidi' }, $true)
-if (-not $kilitFn) { throw 'Tek kopya kilidi islevi eksik.' }
-. ([scriptblock]::Create($kilitFn.Extent.Text))
 $kilitAdi = 'Local\UptodayTest-' + [guid]::NewGuid().ToString('N')
 $kilit = Open-TekKopyaKilidi $kilitAdi
 try {
@@ -879,6 +876,49 @@ try {
     $kilit.ReleaseMutex()
 } finally { $kilit.Dispose() }
 Write-Host 'Single instance lock passed.'
+
+# Ana pencerenin kullandığı salt okunur başlangıç yeni veya eski makine verisine yazmaz.
+& (Get-Module UptodayMotoru) {
+    param([string]$programKoku)
+    $yol = Join-Path ([IO.Path]::GetTempPath()) ('UptodayReadOnly-' + [guid]::NewGuid().ToString('N'))
+    $eski = Join-Path $yol 'BakimMerkezi'
+    $yeni = Join-Path $yol 'Uptoday'
+    $ayarYolu = Join-Path $eski 'Ayarlar.json'
+    $oncekiPD = $env:ProgramData
+    $oncekiKok = $script:Kok
+    $oncekiVeri = $script:Veri
+    $oncekiDil = $script:UptodayLanguage
+    $oncekiSaltOkunur = $script:SaltOkunur
+    try {
+        [void][IO.Directory]::CreateDirectory($yol)
+        $env:ProgramData = $yol
+        Initialize-Bakim -Kok $programKoku -SaltOkunur
+        if ((Get-VeriKlasoru) -ne $yeni -or (Test-Path -LiteralPath $yeni)) {
+            throw 'Read-only startup created a shared data directory.'
+        }
+        [void][IO.Directory]::CreateDirectory($eski)
+        [IO.File]::WriteAllText($ayarYolu,'{"ArayuzDili":"en","RaporSaklamaGun":37}')
+        Initialize-Bakim -Kok $programKoku -SaltOkunur
+        if ((Get-VeriKlasoru) -ne $eski -or (Get-UptodayLanguage) -ne 'en' -or (Get-BakimAyarlari).RaporSaklamaGun -ne 37 -or (Test-Path -LiteralPath $yeni)) {
+            throw 'Read-only startup did not preserve and read the existing settings.'
+        }
+        $tarama = Save-SaglikTaramasi ([pscustomobject]@{Puan=72;UygulamaGuncelleme=5}) -PassThru
+        $donanim = Save-DonanimKaydi @()
+        if ($tarama.Puan -ne 72 -or -not $donanim.Tarih -or @(Get-ChildItem -LiteralPath $eski -Force).Count -ne 1) {
+            throw 'A read-only scan tried to persist machine data or lost its result.'
+        }
+    } finally {
+        $env:ProgramData = $oncekiPD
+        $script:Kok = $oncekiKok
+        $script:Veri = $oncekiVeri
+        $script:UptodayLanguage = $oncekiDil
+        $script:SaltOkunur = $oncekiSaltOkunur
+        if ([IO.File]::Exists($ayarYolu)) { [IO.File]::Delete($ayarYolu) }
+        if ([IO.Directory]::Exists($eski)) { [IO.Directory]::Delete($eski, $false) }
+        if ([IO.Directory]::Exists($yol)) { [IO.Directory]::Delete($yol, $false) }
+    }
+} (Join-Path $kok 'Program')
+Write-Host 'Read-only startup preserved language/settings without writing to ProgramData.'
 
 # Başlatıcıdan yalnızca günlük ve mesaj işlevlerini yükle; EXE veya yönetici istemi açılmaz.
 & {
@@ -910,7 +950,7 @@ Write-Host 'Single instance lock passed.'
     }
 }
 $baslatma = $baslaticiAst.Extent.Text
-if ($baslatma -notmatch 'Initialize-Bakim -Kok \$Kok\s+\$script:BaslangicRaporKlasoru = Get-RaporKlasoru\s+Write-BaslangicGunlugu \$kilitUyarisi') {
+if ($baslatma -notmatch 'Initialize-Bakim -Kok \$Kok -SaltOkunur:\$script:SaltOkunur\s+if \(-not \$script:SaltOkunur\) \{\s+\$script:BaslangicRaporKlasoru = Get-RaporKlasoru\s+Write-BaslangicGunlugu \$kilitUyarisi') {
     throw 'Başlangıç günlüğü veri koruması tamamlandıktan sonra etkinleşmeli.'
 }
 Write-Host 'Startup error display and deferred logging passed.'
@@ -1293,6 +1333,7 @@ Write-Host 'Update metadata and cache recovery passed.'
 . (Join-Path $PSScriptRoot 'ArkaPlanGorevSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'SessizSurucuSenaryolari.ps1')
 & (Join-Path $PSScriptRoot 'DilSenaryolari.ps1')
+& (Join-Path $PSScriptRoot 'YoneticiOnayiSenaryolari.ps1')
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0
 

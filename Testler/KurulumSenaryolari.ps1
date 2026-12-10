@@ -32,9 +32,11 @@ function Invoke-TestSetup {
     Write-Host "Setup automatically selected $beklenenDil on Windows $windowsDili."
     $kayit=Get-ItemProperty -LiteralPath $anahtar
     if ($kayit.DisplayVersion -ne $surum -or $kayit.InstallLocation -ine $hedef) { throw 'Uninstall registration incorrect.' }
-    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\SessizGuncelleme.ps1','Program\SessizWindowsYamalari.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Xaml.en.json','Program\Arayuz\Arayuz.ps1') + @(foreach ($k in 'Arayuz','Motor') { Get-ChildItem -LiteralPath (Join-Path $kok "Program\$k") -Filter '*.ps1' -File | ForEach-Object { "Program\$k\$($_.Name)" } })) {
+    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\YoneticiIslemi.ps1','Program\SessizGuncelleme.ps1','Program\SessizWindowsYamalari.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Xaml.en.json','Program\Arayuz\Arayuz.ps1') + @(foreach ($k in 'Arayuz','Motor') { Get-ChildItem -LiteralPath (Join-Path $kok "Program\$k") -Filter '*.ps1' -File | ForEach-Object { "Program\$k\$($_.Name)" } })) {
         if (-not (Test-Path -LiteralPath (Join-Path $hedef $ad) -PathType Leaf)) { throw "Installed file missing: $ad" }
     }
+    $program = Join-Path $hedef 'Program'
+    if ((Get-UptodayTrustedProgramRoot $program) -ine $program) { throw 'Installed administrative operation path is not trusted.' }
     $v=[version]$surum
     foreach ($eskiOge in 'Program\BakimAraci.ps1','Program\Motor\BakimMotoru.psm1') {
         if (Test-Path -LiteralPath (Join-Path $hedef $eskiOge)) { throw "Legacy update marker installed: $eskiOge" }
@@ -96,6 +98,33 @@ function Invoke-TestSetup {
 }
 Invoke-TestSetup
 Write-Host 'Fresh installer smoke test passed.'
+# Exercise the installed worker and its real process-bound response pipe without opening UAC on CI.
+$pipeName = 'UptodayAdmin-' + [guid]::NewGuid().ToString('N')
+$pipe = [IO.Pipes.NamedPipeServerStream]::new($pipeName,'In',1,'Byte','Asynchronous')
+$reader = $null
+$child = $null
+try {
+    $connection = $pipe.WaitForConnectionAsync()
+    $worker = Join-Path $hedef 'Program\YoneticiIslemi.ps1'
+    $payload = @{Veri=$true; Dil='en'} | ConvertTo-Json -Compress
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($payload))
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Islem ArkaPlanBaslangic -Boru {1} -IsteyenPID {2} -Icerik {3}' -f $worker,$pipeName,$PID,$encoded
+    $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    if (-not $connection.Wait([TimeSpan]::FromSeconds(30))) { throw 'The installed administrator worker did not connect.' }
+    $reader = [IO.StreamReader]::new($pipe,[Text.Encoding]::UTF8)
+    $read = $reader.ReadLineAsync()
+    if (-not $read.Wait([TimeSpan]::FromSeconds(35))) { throw 'The installed administrator worker did not return a result.' }
+    $report = $read.Result | ConvertFrom-Json
+    if ($report.Tur -ne 'Sonuc' -or $report.Veri -ne $true -or -not $child.WaitForExit(10000) -or $child.ExitCode) {
+        throw "The installed administrator worker failed: $($read.Result)"
+    }
+    Write-Host 'The installed administrator worker completed a sanctioned operation over its response pipe.'
+} finally {
+    if ($reader) { $reader.Dispose() }
+    $pipe.Dispose()
+    if ($child) { $child.Dispose() }
+}
+
 $simdi = [DateTime]::UtcNow
 Invoke-ZamanliGuncelleme -Tur Windows -Simdi $simdi -Calistir {}
 $durumKaydi = Get-ArkaPlanDurumu Windows

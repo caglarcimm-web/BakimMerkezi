@@ -37,7 +37,9 @@ function Get-YeniSurum {
         $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
                                     ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }
     }
-    try { @{ Tarih = (Get-Date).ToString('s'); Sonuc = $sonuc } | ConvertTo-Json -Depth 3 | Set-Content $kayit -Encoding UTF8 } catch {}
+    if (-not $script:SaltOkunur) {
+        try { @{ Tarih = (Get-Date).ToString('s'); Sonuc = $sonuc } | ConvertTo-Json -Depth 3 | Set-Content $kayit -Encoding UTF8 } catch {}
+    }
     return $sonuc
 }
 # Yeni sürümü indirir, doğrular ve geçici klasöre açar; kurulum betiğinin yolunu döndürür.

@@ -337,6 +337,8 @@ function Start-SurumDenetimi {
     $rs.SessionStateProxy.SetVariable('MotorYolu', $MotorYolu)
     $rs.SessionStateProxy.SetVariable('Kok', $Kok)
     $rs.SessionStateProxy.SetVariable('VeriKoku', (Get-VeriKlasoru))
+    $rs.SessionStateProxy.SetVariable('ArayuzDili', (Get-UptodayLanguage))
+    $rs.SessionStateProxy.SetVariable('SaltOkunur', [bool]$script:SaltOkunur)
     $ps = [powershell]::Create(); $ps.Runspace = $rs
     [void]$ps.AddScript($IsOnEki + "`ntry { `$Sync.YeniSurum = Get-YeniSurum } catch { `$Sync.YeniSurum = `$null }")   # günde bir kez, internet yoksa sessizce geçer
     $script:SurumDenetimi = @{ PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Sync = $ss }

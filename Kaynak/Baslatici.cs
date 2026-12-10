@@ -1,7 +1,6 @@
 ﻿// Uptoday başlatıcısı: Program\Uptoday.ps1'i konsol penceresi göstermeden çalıştırır.
 // 1) Program zaten açıksa yeni kopya açmaz, açık pencereyi öne getirir (yönetici izni sormadan).
-// 2) Değilse kendini yönetici olarak yeniden başlatır (UAC penceresinde programın adı ve simgesi görünür)
-//    ve yönetici kopyası betiği çalıştırır.
+// 2) Ana pencere mevcut yetkiyle açılır. Yalnızca tam otomatik bakım yönetici yetkisi ister.
 // Derlemek için: Kaynak\Derle.ps1
 using System;
 using System.ComponentModel;
@@ -72,10 +71,10 @@ static class Baslatici
             return 1;
         }
 
-        if (!YoneticiMi())
+        if (otomatik && !YoneticiMi())
         {
             if (yonetici) { Hata(Metin("Uptoday yönetici hesabıyla çalışmalıdır.", "Uptoday must run with administrator privileges.")); return 1; }   // döngüye girme
-            var yukselt = new ProcessStartInfo(Application.ExecutablePath, YoneticiIsareti + (otomatik ? " -Otomatik" : ""));
+            var yukselt = new ProcessStartInfo(Application.ExecutablePath, YoneticiIsareti + " -Otomatik");
             yukselt.UseShellExecute = true;
             yukselt.Verb = "runas";
             yukselt.WorkingDirectory = kok;

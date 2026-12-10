@@ -196,7 +196,8 @@ function Start-SurucuTarama {
         })
         $durum = if ($Sync.SurucuHatasi) { 'Doğrulanamadı' }
             elseif ($paketler.Count) { 'Güncelleme bulundu' } else { 'Bu kapsamda güncelleme bulunmadı' }
-        Save-UptodayGuncellemeKaydi -Kaynak Suruculer -Tarama -Baslangic $baslangic -Paketler $paketler -Durum $durum -Neden $Sync.SurucuHatasi -Kapsam 'Windows Update sürücü kataloğu'
+        $kullaniciKapsami = -not (Test-Yonetici)
+        Save-UptodayGuncellemeKaydi -Kaynak Suruculer -Tarama -Baslangic $baslangic -Paketler $paketler -Durum $durum -Neden $Sync.SurucuHatasi -Kapsam 'Windows Update sürücü kataloğu' -Kullanici:$kullaniciKapsami -KullaniciKlasorune:$kullaniciKapsami
     } -Bitince {
         if ($null -ne $Sync.SurucuListesi) { Set-SurucuTablosu $Sync.SurucuListesi }
         else { $UI.SurucuOzet.Text = (Get-UptodayText "Sürücüler denetlenemedi: $($Sync.SurucuHatasi) İnternet bağlantınızı kontrol edip yeniden tarayın." "Drivers could not be checked: $($Sync.SurucuHatasi) Check your internet connection and scan again.") }
@@ -234,21 +235,13 @@ function Start-SurucuKurulumu {
     $onay = (Get-UptodayText "Windows Update üzerinden $($secili.Count) sürücü paketi seçildi.`n`n$onizleme`n`nKurulumdan önce paketler yeniden doğrulanır ve geri yükleme noktası oluşturulmaya çalışılır. Ekran kısa süre kararabilir veya yeniden başlatma gerekebilir. Devam edilsin mi?" "$($secili.Count) Windows Update driver packages selected.`n`n$onizleme`n`nUptoday will verify the packages again and try to create a restore point before installation. The screen may briefly go blank or a restart may be required. Continue?")
     if (-not (Confirm-Kutu $onay)) { return }
 
-    $script:SurucuTaramaGuncel = $false
+    $oncekiOzet = $UI.SurucuOzet.Text
     $UI.SurucuSonucPanel.Visibility = 'Collapsed'
     $UI.SurucuOzet.Text = (Get-UptodayText 'Seçilen sürücüler doğrulanıyor ve kuruluyor...' 'Verifying and installing selected drivers...')
-    [void](Start-Is -Baslik 'Sürücüler kuruluyor' -Parametre $secili -Kod {
-        $baslangic = [DateTime]::UtcNow
-        $kurulum = Install-IstegeBagliSuruculer -Secilenler $P
-        Save-UptodayGuncellemeKaydi -Kaynak Suruculer -Baslangic $baslangic -Paketler @($kurulum.Sonuclar) -YenidenBaslat:([bool]$kurulum.YenidenBaslat)
-        $tarama = $null
-        # Yeniden başlatma bekleniyorsa veya durum belirsizse listeyi bir sonraki taramada yenile.
-        if ($null -ne $kurulum.YenidenBaslat -and -not $kurulum.YenidenBaslat) {
-            try { $tarama = [pscustomobject]@{ Liste=@(Get-IstegeBagliSuruculer) } } catch {}
-        }
-        $Sync.Sonuc = [pscustomobject]@{ Kurulum=$kurulum; Tarama=$tarama }
-    } -Bitince {
+    $paketler = @($secili | Select-Object Id,Revizyon,AygitId,Kurulu,Yeni,Ad)
+    [void](Start-Is -Baslik 'Sürücüler kuruluyor' -IptalOlunca ({ $UI.SurucuOzet.Text = $oncekiOzet }.GetNewClosure()) -YoneticiIslemi SurucuKur -Parametre $paketler -Bitince {
         if (-not $Sync.Sonuc) { return }
+        $script:SurucuTaramaGuncel = $false
         $s = $Sync.Sonuc.Kurulum
         if ($Sync.Sonuc.Tarama) { Set-SurucuTablosu $Sync.Sonuc.Tarama.Liste }
         elseif ($s.YenidenBaslat) { $UI.SurucuOzet.Text = (Get-UptodayText 'Güncel liste için bilgisayarı yeniden başlattıktan sonra tarayın.' 'Restart your PC, then scan again to refresh the list.') }

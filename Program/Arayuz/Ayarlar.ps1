@@ -1,4 +1,18 @@
 ﻿# ------------------------------------------------------------ Ayarlar -----------
+function Invoke-MakineAyari([string]$Islem, $Veri, [scriptblock]$YerelCalistir) {
+    if (-not $script:SaltOkunur) {
+        & $YerelCalistir | Out-Null
+        return $true
+    }
+    try {
+        [void](Invoke-UptodayElevatedOperation -Islem $Islem -Veri $Veri -Kok $Kok)
+        return $true
+    } catch [OperationCanceledException] {
+        Show-Kutu (Get-UptodayText 'Yönetici onayı iptal edildi. Ayar değiştirilmedi.' 'Administrator approval was canceled. The setting was not changed.')
+        return $false
+    }
+}
+
 function Update-ArkaPlanBaslangicAyari {
     $UI.BtnArkaPlanBaslangicAc.IsEnabled = $false
     $UI.BtnArkaPlanBaslangicKapat.IsEnabled = $false
@@ -22,7 +36,7 @@ function Update-ArkaPlanBaslangicAyari {
 }
 
 function Save-ArkaPlanBaslangicAyari([bool]$Etkin) {
-    try { Set-UptodayBackgroundStartup -Etkin $Etkin }
+    try { [void](Invoke-MakineAyari 'ArkaPlanBaslangic' $Etkin { Set-UptodayBackgroundStartup -Etkin $Etkin }) }
     finally { Update-ArkaPlanBaslangicAyari }
 }
 
@@ -60,7 +74,10 @@ function Save-HaftalikAyar {
     $saat = $UI.HaftalikSaat.Text.Trim()
     if ($saat -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { Show-Kutu (Get-UptodayText 'Saati SS:DD biçiminde yazın (örn: 20:00).' 'Enter a time in HH:MM format (for example, 20:00).') 'Warning'; return }
     $gun = $UI.HaftalikGun.SelectedItem.Tag
-    Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu $BetikYolu
+    $istek = @{ Gun = [string]$gun; Saat = $saat }
+    if (-not (Invoke-MakineAyari 'HaftalikKur' $istek {
+        Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu $BetikYolu
+    })) { return }
     Update-AyarSayfasi
     $script:SonOzetZamani = [datetime]::MinValue
     Show-Kutu (Get-UptodayText "Haftalık otomatik bakım ayarlandı: her $(Get-GunAdi $gun) saat $saat." "Weekly maintenance scheduled for every $(Get-GunAdi $gun) at $saat.")
@@ -79,6 +96,7 @@ function Confirm-AyarKaydi {
 }
 
 function Save-Secenekler {
+    if (-not (Test-AyarDegisti)) { return }
     $gun = 0
     if (-not [int]::TryParse($UI.AyarRaporGun.Text.Trim(), [ref]$gun) -or $gun -lt 0 -or $gun -gt 3650) {
         Show-Kutu (Get-UptodayText 'Rapor saklama süresi 0 ile 3650 gün arasında bir sayı olmalı (0 = hiç silme).' 'Enter a report retention period between 0 and 3650 days (0 keeps reports indefinitely).') 'Warning'; return
@@ -90,7 +108,13 @@ function Save-Secenekler {
     $a.RaporuOtomatikAc = [bool]$UI.AyarRaporAc.IsChecked
     $a.RaporSaklamaGun = $gun
     $a.GeriBildirimIzni = [bool]$UI.AyarGeriBildirim.IsChecked
-    Save-BakimAyarlari $a
+    $istek = @{
+        ArayuzDili = $a.ArayuzDili
+        RaporuOtomatikAc = $a.RaporuOtomatikAc
+        RaporSaklamaGun = $a.RaporSaklamaGun
+        GeriBildirimIzni = $a.GeriBildirimIzni
+    }
+    if (-not (Invoke-MakineAyari 'AyarlariKaydet' $istek { Save-BakimAyarlari $a })) { return }
     if ($dilDegisti) {
         Show-Kutu (Get-UptodayText 'Dil tercihi kaydedildi. Yeni dili kullanmak için Uptoday''i kapatıp yeniden açın.' 'Language saved. Close and reopen Uptoday to use the new language.')
     } else {
@@ -99,6 +123,10 @@ function Save-Secenekler {
 }
 
 function Open-ListeDosyasi([string]$Ad) {
+    if ($script:SaltOkunur) {
+        [void](Invoke-MakineAyari 'ListeDuzenle' $Ad {})
+        return
+    }
     $yol = Join-Path (Get-VeriKlasoru) $Ad
     if (-not (Test-Path $yol)) { Set-Content -Path $yol -Value (Get-UptodayText '# Her satıra bir winget Id yazın.' '# Enter one WinGet package ID per line.') -Encoding UTF8 }
     # Liste klasörü yalnızca yöneticilere yazılabilir; bu yüzden düzenleyici de yönetici olarak açılır

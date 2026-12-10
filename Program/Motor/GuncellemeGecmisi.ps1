@@ -84,6 +84,25 @@ function ConvertTo-GuncellemeOlayi([string]$Anahtar, [string]$Kaynak, [string]$I
     }
 }
 
+function Get-UptodayUserHistoryFolder {
+    param([switch]$Olustur)
+    $temel = [Environment]::GetFolderPath('LocalApplicationData')
+    if (-not $temel) { throw 'Yerel kullanıcı veri klasörü bulunamadı.' }
+    $yol = Join-Path $temel 'Uptoday'
+    $kok = Get-Item -LiteralPath $temel -Force -ErrorAction Stop
+    for ($ust = $kok; $ust; $ust = $ust.Parent) {
+        if (-not $ust.PSIsContainer -or ($ust.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Kullanıcı geçmişi klasörünün üst yolu doğrulanamadı.'
+        }
+    }
+    if ($Olustur) { [void][IO.Directory]::CreateDirectory($yol) }
+    $oge = Get-Item -LiteralPath $yol -Force -ErrorAction SilentlyContinue
+    if ($oge -and (-not $oge.PSIsContainer -or ($oge.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        throw 'Kullanıcı geçmişi klasörü doğrulanamadı.'
+    }
+    $yol
+}
+
 function Save-UptodayGuncellemeKaydi {
     param(
         [Parameter(Mandatory)][ValidateSet('Windows','Store','Suruculer','Programlar')][string]$Kaynak,
@@ -94,13 +113,14 @@ function Save-UptodayGuncellemeKaydi {
         [string]$Kapsam,
         [switch]$Tarama,
         [switch]$Kullanici,
+        [switch]$KullaniciKlasorune,
         [switch]$Bakim,
         [switch]$YenidenBaslat
     )
-    # Elle çalıştırılan işlemler yükseltilmiş olabilir. Kullanıcı klasörüne yazma.
-    $veri = Get-VeriKlasoru
-    if (-not $veri) { return }
+    # Yönetici çalışmaları korumalı ProgramData kaydını kullanır. Yalnızca normal kullanıcı işi kendi profiline yazabilir.
     try {
+        $veri = if ($KullaniciKlasorune -and $Kullanici -and -not (Test-Yonetici)) { Get-UptodayUserHistoryFolder -Olustur } else { Get-VeriKlasoru }
+        if (-not $veri) { return }
         $klasor = Join-Path $veri 'GuncellemeGecmisi'
         [void][IO.Directory]::CreateDirectory($klasor)
         if ((Get-Item -LiteralPath $klasor -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Kayıt klasörü bağlantı içeriyor.' }
@@ -122,8 +142,9 @@ function Save-UptodayUygulamaSonuclari {
     param([datetime]$Baslangic, [object[]]$Sonuclar, [switch]$Bakim)
     $store = @($Sonuclar | Where-Object Kaynak -eq 'msstore')
     $programlar = @($Sonuclar | Where-Object Kaynak -ne 'msstore')
-    if ($store.Count) { Save-UptodayGuncellemeKaydi -Kaynak Store -Baslangic $Baslangic -Paketler $store -Kullanici -Bakim:$Bakim }
-    if ($programlar.Count) { Save-UptodayGuncellemeKaydi -Kaynak Programlar -Baslangic $Baslangic -Paketler $programlar -Kullanici -Bakim:$Bakim }
+    $kullaniciKlasorune = -not $Bakim -and -not (Test-Yonetici)
+    if ($store.Count) { Save-UptodayGuncellemeKaydi -Kaynak Store -Baslangic $Baslangic -Paketler $store -Kullanici -KullaniciKlasorune:$kullaniciKlasorune -Bakim:$Bakim }
+    if ($programlar.Count) { Save-UptodayGuncellemeKaydi -Kaynak Programlar -Baslangic $Baslangic -Paketler $programlar -Kullanici -KullaniciKlasorune:$kullaniciKlasorune -Bakim:$Bakim }
 }
 
 function Get-GuncellemeGecmisi {
@@ -146,6 +167,9 @@ function Get-GuncellemeGecmisi {
         $kaynaklar += @(
             @{ Id='Store'; Kok=$KullaniciKlasoru; Klasor='StoreGuncellemeleri'; Onek='Store-'; WinGet=$true; Islem='Arka plan kurulumu' }
             @{ Id='Programlar'; Kok=$KullaniciKlasoru; Klasor='ProgramGuncellemeleri'; Onek='Programlar-'; WinGet=$true; Islem='Arka plan kurulumu' }
+            @{ Id='Store'; Kok=$KullaniciKlasoru; Klasor='GuncellemeGecmisi'; Onek="Store-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
+            @{ Id='Programlar'; Kok=$KullaniciKlasoru; Klasor='GuncellemeGecmisi'; Onek="Programlar-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
+            @{ Id='Suruculer'; Kok=$KullaniciKlasoru; Klasor='GuncellemeGecmisi'; Onek="Suruculer-$sid-"; Islem='Sürücü işlemi'; Sid=$sid }
             @{ Id='Store'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek="Store-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
             @{ Id='Programlar'; Kok=$MakineKlasoru; Klasor='GuncellemeGecmisi'; Onek="Programlar-$sid-"; Islem='Elle güncelleme'; Sid=$sid }
         )

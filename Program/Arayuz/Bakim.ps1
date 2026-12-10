@@ -19,8 +19,6 @@ function Start-Bakim {
         -not (Confirm-Kutu -Tehlikeli (Get-UptodayText "Geri dönüşüm kutusu da boşaltılacak. İçindeki dosyalar geri alınamaz.`n`nDevam edilsin mi?" "The Recycle Bin will also be emptied. You cannot recover files after it is emptied.`n`nContinue?"))) { return }
 
     $ayar = Get-BakimAyarlari
-    $ayar.SeciliAdimlar = $adimlar
-    Save-BakimAyarlari $ayar
 
     $UI.LogListe.Items.Clear()
     $UI.SonucBant.Visibility = 'Collapsed'
@@ -34,8 +32,7 @@ function Start-Bakim {
     $UI.MenuBakim.IsChecked = $true
 
     $geriDonusum = [bool]$UI.AdimGeriDonusum.IsChecked -and ($adimlar -contains 'Temizlik')
-    [void](Start-Is -Baslik 'Bakım' -Parametre @{ Adimlar = $adimlar; Gun = [int]$ayar.RaporSaklamaGun; GeriDonusum = $geriDonusum } `
-        -Kod { $Sync.Sonuc = Invoke-BakimAdimlari -Adimlar $P.Adimlar -RaporSaklamaGun $P.Gun -GeriDonusumBosalt:$P.GeriDonusum } `
+    [void](Start-Is -Baslik 'Bakım' -YoneticiIslemi Bakim -Parametre @{ Adimlar = $adimlar; Gun = [int]$ayar.RaporSaklamaGun; GeriDonusum = $geriDonusum } `
         -Bitince { Complete-Bakim })
 }
 

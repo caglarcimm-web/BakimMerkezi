@@ -195,6 +195,7 @@ function Confirm-Kutu([string]$Metin, [switch]$Tehlikeli) {
 }
 
 function Write-HataGunlugu([string]$Metin) {
+    if ($script:SaltOkunur) { return }
     try { Add-Content -Path (Join-Path (Get-RaporKlasoru) 'Hata.log') -Value "$(Get-Date -Format 's')  $Metin" -Encoding UTF8 } catch {}
 }
 
@@ -237,6 +238,7 @@ $Sync = [hashtable]::Synchronized(@{
     Kuyruk    = New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'
     Sonuc     = $null
     Hata      = $null
+    IzinIptal = $false
     Parametre = $null
 })
 $script:Is = $null
@@ -245,7 +247,7 @@ $IsOnEki = @'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = 'Continue'
 Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop
-Initialize-Bakim -Kok $Kok -Veri $VeriKoku -ArayuzDili $ArayuzDili -KorumaAtla -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
+Initialize-Bakim -Kok $Kok -Veri $VeriKoku -ArayuzDili $ArayuzDili -KorumaAtla -SaltOkunur:$SaltOkunur -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }
 $P = $Sync.Parametre
 '@
 
@@ -264,6 +266,7 @@ $script:IsBasliklariEn = @{
     'Sürücüler taranıyor' = 'Scanning drivers'
     'Sürücüler kuruluyor' = 'Installing drivers'
     'Başlangıç programları okunuyor' = 'Reading startup apps'
+    'Başlangıç kayıtları değiştiriliyor' = 'Changing startup entries'
     'Başlangıç kalıntıları kaldırılıyor' = 'Removing startup leftovers'
     'Başlangıç kalıntısı kaldırılıyor' = 'Removing startup leftover'
     'Gereksiz uygulamalar taranıyor' = 'Scanning installed applications'
@@ -282,10 +285,11 @@ function Get-IsGorunenBaslik([string]$Baslik) {
 }
 
 function Start-Is {
-    param([string]$Baslik, [scriptblock]$Kod, $Parametre = $null, [scriptblock]$Bitince = $null)
+    param([string]$Baslik, [scriptblock]$Kod, $Parametre = $null, [scriptblock]$Bitince = $null, [string]$YoneticiIslemi, [scriptblock]$IptalOlunca)
     if ($script:Is) { Show-Kutu (Get-UptodayText 'Şu anda başka bir işlem sürüyor. Lütfen bitmesini bekleyin.' 'Another operation is running. Wait for it to finish.') 'Warning'; return $false }
 
-    $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.Parametre = $Parametre; $Sync.WingetYok = $false
+    $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.IzinIptal = $false; $Sync.Parametre = $Parametre; $Sync.WingetYok = $false
+    $yukseltilmisIs = [bool]($YoneticiIslemi -and $script:SaltOkunur)
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
     $rs.ThreadOptions = 'ReuseThread'
@@ -295,20 +299,33 @@ function Start-Is {
     $rs.SessionStateProxy.SetVariable('Kok', $Kok)
     $rs.SessionStateProxy.SetVariable('VeriKoku', (Get-VeriKlasoru))
     $rs.SessionStateProxy.SetVariable('ArayuzDili', (Get-UptodayLanguage))
+    $rs.SessionStateProxy.SetVariable('SaltOkunur', [bool]$script:SaltOkunur)
+    if ($YoneticiIslemi) { $rs.SessionStateProxy.SetVariable('YoneticiIslemi', $YoneticiIslemi) }
 
     $ps = [powershell]::Create()
     $ps.Runspace = $rs
-    $betik = "try {`n" + $IsOnEki + "`n" + $Kod.ToString() + "`n} catch { `$Sync.Hata = (`$_ | Out-String); [void](Send-HataRaporu -Bolum ArkaPlan -Hata `$_) }"
+    $calisacak = if ($YoneticiIslemi) {
+        '$Sync.Sonuc = Invoke-UptodayElevatedOperation -Islem $YoneticiIslemi -Veri $P -Kok $Kok -Cikis { param($o) $Sync.Kuyruk.Enqueue($o) }'
+    } else { $Kod.ToString() }
+    $sonEk = @'
+} catch [OperationCanceledException] {
+    $Sync.IzinIptal = $true
+} catch {
+    $Sync.Hata = ($_ | Out-String)
+    [void](Send-HataRaporu -Bolum ArkaPlan -Hata $_)
+}
+'@
+    $betik = "try {`n" + $IsOnEki + "`n" + $calisacak + "`n" + $sonEk
     [void]$ps.AddScript($betik)
 
     $gorunenBaslik = Get-IsGorunenBaslik $Baslik
-    $script:Is = @{ GorunenBaslik = $gorunenBaslik; PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Bitince = $Bitince; Baslik = $Baslik; Durduruldu = $false }
+    $script:Is = @{ GorunenBaslik = $gorunenBaslik; PS = $ps; Runspace = $rs; Handle = $ps.BeginInvoke(); Bitince = $Bitince; IptalOlunca = $IptalOlunca; Yukseltilmis = $yukseltilmisIs; Baslik = $Baslik; Durduruldu = $false }
     Set-Mesgul $true $gorunenBaslik
     return $true
 }
 
 function Stop-Is {
-    if (-not $script:Is) { return }
+    if (-not $script:Is -or $script:Is.Yukseltilmis) { return }
     $script:Is.Durduruldu = $true
     $UI.DurumMetni.Text = (Get-UptodayText 'Durduruluyor... (çalışan Windows aracı kendi adımını bitirince durur)' 'Stopping. The Windows tool will finish its current step first.')
     $UI.BtnDurdur.IsEnabled = $false
@@ -339,12 +356,20 @@ function Complete-Is {
     } finally { Set-Mesgul $false }   # ne olursa olsun düğmeler kilitli kalmasın
     if ($is.Baslik -in $script:DurumDegistirenIsler) { $script:SonOzetZamani = [datetime]::MinValue }
 
+    if ($Sync.IzinIptal) { $is.Durduruldu = $true }
     if ($is.Durduruldu -or $Sync.Hata) {
         $ozet = $script:IsOzetleri[$is.Baslik]
         if ($ozet) { $UI[$ozet].Text = if ($is.Durduruldu) { (Get-UptodayText 'İşlem durduruldu. Yeniden denemek için tarayın.' 'Operation stopped. Scan again to retry.') } else { (Get-UptodayText 'İşlem tamamlanamadı. Yeniden deneyin.' 'The operation could not be completed. Try again.') } }
     }
     if ($is.Durduruldu) {
-        Add-LogSatiri ([pscustomobject]@{ Tur = 'UYARI'; Metin = (Get-UptodayText 'İşlem kullanıcı tarafından durduruldu.' 'You stopped the operation.'); Zaman = Get-Date })
+        $durdurma = if ($Sync.IzinIptal) {
+            Get-UptodayText 'Yönetici onayı iptal edildi. İşlem başlatılmadı.' 'Administrator approval was canceled. The operation did not start.'
+        } else { Get-UptodayText 'İşlem kullanıcı tarafından durduruldu.' 'You stopped the operation.' }
+        Add-LogSatiri ([pscustomobject]@{ Tur = 'UYARI'; Metin = $durdurma; Zaman = Get-Date })
+        if ($Sync.IzinIptal) {
+            Show-Kutu $durdurma
+            if ($is.IptalOlunca) { Invoke-Guvenli $is.IptalOlunca; return }
+        }
         if ($is.Baslik -eq 'Bakım') { Show-BakimSonucKarti $null Durduruldu }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = (Get-UptodayText 'Tarama durduruldu.' 'Scan stopped.'); Restore-DonanimTablosu }
         if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $script:SonOzetZamani = [datetime]::MinValue; $UI.PuanBaslik.Text = (Get-UptodayText 'Okuma durduruldu' 'Read stopped'); $UI.PuanAciklama.Text = (Get-UptodayText '"Yenile"ye basarak yeniden okuyabilirsiniz.' 'Click "Refresh" to read again.') }
@@ -384,7 +409,7 @@ function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     # Genel Bakış öneri düğmeleri (Başlat, Temizle, Yeniden başlat...) iş sürerken basılamasın
     foreach ($g in $UI.OneriPanel.Children) { if ($g -is [System.Windows.Controls.DockPanel]) { foreach ($c in $g.Children) { if ($c -is [System.Windows.Controls.Button]) { $c.IsEnabled = -not $Mesgul } } } }
     if ($script:FarkliHesap) { foreach ($d in $script:KisiselDugmeler) { $UI[$d].IsEnabled = $false } }
-    $UI.BtnDurdur.IsEnabled = $true
+    $UI.BtnDurdur.IsEnabled = -not ($Mesgul -and $script:Is.Yukseltilmis)
     # Süren işlem kutusu başlık bandında; boştayken gizli
     $UI.IsKutusu.Visibility = if ($Mesgul) { 'Visible' } else { 'Collapsed' }
     $UI.DurumIlerleme.IsIndeterminate = $true
@@ -630,7 +655,12 @@ $UI.BtnArkaPlanBaslangicKapat.Add_Click({ Invoke-Guvenli { Save-ArkaPlanBaslangi
 $UI.BtnHaftalikKur.Add_Click({ Invoke-Guvenli { Save-HaftalikAyar } })
 $UI.BtnHaftalikKaldir.Add_Click({
     Invoke-Guvenli {
-        if (Confirm-Kutu (Get-UptodayText 'Haftalık otomatik bakım kapatılsın mı?' 'Turn off weekly automatic maintenance?')) { Remove-HaftalikBakim; Update-AyarSayfasi; $script:SonOzetZamani = [datetime]::MinValue }
+        if (Confirm-Kutu (Get-UptodayText 'Haftalık otomatik bakım kapatılsın mı?' 'Turn off weekly automatic maintenance?')) {
+            if (Invoke-MakineAyari 'HaftalikKaldir' $null { Remove-HaftalikBakim }) {
+                Update-AyarSayfasi
+                $script:SonOzetZamani = [datetime]::MinValue
+            }
+        }
     }
 })
 $UI.BtnAyarKaydet.Add_Click({ Invoke-Guvenli { Save-Secenekler } })
@@ -758,6 +788,11 @@ $Pencere.Add_Loaded({
 
 $Pencere.Add_Closing({
     param($kaynak, $e)
+    if ($script:Is.Yukseltilmis) {
+        $e.Cancel = $true
+        Show-Kutu (Get-UptodayText 'Yönetici işlemi sürüyor. Uptoday''i kapatmadan önce bitmesini bekleyin.' 'An administrator operation is running. Wait for it to finish before closing Uptoday.') 'Warning'
+        return
+    }
     if ($script:Is) {
         if (Confirm-Kutu (Get-UptodayText "Bir işlem hâlâ sürüyor ($($script:Is.Baslik)).`n`nYine de kapatılsın mı? (Windows'un kendi araçları arka planda bitene kadar çalışmaya devam edebilir.)" "An operation is still running ($($script:Is.GorunenBaslik)).`n`nClose anyway? Windows tools may keep running in the background until they finish.")) {
             try { [void]$script:Is.PS.BeginStop($null, $null) } catch {}

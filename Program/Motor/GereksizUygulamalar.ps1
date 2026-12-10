@@ -83,7 +83,15 @@ function Remove-GereksizUygulama {
         Tamam "Kaldırıldı: $Ad"
         # Geri yükleyebilmek için kayıt: tarih <tab> ad <tab> paket ailesi
         if (-not $Pfn) { $Pfn = ($isim + '_' + ($Paket -split '_')[-1]) }
-        try { Add-Content -LiteralPath (Join-Path $script:Veri 'Kaldirilanlar.txt') -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm')`t$Ad`t$Pfn" -Encoding UTF8 } catch {}
+        try {
+            $kok = if (Test-Yonetici) { $script:Veri } else { Get-UptodayUserHistoryFolder -Olustur }
+            $yol = Join-Path $kok 'Kaldirilanlar.txt'
+            $dosya = Get-Item -LiteralPath $yol -Force -ErrorAction SilentlyContinue
+            if ($dosya -and ($dosya.PSIsContainer -or ($dosya.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+                throw 'Kaldırma geçmişi dosyası doğrulanamadı.'
+            }
+            Add-Content -LiteralPath $yol -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm')`t$Ad`t$Pfn" -Encoding UTF8 -ErrorAction Stop
+        } catch { Uyari (Get-UptodayText 'Kaldırma sonucu geçmişe yazılamadı.' 'Could not save the removal to history.') }
         return $true
     }
     catch { Uyari "Kaldırılamadı: $Ad ($($_.Exception.Message))"; return $false }

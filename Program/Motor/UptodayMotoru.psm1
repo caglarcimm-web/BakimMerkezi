@@ -50,4 +50,6 @@ $script:WingetGuncelYok = -1978335189   # 0x8A15002B: uygulanabilir güncelleme 
 . (Join-Path $PSScriptRoot 'Baslangic.ps1')
 . (Join-Path $PSScriptRoot 'ProgramGuncelleme.ps1')
 
+. (Join-Path $PSScriptRoot 'YoneticiIslemleri.ps1')
+
 Export-ModuleMember -Function * -Variable @()
