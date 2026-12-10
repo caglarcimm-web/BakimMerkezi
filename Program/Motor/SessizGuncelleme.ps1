@@ -33,6 +33,37 @@ function Save-SessizGuncellemeRaporu($Rapor, [string]$Dosya) {
     }
 }
 
+function Get-BasariliTaramaZamani($Kaynak, $Baslangic) {
+    if ($Kaynak.Durum -notin 'Güncelleme bulundu','Bu kapsamda güncelleme bulunmadı' -or
+        -not $Kaynak.PSObject.Properties['Adaylar']) { return }
+    $ilk = ConvertTo-GuncellemeZamani $Baslangic
+    $son = ConvertTo-GuncellemeZamani $Kaynak.BitisUtc
+    if ($ilk -and $son -and $son -ge $ilk) { $son }
+}
+
+function Read-SonBasariliTaramalar([string]$Klasor, $Kaynaklar) {
+    $arsiv = [ordered]@{}
+    foreach ($ad in 'SonBasariliTarama.json','SonTarama.json') {
+        try {
+            $dosya = Get-Item -LiteralPath (Join-Path $Klasor $ad) -ErrorAction Stop
+            $rapor = Read-GuncellemeKaydi $dosya
+        } catch { continue }
+        foreach ($id in $Kaynaklar) {
+            $kaynak = $rapor.Kaynaklar.$id
+            $baslangic = if ($kaynak.BaslangicUtc) { $kaynak.BaslangicUtc } else { $rapor.BaslangicUtc }
+            $zaman = Get-BasariliTaramaZamani $kaynak $baslangic
+            if (-not $zaman) { continue }
+            if (-not $arsiv[$id] -or $zaman -gt (ConvertTo-GuncellemeZamani $arsiv[$id].BitisUtc)) {
+                $arsiv[$id] = [ordered]@{
+                    BaslangicUtc = $baslangic; BitisUtc = $kaynak.BitisUtc; Durum = $kaynak.Durum
+                    Kapsam = $kaynak.Kapsam; Adaylar = @($kaynak.Adaylar)
+                }
+            }
+        }
+    }
+    return $arsiv
+}
+
 # Haftalık bakımın ayarlarına, güncelleme kurucularına ve raporlarına dokunmaz.
 function Invoke-SessizGuncellemeTaramasi {
     param([Parameter(Mandatory)][string]$RaporKlasoru, $Deneme)
@@ -51,6 +82,10 @@ function Invoke-SessizGuncellemeTaramasi {
         throw
     }
     try {
+        $arsivDosyasi = Join-Path $RaporKlasoru 'SonBasariliTarama.json'
+        # Eski sürümden kalan son taramayı yeni ilerleme kaydıyla değiştirmeden önce koru.
+        $arsiv = [ordered]@{ Bicim=1; BaslangicUtc=[DateTime]::UtcNow.ToString('o'); Kaynaklar=(Read-SonBasariliTaramalar $RaporKlasoru $taramalar.Keys) }
+        if ($arsiv.Kaynaklar.Count) { Save-SessizGuncellemeRaporu $arsiv $arsivDosyasi }
         $rapor = [ordered]@{
             Bicim = 1
             BaslangicUtc = [DateTime]::UtcNow.ToString('o')
@@ -89,6 +124,13 @@ function Invoke-SessizGuncellemeTaramasi {
                 Set-ArkaPlanErteleme $Deneme $gecici $kaynak
             }
             $kaynak.BitisUtc = [DateTime]::UtcNow.ToString('o')
+            if ($kaynak.Durum -in 'Güncelleme bulundu','Bu kapsamda güncelleme bulunmadı') {
+                $arsiv.Kaynaklar[$ad] = [ordered]@{
+                    BaslangicUtc=$rapor.BaslangicUtc; BitisUtc=$kaynak.BitisUtc; Durum=$kaynak.Durum
+                    Kapsam=$kaynak.Kapsam; Adaylar=$kaynak.Adaylar
+                }
+                Save-SessizGuncellemeRaporu $arsiv $arsivDosyasi
+            }
         }
         $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
         Save-SessizGuncellemeRaporu $rapor $dosya

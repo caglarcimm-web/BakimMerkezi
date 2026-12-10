@@ -1,0 +1,98 @@
+﻿#Requires -Version 5.1
+$ErrorActionPreference = 'Stop'
+$klasor = Join-Path ([IO.Path]::GetTempPath()) ('UptodayWinGet-' + [guid]::NewGuid().ToString('N'))
+try {
+    & (Get-Module UptodayMotoru) {
+        param($klasor)
+        $test = @{ Acilis=[DateTime]::UtcNow.AddDays(-1); Tara=$true; Kurulum=0; Dogrulama=0 }
+        $surumler = @{ 'Test.Program'='1.0'; 'Test.Yanlis'='1.0'; 'Test.Ertelendi'='1.0'; 'Test.Erisilemedi'='1.0'; '9WZDNCRFHVN1'='1.0' }
+        function Get-WindowsAcilisZamani { $test.Acilis }
+        function Get-WingetYolu { 'fixture' }
+        function Assert-ResmiWinGetKaynagi {}
+        function Test-ArkaPlanAgBaglantisi { $true }
+        function Get-WinGetSabitlemeNedeni {}
+        function Get-SessizProgramKurucu { 'msix' }
+        function Get-WingetTablosu($Kaynak, [switch]$Etkilesimsiz) {
+            if (-not $test.Tara) { return }
+            foreach ($id in $surumler.Keys | Sort-Object) {
+                if (($id -eq '9WZDNCRFHVN1') -ne ($Kaynak -eq 'msstore')) { continue }
+                [pscustomobject]@{ Id=$id; Ad=$id; Kurulu='1.0'; Yeni='2.0' }
+            }
+        }
+        function Get-KuruluPaketSurumu($Yol, $Id, $Kaynak, [switch]$Etkilesimsiz, [switch]$KullaniciKapsami) {
+            if (-not $test.Tara) {
+                if (-not $Etkilesimsiz -or $KullaniciKapsami.IsPresent -ne ($Kaynak -eq 'winget') -or
+                    ($Id -eq '9WZDNCRFHVN1') -ne ($Kaynak -eq 'msstore')) { throw 'Doğrulama, kaynağı veya kullanıcı kapsamını değiştirdi.' }
+                $test.Dogrulama++
+            }
+            $surumler[$Id]
+        }
+        function Invoke-Harici($Dosya, $Arguman, [switch]$Sessiz) {
+            if (-not $Sessiz) { throw 'Kurulum sessiz çalışmadı.' }
+            $test.Kurulum++
+            if ($Arguman[2] -eq 'Test.Ertelendi') { return [int]0x8A15010A }
+            return 3010
+        }
+
+        $program = Join-Path $klasor 'ProgramGuncellemeleri'
+        $store = Join-Path $klasor 'StoreGuncellemeleri'
+        $deneme = @{ YenidenBaslat=$false }
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program -Deneme $deneme
+        if (-not $deneme.YenidenBaslat) { throw 'Program kurulumu yeniden başlatma ihtiyacını kaydetmedi.' }
+        $deneme.YenidenBaslat = $false
+        Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $store -Deneme $deneme
+        if (-not $deneme.YenidenBaslat) { throw 'Store kurulumu yeniden başlatma ihtiyacını kaydetmedi.' }
+
+        $programDosyasi = Get-GuncellemeKayitDosyalari $program 'Programlar-'
+        $storeDosyasi = Get-GuncellemeKayitDosyalari $store 'Store-'
+        $ilk = Read-GuncellemeKaydi $programDosyasi
+        if (@($ilk.Paketler | Where-Object Durum -eq 'Sürüm doğrulaması bekliyor').Count -ne 3 -or
+            ($ilk.Paketler | Where-Object Id -eq 'Test.Ertelendi').Durum -ne 'Ertelendi' -or $test.Kurulum -ne 5) {
+            throw 'Yeniden başlatma sonucu kurulum öncesi ve sonrası için doğru ayrılmadı.'
+        }
+        # Önceki Uptoday sürümünün yazdığı kaydın da uzlaştırıldığını kontrol et.
+        $eskiStore = Read-GuncellemeKaydi $storeDosyasi
+        $eskiStore.Paketler[0].Durum = 'Doğrulanamadı'
+        Save-SessizGuncellemeRaporu $eskiStore $storeDosyasi.FullName
+
+        $test.Tara = $false
+        $surumler['Test.Program'] = '2.0.0.0'
+        $surumler['Test.Yanlis'] = '3.0'
+        $surumler['Test.Ertelendi'] = '2.0'
+        $surumler['Test.Erisilemedi'] = $null
+        $surumler['9WZDNCRFHVN1'] = '2.0'
+
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        if ($test.Dogrulama -ne 0) { throw 'Aynı Windows oturumunda doğrulama denendi.' }
+
+        $test.Acilis = [DateTime]::UtcNow.AddMilliseconds(1)
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $store
+        $son = Read-GuncellemeKaydi $programDosyasi
+        $storeSon = Read-GuncellemeKaydi $storeDosyasi
+        $paketler = @{}
+        foreach ($p in $son.Paketler) { $paketler[$p.Id] = $p }
+        if ($test.Kurulum -ne 5 -or $test.Dogrulama -ne 4 -or $son.BitisUtc -ne $ilk.BitisUtc -or
+            $paketler['Test.Program'].Durum -ne 'Güncellendi' -or $paketler['Test.Program'].SonrakiSurum -ne '2.0.0.0' -or
+            $paketler['Test.Yanlis'].Durum -ne 'Doğrulanamadı' -or $paketler['Test.Ertelendi'].Durum -ne 'Ertelendi' -or
+            $paketler['Test.Erisilemedi'].Durum -ne 'Sürüm doğrulaması bekliyor' -or $storeSon.Paketler[0].Durum -ne 'Güncellendi') {
+            throw 'Yeniden başlatma sonrası sürüm doğrulaması özgün kayıtları beklenen şekilde güncellemedi.'
+        }
+
+        $gecmis = Get-GuncellemeGecmisi -MakineKlasoru $klasor -KullaniciKlasoru $klasor
+        $kurulan = @($gecmis.Gecmis | Where-Object Kurulan -gt 0)
+        if ($kurulan.Count -ne 2 -or ($kurulan.Paketler | Where-Object Kuruldu).Ad -notcontains 'Test.Program') {
+            throw 'Doğrulanan paketler geçmişte güncellenmiş olarak görünmüyor.'
+        }
+    } $klasor
+} finally {
+    foreach ($alt in 'ProgramGuncellemeleri','StoreGuncellemeleri') {
+        $dizin = Join-Path $klasor $alt
+        if (-not [IO.Directory]::Exists($dizin)) { continue }
+        foreach ($dosya in [IO.Directory]::GetFiles($dizin)) { [IO.File]::Delete($dosya) }
+        [IO.Directory]::Delete($dizin)
+    }
+    if ([IO.Directory]::Exists($klasor)) { [IO.Directory]::Delete($klasor) }
+}
+$global:LASTEXITCODE = 0
+Write-Host 'WinGet yeniden başlatma doğrulaması ve güncelleme geçmişi doğrulandı.'

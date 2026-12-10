@@ -1,4 +1,9 @@
-﻿function Get-ArkaPlanGeciciNedeni($Kod) {
+﻿function Get-WindowsAcilisZamani {
+    try { ConvertTo-GuncellemeZamani (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime -ErrorAction Stop).LastBootUpTime }
+    catch { $null }
+}
+
+function Get-ArkaPlanGeciciNedeni($Kod) {
     if ($null -eq $Kod) { return }
     $hex = if ($Kod -is [string]) { $Kod -replace '^0x','' } else { '{0:X8}' -f [int]$Kod }
     if ($hex -in '00000652','80070652','8A150102','80240009','80240016','8024001B') { return 'Kurulum' }
@@ -59,8 +64,8 @@ function Invoke-ZamanliGuncelleme {
         $sonraki -gt $son -and $sonraki -le $son.AddHours(6)
     # Görev tetiklerinin küçük başlama farkları bir tam 15 dakikalık aralığa dönüşmesin.
     if ($gecerli -and $sonraki -gt $Simdi.AddSeconds(30)) {
-        if ($Tur -ne 'Suruculer' -or $onceki.YenidenBaslat -ne $true) { return }
-        $acilis = Get-SurucuAcilisZamani
+        if ($Tur -notin 'Suruculer','Store','Programlar' -or $onceki.YenidenBaslat -ne $true) { return }
+        $acilis = Get-WindowsAcilisZamani
         if (-not $acilis -or $acilis -le $son) { return }
     }
 

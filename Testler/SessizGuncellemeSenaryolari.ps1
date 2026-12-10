@@ -3,13 +3,36 @@ $ErrorActionPreference = 'Stop'
 $modulYolu = Join-Path (Split-Path -Parent $PSScriptRoot) 'Program\Motor\UptodayMotoru.psm1'
 $modul = Import-Module $modulYolu -Force -DisableNameChecking -PassThru
 $klasor = Join-Path ([IO.Path]::GetTempPath()) ('UptodayTarama-' + [guid]::NewGuid().ToString('N'))
+$kok = $klasor
+$klasor = Join-Path $kok 'GuncellemeTaramasi'
 try {
     & $modul {
         param($klasor)
         $dosya = Join-Path $klasor 'SonTarama.json'
+        $profil = Split-Path -Parent $klasor
         function Read-TestRaporu { [IO.File]::ReadAllText($dosya) | ConvertFrom-Json }
 
+        $oncekiBaslangic = [DateTime]::UtcNow.AddDays(-1)
+        $oncekiKaynaklar = [ordered]@{}
+        foreach ($id in 'Windows','Store','Suruculer','Programlar') {
+            $oncekiKaynaklar[$id] = @{
+                Durum='Güncelleme bulundu'; BitisUtc=$oncekiBaslangic.AddSeconds(10).ToString('o')
+                Adaylar=@(@{ Ad="Önceki $id adayı" })
+            }
+        }
+        [void][IO.Directory]::CreateDirectory($klasor)
+        Save-SessizGuncellemeRaporu @{
+            Bicim=1; BaslangicUtc=$oncekiBaslangic.ToString('o'); Kaynaklar=$oncekiKaynaklar
+        } $dosya
+
         function New-WuOturumu {
+            if ((Read-TestRaporu).Kaynaklar.Windows.Durum -eq 'Taranıyor') {
+                $araGecmis = Get-GuncellemeGecmisi -MakineKlasoru $profil -KullaniciKlasoru $profil
+                $eskiTaramalar = @($araGecmis.Gecmis | Where-Object { $_.BasariliTarama -and $_.ZamanUtc -lt [DateTime]::UtcNow.AddHours(-1) })
+                if ($eskiTaramalar.Count -ne 4 -or ($eskiTaramalar | Where-Object Kaynak -eq 'Store').Paketler[0].Ad -ne 'Önceki Store adayı') {
+                    throw 'Yeni tarama yarımken önceki başarılı taramalar ve adayları görünmüyor.'
+                }
+            }
             $arayici = [pscustomobject]@{ CanAutomaticallyUpgradeService = $true }
             $arayici | Add-Member ScriptMethod Search {
                 param($sorgu)
@@ -58,14 +81,23 @@ try {
             $rapor.Kaynaklar.Programlar.Adaylar[0].Yeni -ne '1.1') {
             throw 'Dört kaynak birbirinden bağımsız raporlanmadı.'
         }
+        $gecmis = Get-GuncellemeGecmisi -MakineKlasoru $profil -KullaniciKlasoru $profil
+        $storeOzeti = $gecmis.Kaynaklar | Where-Object Ad -eq 'Microsoft Store'
+        $storeBasarili = $gecmis.Gecmis | Where-Object { $_.Kaynak -eq 'Store' -and $_.BasariliTarama }
+        if ($gecmis.Okunamayan -ne 0 -or $storeOzeti.Durum -ne 'Doğrulanamadı' -or
+            $storeOzeti.SonBasarili -ne $storeBasarili.Tarih -or $storeBasarili.Paketler[0].Ad -ne 'Önceki Store adayı' -or
+            @($gecmis.Gecmis | Where-Object BasariliTarama).Count -ne 4 -or $gecmis.Gecmis.Count -ne 5) {
+            throw 'Bir kaynak başarısız olunca son başarısı kayboldu veya taramalar geçmişte yinelendi.'
+        }
         $onceki = [IO.File]::ReadAllText($dosya)
         $kilit = [IO.File]::Open((Join-Path $klasor 'Tarama.lock'), 'Open', 'ReadWrite', 'None')
         try { Invoke-SessizGuncellemeTaramasi -RaporKlasoru $klasor } finally { $kilit.Dispose() }
         if ([IO.File]::ReadAllText($dosya) -ne $onceki) { throw 'İkinci tarama raporu değiştirdi.' }
     } $klasor
 } finally {
-    foreach ($ad in 'SonTarama.json','Tarama.lock') { [IO.File]::Delete((Join-Path $klasor $ad)) }
+    foreach ($ad in 'SonTarama.json','SonBasariliTarama.json','Tarama.lock') { [IO.File]::Delete((Join-Path $klasor $ad)) }
     if ([IO.Directory]::Exists($klasor)) { [IO.Directory]::Delete($klasor) }
+    if ([IO.Directory]::Exists($kok)) { [IO.Directory]::Delete($kok) }
 }
 $global:LASTEXITCODE = 0
 Write-Host 'Sessiz tarama: kurulum yapmayan sorgular, dört ayrı sonuç, kaynak hatası ve tarama kilidi doğrulandı.'

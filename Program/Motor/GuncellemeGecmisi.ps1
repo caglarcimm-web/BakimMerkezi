@@ -171,13 +171,22 @@ function Get-GuncellemeGecmisi {
                 $kl = Get-Item -LiteralPath $klasor -ErrorAction SilentlyContinue
                 if ($kl -and ($kl.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Tarama klasörü bağlantı içeriyor.' }
             }
-            $dosya = Get-Item -LiteralPath (Join-Path $KullaniciKlasoru 'GuncellemeTaramasi\SonTarama.json') -ErrorAction SilentlyContinue
-            if ($dosya) {
-                $tarama = Read-GuncellemeKaydi $dosya
+            $taramaDizini = Join-Path $KullaniciKlasoru 'GuncellemeTaramasi'
+            $gorulen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($dosyaAdi in 'SonTarama.json','SonBasariliTarama.json') {
+                $dosya = Get-Item -LiteralPath (Join-Path $taramaDizini $dosyaAdi) -ErrorAction SilentlyContinue
+                if (-not $dosya) { continue }
+                try { $tarama = Read-GuncellemeKaydi $dosya } catch { $okunamayan++; continue }
                 foreach ($id in $adlar.Keys) {
                     $r = $tarama.Kaynaklar.$id
-                    if (-not $r -or -not $r.Durum) { $okunamayan++; continue }
+                    if (-not $r) {
+                        if ($dosyaAdi -eq 'SonTarama.json') { $okunamayan++ }
+                        continue
+                    }
                     if ($r.Durum -eq 'Bekliyor') { continue }
+                    $baslangic = if ($r.BaslangicUtc) { $r.BaslangicUtc } else { $tarama.BaslangicUtc }
+                    $basarili = Get-BasariliTaramaZamani $r $baslangic
+                    if ($dosyaAdi -eq 'SonBasariliTarama.json' -and -not $basarili) { $okunamayan++; continue }
                     try {
                         $paketler = @(foreach ($p in $r.Adaylar) {
                             if ($p.Ad) {
@@ -187,8 +196,14 @@ function Get-GuncellemeGecmisi {
                                 }
                             }
                         })
-                        $kayit = [pscustomobject]@{ BaslangicUtc=$tarama.BaslangicUtc; BitisUtc=$r.BitisUtc; Durum=$r.Durum; Neden=$r.Neden; Kapsam=$r.Kapsam; SonrakiDenemeUtc=$r.SonrakiDenemeUtc; Paketler=$paketler }
-                        $kayitlar.Add((ConvertTo-GuncellemeOlayi "Tarama-$id" $id 'Otomatik tarama' $kayit))
+                        $kayit = [pscustomobject]@{ BaslangicUtc=$baslangic; BitisUtc=$r.BitisUtc; Durum=$r.Durum; Neden=$r.Neden; Kapsam=$r.Kapsam; SonrakiDenemeUtc=$r.SonrakiDenemeUtc; Paketler=$paketler }
+                        $anahtar = "Tarama-$id-" + (ConvertTo-GuncellemeZamani $baslangic).Ticks
+                        $olay = ConvertTo-GuncellemeOlayi $anahtar $id 'Otomatik tarama' $kayit
+                        $olay.Anahtar += "-$($olay.ZamanUtc.Ticks)"
+                        if ($gorulen.Add($olay.Anahtar)) {
+                            $olay | Add-Member -NotePropertyName BasariliTarama -NotePropertyValue ([bool]$basarili)
+                            $kayitlar.Add($olay)
+                        }
                     } catch { $okunamayan++ }
                 }
             }
@@ -201,19 +216,21 @@ function Get-GuncellemeGecmisi {
     $ozet = @(foreach ($id in $adlar.Keys) {
         $onceki = @($gecmis | Where-Object Kaynak -eq $id)
         $son = $onceki | Select-Object -First 1
+        $sonBasarili = $onceki | Where-Object BasariliTarama | Select-Object -First 1
         $sonKurulum = $onceki | Where-Object Kurulan -gt 0 | Select-Object -First 1
         $durum = if ($son) { $son.Durum }
             elseif ($KullaniciKayitlariniGizle -and $id -in 'Store','Programlar') { 'Bu oturumun kayıtları gösterilemiyor' }
             else { 'Henüz kayıt yok' }
         [pscustomobject]@{
             Ad=$adlar[$id]; Tarih=if ($son) { $son.Tarih } else { '—' }; Durum=$durum
+            SonBasarili=if ($sonBasarili) { $sonBasarili.Tarih } else { '—' }
             Kurulum=if ($sonKurulum) { "$($sonKurulum.Kurulan) paket · $($sonKurulum.Tarih)" } else { '—' }
         }
     })
 
     # Geçmişteki bir gereksinim yeni bir Windows oturumunda hâlâ bekliyormuş gibi gösterilmez.
     $sonIstek = $gecmis | Where-Object YenidenBaslat | Select-Object -First 1
-    $acilis = try { ConvertTo-GuncellemeZamani (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime -ErrorAction Stop).LastBootUpTime } catch { $null }
+    $acilis = Get-WindowsAcilisZamani
     $windows = try {
         if (Test-YenidenBaslatmaBekliyor) { $true } else { [bool](Test-WindowsYamaYenidenBaslatma) }
     } catch { $null }
