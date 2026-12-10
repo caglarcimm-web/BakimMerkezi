@@ -140,8 +140,30 @@ function Send-BakimOzeti($Sonuc) {
     } catch { return $false }
 }
 
+function Open-DonanimGeriBildirimKaydi {
+    [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Uptoday\DonanimGeriBildirim')
+}
+
+function Test-EskiDonanimGonderimi([string]$Imza, [datetime]$Simdi) {
+    $kullaniciKoku = try { Get-UptodayUserHistoryFolder } catch { $null }
+    foreach ($klasor in @((Get-VeriKlasoru), $kullaniciKoku)) {
+        if (-not $klasor) { continue }
+        try {
+            $dosya = Get-Item -LiteralPath (Join-Path $klasor 'DonanimGeriBildirim.json') -Force -ErrorAction Stop
+            if ($dosya -isnot [IO.FileInfo] -or $dosya.Length -gt 8KB -or
+                ($dosya.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            $kayit = Get-Content -LiteralPath $dosya.FullName -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $zaman = ($kayit.Tarih -as [datetimeoffset]).UtcDateTime
+            if ($kayit.Surum -ceq $script:Surum -and $kayit.Imza -ceq $Imza -and
+                $zaman -and $zaman -ge $Simdi.AddDays(-7) -and $zaman -le $Simdi) { return $true }
+        } catch {}
+    }
+    return $false
+}
+
 function Send-DonanimGeriBildirimi {
     param($Aygitlar)
+    $kilit = $null; $anahtar = $null; $sahip = $false
     try {
         if ($env:GITHUB_ACTIONS -eq 'true' -or -not (Get-BakimAyarlari).GeriBildirimIzni) { return }
         if (-not $PSBoundParameters.ContainsKey('Aygitlar')) {
@@ -151,14 +173,27 @@ function Send-DonanimGeriBildirimi {
             Sort-Object Neden,Kimlik -Unique | Select-Object -First 20)
         if (-not $adaylar.Count) { return }
 
-        $klasor = if ($script:SaltOkunur) { Get-UptodayUserHistoryFolder -Olustur } else { Get-VeriKlasoru }
-        $yol = Join-Path $klasor 'DonanimGeriBildirim.json'
+        $kimlik = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $kilit = Open-TekKopyaKilidi "Global\Uptoday.DonanimGeriBildirim.$($kimlik.Value)" -Kullanici $kimlik
+        try { $sahip = $kilit.WaitOne(0) } catch [Threading.AbandonedMutexException] { $sahip = $true }
+        if (-not $sahip) { return }
+
+        $anahtar = Open-DonanimGeriBildirimKaydi
         $simdi = [datetime]::UtcNow
-        $kayit = try { Get-Content -LiteralPath $yol -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $null }
-        $zaman = ($kayit.Tarih -as [datetimeoffset]).UtcDateTime
+        $gecmis = $anahtar.GetValue('Gonderimler')
+        $kayitlar = @(if ($gecmis -is [string] -and $gecmis.Length -le 16KB) {
+            try { ($gecmis | ConvertFrom-Json -ErrorAction Stop).Kayitlar } catch {}
+        })
+        $gecerli = @(foreach ($kayit in $kayitlar) {
+            $zaman = ($kayit.Tarih -as [datetimeoffset]).UtcDateTime
+            if ($kayit.Surum -ceq $script:Surum -and $kayit.Ozet -cmatch '\A[A-F0-9]{64}\z' -and
+                $zaman -and $zaman -ge $simdi.AddDays(-7) -and $zaman -le $simdi) { $kayit }
+        })
         $imza = @($adaylar | ForEach-Object { "$($_.Neden):$($_.Kimlik)" }) -join ';'
-        if ($kayit.Surum -ceq $script:Surum -and $kayit.Imza -ceq $imza -and $zaman -and
-            $zaman -ge $simdi.AddDays(-7) -and $zaman -le $simdi) { return }
+        $akis = [IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($imza))
+        try { $ozet = (Get-FileHash -InputStream $akis -Algorithm SHA256 -ErrorAction Stop).Hash }
+        finally { $akis.Dispose() }
+        if ($ozet -cin @($gecerli.Ozet) -or (Test-EskiDonanimGonderimi $imza $simdi)) { return }
 
         $id = [guid]::NewGuid().ToString('N')
         $timestamp = $simdi.ToString('o')
@@ -174,11 +209,17 @@ function Send-DonanimGeriBildirimi {
         $header = @{event_id=$id;dsn=$script:HataDsn;sent_at=$timestamp} | ConvertTo-Json -Compress
         $item = @{type='event';length=[Text.Encoding]::UTF8.GetByteCount($payload)} | ConvertTo-Json -Compress
         if (Send-SentryZarfi (@($header,$item,$payload,'') -join [char]10)) {
-            Save-SessizGuncellemeRaporu @{Surum=$script:Surum; Imza=$imza; Tarih=$timestamp} $yol
+            $kayit = @{Surum=$script:Surum; Ozet=$ozet; Tarih=[datetime]::UtcNow.ToString('o')}
+            $son = @($kayit) + @($gecerli | Select-Object -First 31)
+            $anahtar.SetValue('Gonderimler', (@{Kayitlar=$son} | ConvertTo-Json -Depth 4 -Compress), [Microsoft.Win32.RegistryValueKind]::String)
         }
     } catch {
         # Geri bildirim hatası taramayı veya bakımı başarısız saydırmaz.
         return
+    } finally {
+        if ($anahtar) { $anahtar.Dispose() }
+        if ($sahip) { $kilit.ReleaseMutex() }
+        if ($kilit) { $kilit.Dispose() }
     }
 }
 

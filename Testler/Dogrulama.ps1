@@ -457,7 +457,15 @@ $donanimBildirimTest = Join-Path ([IO.Path]::GetTempPath()) ('UptodayHardwareFee
 try {
     & (Get-Module UptodayMotoru) {
         param($dir)
-        $fixture = @{ Izin=$false; Basarili=$false; Zarf=@() }
+        $fixture = @{ Izin=$false; Basarili=$false; Zarf=@(); Kayit=$null }
+        $eskiSaltOkunur = $script:SaltOkunur
+        function Open-DonanimGeriBildirimKaydi {
+            $anahtar = [pscustomobject]@{Fixture=$fixture}
+            $anahtar | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($Name) $this.Fixture.Kayit }
+            $anahtar | Add-Member -MemberType ScriptMethod -Name SetValue -Value { param($Name,$Value,$Kind) $this.Fixture.Kayit=$Value }
+            $anahtar | Add-Member -MemberType ScriptMethod -Name Dispose -Value {}
+            $anahtar
+        }
         function Get-BakimAyarlari { [pscustomobject]@{ GeriBildirimIzni=$fixture.Izin } }
         function Get-VeriKlasoru { $dir }
         function Get-UptodayUserHistoryFolder { param([switch]$Olustur) $dir }
@@ -481,14 +489,28 @@ try {
             $fixture.Izin=$false
             Send-DonanimGeriBildirimi $aygitlar
             $yol=Join-Path $dir 'DonanimGeriBildirim.json'
-            if ($fixture.Zarf.Count -or (Test-Path -LiteralPath $yol)) { throw 'Hardware feedback ignored CI suppression or the user preference.' }
+            if ($fixture.Zarf.Count -or $fixture.Kayit) { throw 'Hardware feedback ignored CI suppression or the user preference.' }
             $fixture.Izin=$true
+            $script:SaltOkunur=$true
             Send-DonanimGeriBildirimi $aygitlar
-            if ($fixture.Zarf.Count -ne 1 -or (Test-Path -LiteralPath $yol)) { throw 'A failed upload was marked as delivered.' }
+            if ($fixture.Zarf.Count -ne 1 -or $fixture.Kayit) { throw 'A failed upload was marked as delivered.' }
             $fixture.Basarili=$true
             Send-DonanimGeriBildirimi $aygitlar
+            $script:SaltOkunur=$false
             Send-DonanimGeriBildirimi $aygitlar
-            if ($fixture.Zarf.Count -ne 2 -or -not (Test-Path -LiteralPath $yol)) { throw 'A successful hardware report was not deduplicated.' }
+            if ($fixture.Zarf.Count -ne 2 -or -not $fixture.Kayit) { throw 'Maintenance did not honor standard scan delivery history.' }
+            $farkli = @([pscustomobject]@{InstanceId='PCI\VEN_10DE&DEV_5678\MISSING';ConfigManagerErrorCode=28})
+            Send-DonanimGeriBildirimi $farkli
+            $script:SaltOkunur=$true
+            Send-DonanimGeriBildirimi $farkli
+            Send-DonanimGeriBildirimi $aygitlar
+            if ($fixture.Zarf.Count -ne 3) { throw 'The scan did not honor recent deliveries after a different report.' }
+            $fixture.Zarf = @($fixture.Zarf[1])
+            $fixture.Kayit=$null
+            $imza = @((Get-DonanimGeriBildirimAdaylari $aygitlar | Sort-Object Neden,Kimlik -Unique) | ForEach-Object { "$($_.Neden):$($_.Kimlik)" }) -join ';'
+            Save-SessizGuncellemeRaporu @{Surum=$script:Surum; Imza=$imza; Tarih=[datetime]::UtcNow.ToString('o')} $yol
+            Send-DonanimGeriBildirimi $aygitlar
+            if ($fixture.Zarf.Count -ne 1) { throw 'A previously delivered legacy report was sent again.' }
             $lines=$fixture.Zarf[-1] -split [char]10
             $item=$lines[1] | ConvertFrom-Json
             $event=$lines[2] | ConvertFrom-Json
@@ -499,13 +521,13 @@ try {
                 $lines[2] -match 'SERIAL|PRIVATE|BUILTIN|VIRTUAL|DISABLED|bilgisayar') {
                 throw 'Hardware feedback contained incorrect classifications or fields outside the model identity.'
             }
-        } finally { $env:GITHUB_ACTIONS=$ci }
+        } finally { $env:GITHUB_ACTIONS=$ci; $script:SaltOkunur=$eskiSaltOkunur }
     } $donanimBildirimTest
 } finally {
     [IO.File]::Delete((Join-Path $donanimBildirimTest 'DonanimGeriBildirim.json'))
     [IO.Directory]::Delete($donanimBildirimTest)
 }
-Write-Host 'Hardware feedback: consent, CI suppression, model-only IDs, failed send retry and duplicate suppression passed.'
+Write-Host 'Hardware feedback: consent, CI suppression, model-only IDs, failed send retry, shared normal/elevated history and legacy duplicate suppression passed.'
 $ozetTest = Join-Path ([IO.Path]::GetTempPath()) ('UptodayOverview-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($ozetTest)
 try {
