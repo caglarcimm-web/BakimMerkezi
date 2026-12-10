@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 5.7.16
+﻿UPTODAY - Sürüm 5.7.17
 ====================================
 
 Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
