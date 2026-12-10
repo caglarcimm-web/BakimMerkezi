@@ -453,6 +453,7 @@ function Start-DonanimTarama {
         $liste = @(Get-DonanimAyrintilari)
         if (-not ($liste | Where-Object { $_.Durum -eq 'Tamam' })) { throw (Get-UptodayText 'Donanım sorguları sonuç vermedi.' 'Hardware queries returned no results.') }
         $Sync.Sonuc = Save-DonanimKaydi $liste
+        Send-DonanimGeriBildirimi
     } -Bitince {
         Set-DonanimTablosu $Sync.Sonuc.Liste
         $UI.DonanimOzet.Text += (Get-UptodayText ' Son tarama: ' ' Last scan: ') + ([datetime]::Parse($Sync.Sonuc.Tarih)).ToString('dd.MM.yyyy HH:mm')

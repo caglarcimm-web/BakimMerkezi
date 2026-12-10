@@ -119,20 +119,67 @@ function New-BakimOzeti {
     "$header`n$item`n$payload`n"
 }
 
-function Send-BakimOzeti {
-    param($Sonuc)
+function Send-SentryZarfi([string]$Zarf) {
     try {
-        if (-not (Get-BakimAyarlari).GeriBildirimIzni) { return $false }
         Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
         $handler = New-Object System.Net.Http.HttpClientHandler
         $handler.AllowAutoRedirect = $false; $handler.UseCookies = $false
         $http = New-Object System.Net.Http.HttpClient($handler)
         $http.Timeout = [timespan]::FromSeconds(10)
-        $content = New-Object System.Net.Http.StringContent((New-BakimOzeti $Sonuc),[Text.Encoding]::UTF8,'application/x-sentry-envelope')
+        $content = New-Object System.Net.Http.StringContent($Zarf,[Text.Encoding]::UTF8,'application/x-sentry-envelope')
         # Otomatik bakımda süreç hemen kapanır; gönderimin bitmesini bekle (en çok 10 sn)
         try { $r = $http.PostAsync($script:HataEndpoint,$content).GetAwaiter().GetResult(); try { return [bool]$r.IsSuccessStatusCode } finally { $r.Dispose() } }
         finally { $content.Dispose(); $http.Dispose() }
     } catch { return $false }
+}
+
+function Send-BakimOzeti($Sonuc) {
+    try {
+        if (-not (Get-BakimAyarlari).GeriBildirimIzni) { return $false }
+        return (Send-SentryZarfi (New-BakimOzeti $Sonuc))
+    } catch { return $false }
+}
+
+function Send-DonanimGeriBildirimi {
+    param($Aygitlar)
+    try {
+        if ($env:GITHUB_ACTIONS -eq 'true' -or -not (Get-BakimAyarlari).GeriBildirimIzni) { return }
+        if (-not $PSBoundParameters.ContainsKey('Aygitlar')) {
+            $Aygitlar = Get-PnpDevice -PresentOnly -ErrorAction Stop
+        }
+        $adaylar = @(Get-DonanimGeriBildirimAdaylari $Aygitlar |
+            Sort-Object Neden,Kimlik -Unique | Select-Object -First 20)
+        if (-not $adaylar.Count) { return }
+
+        $klasor = if ($script:SaltOkunur) { Get-UptodayUserHistoryFolder -Olustur } else { Get-VeriKlasoru }
+        $yol = Join-Path $klasor 'DonanimGeriBildirim.json'
+        $simdi = [datetime]::UtcNow
+        $kayit = try { Get-Content -LiteralPath $yol -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+        $zaman = ($kayit.Tarih -as [datetimeoffset]).UtcDateTime
+        $imza = @($adaylar | ForEach-Object { "$($_.Neden):$($_.Kimlik)" }) -join ';'
+        if ($kayit.Surum -ceq $script:Surum -and $kayit.Imza -ceq $imza -and $zaman -and
+            $zaman -ge $simdi.AddDays(-7) -and $zaman -le $simdi) { return }
+
+        $id = [guid]::NewGuid().ToString('N')
+        $timestamp = $simdi.ToString('o')
+        $olay = @{
+            event_id=$id; timestamp=$timestamp; platform='other'; level='info'; release="Uptoday@$script:Surum"
+            message='Uptoday: Donanım eşleştirme geri bildirimi'
+            tags=@{tur='donanim_eslestirme'}
+            fingerprint=@('Uptoday','donanim_eslestirme')
+            extra=@{aygitlar=$adaylar}
+            user=@{ip_address=$null}
+        }
+        $payload = $olay | ConvertTo-Json -Depth 5 -Compress
+        $header = @{event_id=$id;dsn=$script:HataDsn;sent_at=$timestamp} | ConvertTo-Json -Compress
+        $item = @{type='event';length=[Text.Encoding]::UTF8.GetByteCount($payload)} | ConvertTo-Json -Compress
+        if (Send-SentryZarfi (@($header,$item,$payload,'') -join [char]10)) {
+            Save-SessizGuncellemeRaporu @{Surum=$script:Surum; Imza=$imza; Tarih=$timestamp} $yol
+        }
+    } catch {
+        # Geri bildirim hatası taramayı veya bakımı başarısız saydırmaz.
+        return
+    }
 }
 
 function Send-HataRaporu {

@@ -144,7 +144,9 @@ function Invoke-SurucuKontrolu {
 
     $uretici = Get-SurucuUreticisi
     try {
-        $sorunlu = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Status -eq 'Error' })
+        $aygitlar = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
+        $sorunlu = @($aygitlar | Where-Object { $_.Status -eq 'Error' })
+        Send-DonanimGeriBildirimi -Aygitlar $aygitlar
         foreach ($a in $sorunlu) {
             $ad = if ($a.FriendlyName) { $a.FriendlyName } else { 'Adı bilinmeyen aygıt' }
             $kod = [int]$a.ConfigManagerErrorCode

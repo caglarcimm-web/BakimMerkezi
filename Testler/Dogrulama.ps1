@@ -452,6 +452,60 @@ try {
     [IO.Directory]::Delete($inventoryTest)
 }
 Write-Host 'Hardware inventory persistence passed.'
+$donanimBildirimTest = Join-Path ([IO.Path]::GetTempPath()) ('UptodayHardwareFeedback-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($donanimBildirimTest)
+try {
+    & (Get-Module UptodayMotoru) {
+        param($dir)
+        $fixture = @{ Izin=$false; Basarili=$false; Zarf=@() }
+        function Get-BakimAyarlari { [pscustomobject]@{ GeriBildirimIzni=$fixture.Izin } }
+        function Get-VeriKlasoru { $dir }
+        function Get-UptodayUserHistoryFolder { param([switch]$Olustur) $dir }
+        function Send-SentryZarfi($Zarf) { $fixture.Zarf += $Zarf; $fixture.Basarili }
+        $aygitlar = @(
+            [pscustomobject]@{InstanceId='PCI\VEN_10DE&DEV_1234&SUBSYS_01234567&REV_A1\DEVICE-SERIAL';ConfigManagerErrorCode=28}
+            [pscustomobject]@{InstanceId='PCI\VEN_10DE&DEV_1234&SUBSYS_01234567&REV_A1\OTHER-SERIAL';ConfigManagerErrorCode=28}
+            [pscustomobject]@{InstanceId='USB\VID_ABCD&PID_1234\PRIVATE-USB';ConfigManagerErrorCode=0;FriendlyName='PRIVATE-NAME'}
+            [pscustomobject]@{InstanceId='PCI\VEN_10DE&DEV_4321\KNOWN';ConfigManagerErrorCode=0}
+            [pscustomobject]@{InstanceId='USB\VID_0000&PID_1234\FAILED';ConfigManagerErrorCode=28}
+            [pscustomobject]@{InstanceId='USB\VID_ABCD&PID_5678\DISABLED';ConfigManagerErrorCode=22}
+            [pscustomobject]@{InstanceId='ACPI\PNP0C0E\BUILTIN';ConfigManagerErrorCode=0}
+            [pscustomobject]@{InstanceId='ROOT\ACME0000\VIRTUAL';ConfigManagerErrorCode=28}
+        )
+        $ci = $env:GITHUB_ACTIONS
+        try {
+            $env:GITHUB_ACTIONS = 'true'
+            $fixture.Izin=$true
+            Send-DonanimGeriBildirimi $aygitlar
+            $env:GITHUB_ACTIONS = $null
+            $fixture.Izin=$false
+            Send-DonanimGeriBildirimi $aygitlar
+            $yol=Join-Path $dir 'DonanimGeriBildirim.json'
+            if ($fixture.Zarf.Count -or (Test-Path -LiteralPath $yol)) { throw 'Hardware feedback ignored CI suppression or the user preference.' }
+            $fixture.Izin=$true
+            Send-DonanimGeriBildirimi $aygitlar
+            if ($fixture.Zarf.Count -ne 1 -or (Test-Path -LiteralPath $yol)) { throw 'A failed upload was marked as delivered.' }
+            $fixture.Basarili=$true
+            Send-DonanimGeriBildirimi $aygitlar
+            Send-DonanimGeriBildirimi $aygitlar
+            if ($fixture.Zarf.Count -ne 2 -or -not (Test-Path -LiteralPath $yol)) { throw 'A successful hardware report was not deduplicated.' }
+            $lines=$fixture.Zarf[-1] -split [char]10
+            $item=$lines[1] | ConvertFrom-Json
+            $event=$lines[2] | ConvertFrom-Json
+            $devices=@($event.extra.aygitlar)
+            if ($item.length -ne [Text.Encoding]::UTF8.GetByteCount($lines[2]) -or $event.tags.tur -ne 'donanim_eslestirme' -or
+                $devices.Count -ne 2 -or $devices[0].Neden -ne 'SurucuEksik' -or $devices[1].Neden -ne 'UreticiEslesmiyor' -or
+                'PCI\VEN_10DE&DEV_1234&SUBSYS_01234567&REV_A1' -cnotin $devices.Kimlik -or 'USB\VID_ABCD&PID_1234' -cnotin $devices.Kimlik -or
+                $lines[2] -match 'SERIAL|PRIVATE|BUILTIN|VIRTUAL|DISABLED|bilgisayar') {
+                throw 'Hardware feedback contained incorrect classifications or fields outside the model identity.'
+            }
+        } finally { $env:GITHUB_ACTIONS=$ci }
+    } $donanimBildirimTest
+} finally {
+    [IO.File]::Delete((Join-Path $donanimBildirimTest 'DonanimGeriBildirim.json'))
+    [IO.Directory]::Delete($donanimBildirimTest)
+}
+Write-Host 'Hardware feedback: consent, CI suppression, model-only IDs, failed send retry and duplicate suppression passed.'
 $ozetTest = Join-Path ([IO.Path]::GetTempPath()) ('UptodayOverview-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($ozetTest)
 try {

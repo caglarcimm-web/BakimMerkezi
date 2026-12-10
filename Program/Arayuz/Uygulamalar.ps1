@@ -191,6 +191,7 @@ function Start-SurucuTarama {
         $Sync.SurucuHatasi = $null; $Sync.SurucuListesi = $null
         $baslangic = [DateTime]::UtcNow
         try { $Sync.SurucuListesi = @(Get-IstegeBagliSuruculer) } catch { $Sync.SurucuHatasi = $_.Exception.Message }
+        Send-DonanimGeriBildirimi
         $paketler = @(foreach ($s in $Sync.SurucuListesi) {
             [pscustomobject]@{ Ad=$s.Ad; Kurulu=$s.Kurulu; Yeni=$s.Yeni; Durum='Güncelleme adayı'; Neden=$s.Karsilastirma }
         })

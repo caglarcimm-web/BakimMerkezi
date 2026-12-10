@@ -82,7 +82,7 @@
   "Haftalık bakım her zaman tam bakımdır. Bilgisayar o saatte kapalıysa ilk açılışta yapılır; yalnızca yönetici hesabı oturum açıkken çalışır.": "Weekly maintenance always runs every step. If your PC is off at the scheduled time, it runs at the next startup when an administrator is signed in.",
   "Haftalık bakım saati (SS:DD)": "Weekly maintenance time (HH:MM)",
   "Haftalık otomatik bakım": "Automatic weekly maintenance",
-  "Hata ve bakım sonuçlarından kısa bir özet gönderilir; dosyalarınızın içeriği gönderilmez.": "Uptoday sends a brief summary of errors and maintenance results. Your file contents stay on this PC.",
+  "Kısa hata ve bakım özetleri ile eşleşmeyen aygıtların model kimlikleri gönderilir. Donanım geri bildirimi seri numarası veya dosya içeriği içermez.": "Uptoday sends brief error and maintenance summaries and model IDs for unmatched devices. Hardware feedback contains no serial numbers or file contents.",
   "Hatalı aygıtları ve eski ekran kartı sürücülerini bildirir (bir şey kurmaz).": "Reports devices with errors and outdated graphics drivers without installing anything.",
   "Henüz bakım başlatılmadı.": "Maintenance has not started yet.",
   "Henüz çözümlenmedi. Büyük bir sürücü bir iki dakika sürebilir.": "This drive has not been analyzed yet. Larger drives may take a minute or two.",
