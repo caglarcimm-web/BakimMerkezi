@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $kok = Split-Path -Parent $PSScriptRoot
 $program = Join-Path $kok 'Program'
 Import-Module (Join-Path $program 'Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
+& (Get-Module UptodayMotoru) { $script:UptodayLanguage = 'tr' }
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 [xml]$xaml = [IO.File]::ReadAllText((Join-Path $program 'Arayuz\AnaPencere.xaml'),[Text.Encoding]::UTF8)
 $Pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
@@ -20,12 +21,13 @@ $asts = foreach ($file in $uiScripts) {
     $ast
 }
 $functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','New-DurumSatiri','Update-GenelBakis','Set-GuncellemeGecmisPaneli','Show-GuncellemeGecmisAyrintisi','Start-GuncellemeGecmisi','Get-OneriEylemi','Get-GunAdi','Add-LogSatiri','Show-MesajNesnesi','Show-Sayfa','Show-AltSayfa','Set-BaslangicKalintilari','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Complete-Bakim','Show-BakimSonucKarti','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-BaslangicTablosu','Set-GereksizTablosu','Update-GereksizSecim','Set-AramaTablosu','Start-ProgramArama','Update-KalintiTasimaSecimi','Get-SeciliArama','Start-KalintiTasima','Set-Mesgul','Update-KalintiSilDugmesi','Set-DonanimTablosu','Restore-DonanimTablosu','Start-DonanimTarama','Start-BaslangicKalintiSilme','Start-BaslangicKalintiTumu','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Open-SonRapor','Update-DiskSurucuListesi','Start-DiskCozumleme','Set-DiskSonucu','Set-DiskDosyaTablosu','Show-DiskKlasoru','Enter-DiskKlasoru','Update-DiskSecim','Start-DiskTasima','Complete-DiskTasima','Set-SeciliBaslangic'
+$functions += 'Get-UptodayUiStatus'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
-foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri','$script:SayfaMenusu','$script:DiskKlasorNotlari') {
+foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$script:IslemDugmeleri','$script:SayfaMenusu','$script:DiskKlasorNotlari','$script:UptodayUiTextEnglish') {
     $assignment = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $assignment) { throw "Assignment missing: $name" }
     . ([scriptblock]::Create($assignment.Extent.Text))
@@ -122,6 +124,16 @@ try {
     Assert-Test ($UI.GuncellemeGecmisSecim.SelectedItem.Anahtar -eq 'win') 'Refreshing history lost the selected event.'
     Set-GuncellemeGecmisPaneli ([pscustomobject]@{ Kaynaklar=$ozet; Gecmis=@(); YenidenBaslat='Doğrulanamadı' })
     Assert-Test (-not $UI.GuncellemeGecmisSecim.IsEnabled -and $UI.GuncellemeYenidenBaslat.Text -match 'doğrulanamadı') 'Empty or unknown reboot state was not handled.'
+    try {
+        & (Get-Module UptodayMotoru) { $script:UptodayLanguage = 'en' }
+        Set-GuncellemeGecmisPaneli $gecmis
+        Assert-Test ($UI.GuncellemeKaynakGrid.Items[2].Ad -eq 'Drivers' -and $UI.GuncellemeYenidenBaslat.Text -match 'required' -and
+            $UI.GuncellemePaketGrid.Items[0].Durum -eq 'Skipped' -and $UI.GuncellemePaketGrid.Items[0].Surum -eq '1.0 → Target 2.0') 'English update history projection failed.'
+        Assert-Test ($paket.Durum -eq 'Atlandı' -and $islem.Islem -eq 'Arka plan kurulumu' -and $ozet[2].Ad -eq 'Sürücüler') 'Localizing the history changed the underlying data.'
+        Assert-Test ((Get-UptodayUiStatus 'Ağ bağlantısı yok. (0x8A150109)') -eq 'No network connection. (0x8A150109)') 'The localized update reason lost its error code.'
+    } finally {
+        & (Get-Module UptodayMotoru) { $script:UptodayLanguage = 'tr' }
+    }
     $workArea = [System.Windows.Rect]::new(0,0,1280,720)
     $placement = Get-GuvenliPencereKonumu @{Left=900;Top=600;Width=1100;Height=700;Maximized=$true} $workArea 960 600
     Assert-Test ($placement.Left -eq 180 -and $placement.Top -eq 20 -and $placement.Maximized) 'Saved window was not clamped to usable area.'
@@ -424,6 +436,20 @@ try {
     Assert-Test ($UI.BtnGereksizKaldir.IsEnabled) 'Windows removal disabled with selection.'
     $script:GereksizTablosu.Rows[0]['Sec']=$false
     Assert-Test (-not $UI.BtnGereksizKaldir.IsEnabled) 'Windows removal enabled after deselection.'
+    try {
+        & (Get-Module UptodayMotoru) { $script:UptodayLanguage = 'en' }
+        Set-BaslangicTablosu $startupRows
+        $script:BaslangicTablosu.Rows[0]['Sec']=$true
+        Set-SeciliBaslangic $false
+        Assert-Test ($script:BaslangicTablosu.Rows[0]['Durum'] -eq 'On' -and $script:TestOnayMetni -match 'Disable them at startup') 'English startup labels changed selection behavior.'
+        Set-GereksizTablosu @([pscustomobject]@{Ad='Kişiler';Oneri='Önerilir';Aciklama='Eski kişi listesi uygulaması.';Paket='Test';Pfn='Test';GeriYuklenebilir=$false})
+        $englishRemoval = $script:GereksizTablosu.Rows[0]
+        Assert-Test ($englishRemoval['Ad'] -eq 'People' -and $englishRemoval['KayitAdi'] -eq 'Kişiler' -and
+            $englishRemoval['Oneri'] -eq 'Recommended' -and $englishRemoval['Kalici'] -and
+            $englishRemoval['Aciklama'] -match 'Cannot be restored' -and $UI.BtnGereksizKaldir.IsEnabled) 'English app removal lost display or safety metadata.'
+    } finally {
+        & (Get-Module UptodayMotoru) { $script:UptodayLanguage = 'tr' }
+    }
     Set-AramaTablosu @([pscustomobject]@{Tur='Test';Ad='Test';Bilgi='Test';Konum='Test'})
     Assert-Test ($UI.AramaGrid.Items.Count -eq 1) 'Search result list failed.'
     $UI.AramaGrid.SelectedIndex = 0

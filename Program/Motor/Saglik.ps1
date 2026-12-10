@@ -1,6 +1,6 @@
 ﻿# --- Sağlık kontrolü -------------------------------------------------------------------
 function Invoke-SaglikKontrolu {
-    Yaz 'ADIM' 'Windows sağlık kontrolü'
+    Yaz 'ADIM' (Get-UptodayText 'Windows sağlık kontrolü' 'Windows health check')
 
     $os = Get-CimInstance Win32_OperatingSystem
     $acik = (Get-Date) - $os.LastBootUpTime

@@ -5,6 +5,7 @@ function Get-VarsayilanAdimlar { @('GeriYukleme', 'WindowsUpdate', 'Surucu', 'Uy
 
 function Get-BakimAyarlari {
     $varsayilan = [pscustomobject]@{
+        ArayuzDili      = 'auto'
         RaporuOtomatikAc = $true
         RaporSaklamaGun  = 60
         SeciliAdimlar    = Get-VarsayilanAdimlar
@@ -22,6 +23,7 @@ function Get-BakimAyarlari {
             }
             $gun = 0
             if ([int]::TryParse("$($okunan.RaporSaklamaGun)", [ref]$gun)) { $varsayilan.RaporSaklamaGun = [math]::Max(0, [math]::Min(3650, $gun)) }
+            if ($okunan.ArayuzDili -in 'auto','tr','en') { $varsayilan.ArayuzDili = $okunan.ArayuzDili.ToLowerInvariant() }
             if ($okunan.GeriBildirimIzni -is [bool]) { $varsayilan.GeriBildirimIzni = $okunan.GeriBildirimIzni }
             # 5.6.15 ve öncesi: bakım özetini kapatmış kullanıcının tercihi yeni tek izne taşınır
             elseif ($okunan.BakimOzetiIzni -is [bool]) { $varsayilan.GeriBildirimIzni = $okunan.BakimOzetiIzni }
@@ -172,14 +174,25 @@ function Get-SonBakimDurumu {
 }
 
 function Get-SonBakimOzetMetni($SonBakim) {
-    if (-not $SonBakim) { return 'Henüz bakım kaydı yok.' }
+    if (-not $SonBakim) { return (Get-UptodayText 'Henüz bakım kaydı yok.' 'No maintenance recorded yet.') }
     $parcalar = New-Object 'System.Collections.Generic.List[string]'
-    if ($SonBakim.Hata -gt 0) { $parcalar.Add("$($SonBakim.Hata) hata") }
-    if ($SonBakim.Uyari -gt 0) { $parcalar.Add("$($SonBakim.Uyari) uyarı") }
-    if ($SonBakim.BekleyenSayisi -gt 0) { $parcalar.Add("$($SonBakim.BekleyenSayisi) uygulama güncellemesi bulundu") }
+    if ($SonBakim.Hata -gt 0) {
+        $errorLabel = if ($SonBakim.Hata -eq 1) { 'error' } else { 'errors' }
+        $parcalar.Add((Get-UptodayText "$($SonBakim.Hata) hata" "$($SonBakim.Hata) $errorLabel"))
+    }
+    if ($SonBakim.Uyari -gt 0) {
+        $warningLabel = if ($SonBakim.Uyari -eq 1) { 'warning' } else { 'warnings' }
+        $parcalar.Add((Get-UptodayText "$($SonBakim.Uyari) uyarı" "$($SonBakim.Uyari) $warningLabel"))
+    }
+    if ($SonBakim.BekleyenSayisi -gt 0) {
+        $updateLabel = if ($SonBakim.BekleyenSayisi -eq 1) { 'application update' } else { 'application updates' }
+        $parcalar.Add((Get-UptodayText "$($SonBakim.BekleyenSayisi) uygulama güncellemesi bulundu" "$($SonBakim.BekleyenSayisi) $updateLabel found"))
+    }
     if ($parcalar.Count) { return ($parcalar.ToArray() -join ' · ') }
-    if ($null -ne $SonBakim.Hata -and $null -ne $SonBakim.Uyari -and $null -ne $SonBakim.BekleyenSayisi) { return 'Bakımda bildirilen sorun yok.' }
-    return 'Sonuç ayrıntıları bulunamadı.'
+    if ($null -ne $SonBakim.Hata -and $null -ne $SonBakim.Uyari -and $null -ne $SonBakim.BekleyenSayisi) {
+        return (Get-UptodayText 'Bakımda bildirilen sorun yok.' 'Maintenance reported no issues.')
+    }
+    return (Get-UptodayText 'Sonuç ayrıntıları bulunamadı.' 'Result details are unavailable.')
 }
 
 function Save-SonBakimDurumu($Sonuc) {

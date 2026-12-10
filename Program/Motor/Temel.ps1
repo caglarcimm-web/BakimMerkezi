@@ -5,6 +5,7 @@ function Initialize-Bakim {
     param(
         [Parameter(Mandatory)] [string]$Kok,
         [scriptblock]$Cikis,
+        [ValidateSet('auto','tr','en')] [string]$ArayuzDili,
         [string]$Veri = (Join-Path $env:ProgramData 'Uptoday'),
         [switch]$KorumaAtla   # arayüzün arka plan işleri: izinler ana süreç açılırken zaten kuruldu (~1 sn/iş)
     )
@@ -39,6 +40,8 @@ function Initialize-Bakim {
             }
         } catch {}
     }
+    $dilTercihi = if ($ArayuzDili) { $ArayuzDili } else { (Get-BakimAyarlari).ArayuzDili }
+    $script:UptodayLanguage = Resolve-UptodayLanguage -Preference $dilTercihi
     # İlk çalıştırmada varsayılan listeleri veri klasörüne kopyala (kullanıcı orada düzenler)
     foreach ($ad in 'TemelGuncellemeler.txt', 'HaricTutulanlar.txt') {
         $hedef = Join-Path $script:Veri $ad

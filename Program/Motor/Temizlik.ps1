@@ -320,7 +320,7 @@ function Remove-TemizlikKategorileri {
 
 function Invoke-Temizlik {
     param([int]$RaporSaklamaGun = 60, [switch]$GeriDonusumBosalt)
-    Yaz 'ADIM' 'Geçici dosya temizliği'
+    Yaz 'ADIM' (Get-UptodayText 'Geçici dosya temizliği' 'Temporary file cleanup')
     $surucu = $env:SystemDrive.TrimEnd(':')
     $once = (Get-PSDrive $surucu).Free
 
@@ -372,5 +372,5 @@ function Invoke-Temizlik {
     $kazanc = [math]::Max(0, [math]::Round(((Get-PSDrive $surucu).Free - $once) / 1MB))
     $script:BakimAcilanMB = $kazanc
     $script:BakimAtlananlar = $atlananlar
-    Tamam "Temizlik tamamlandı, yaklaşık $kazanc MB yer açıldı."
+    Tamam (Get-UptodayText "Temizlik tamamlandı, yaklaşık $kazanc MB yer açıldı." "Cleanup freed about $kazanc MB.")
 }

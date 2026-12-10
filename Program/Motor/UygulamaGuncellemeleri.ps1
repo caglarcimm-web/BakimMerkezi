@@ -87,7 +87,7 @@ function Get-UygulamaTaramaSonucu {
     try {
         return [pscustomobject]@{ Durum = 'Tamam'; Liste = @(Get-UygulamaGuncellemeleri) }
     } catch {
-        Uyari "Uygulama taraması tamamlanamadı: $($_.Exception.Message)"
+        Uyari (Get-UptodayText "Uygulama taraması tamamlanamadı: $($_.Exception.Message)" "The application scan did not complete: $($_.Exception.Message)")
         $hata = $_.Exception
         # WinHTTP zaman aşımı, ad çözümleme, bağlantı kurma ve bağlantının kesilmesi.
         $durum = if ($hata -is [ComponentModel.Win32Exception] -and
@@ -124,25 +124,25 @@ function Invoke-UygulamaGuncelleme {
     param([Parameter(Mandatory)][string]$Id, [string]$Ad = $Id, [string]$Kaynak, [string]$Surum)
     $engel = Get-BakimAdimiEngeli 'Uygulama' (Get-BakimDurumu)
     if ($engel) {
-        Uyari "Uygulama güncellemesi ertelendi: $engel"
+        Uyari (Get-UptodayText "Uygulama güncellemesi ertelendi: $engel" "Application update deferred: $engel")
         return [pscustomobject]@{ Durum='Atlandı'; Neden=$engel; YenidenDenenebilir=$true }
     }
     $yol = Get-WingetYolu
-    if (-not $yol) { return [pscustomobject]@{ Durum='Atlandı'; Neden='WinGet bulunamadı.'; YenidenDenenebilir=$true } }
-    Bilgi "Güncelleniyor: $Ad"
+    if (-not $yol) { return [pscustomobject]@{ Durum='Atlandı'; Neden=(Get-UptodayText 'WinGet bulunamadı.' 'WinGet was not found.'); YenidenDenenebilir=$true } }
+    Bilgi (Get-UptodayText "Güncelleniyor: $Ad" "Updating: $Ad")
     $arguman = @('upgrade', '--id', $Id, '--exact', '--silent',
         '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
     if ($Kaynak) { $arguman += @('--source', $Kaynak) }
     if ($Surum) { $arguman += @('--version', $Surum) }
     $kod = Invoke-Harici $yol $arguman
     if ($kod -in 1618,0x8A150102) {
-        Bilgi 'Başka bir kurulum sürüyor. Beş saniye sonra bir kez daha denenecek.'
+        Bilgi (Get-UptodayText 'Başka bir kurulum sürüyor. Beş saniye sonra bir kez daha denenecek.' 'Another installation is running. Retrying once in five seconds.')
         Start-Sleep -Seconds 5
         $kod = Invoke-Harici $yol $arguman
     }
     if ($kod -eq 0x8A15010A) {
         $script:YenidenBaslatGerekli = $true
-        $neden = 'Kuruluma başlamadan önce Windows sistemini yeniden başlatıp tekrar tarayın.'
+        $neden = (Get-UptodayText 'Kuruluma başlamadan önce Windows sistemini yeniden başlatıp tekrar tarayın.' 'Restart Windows and scan again before installing.')
         Uyari "$Ad — $neden"
         return [pscustomobject]@{ Durum='Atlandı'; Neden=$neden; YenidenDenenebilir=$false; YenidenBaslat=$true }
     }
@@ -155,33 +155,33 @@ function Invoke-UygulamaGuncelleme {
             $kurulu = Get-KuruluPaketSurumu $yol $Id $Kaynak
         }
         if ($kurulu -and $kurulu -eq $Surum) {
-            $neden = "Kurulu sürüm doğrulandı: $kurulu."
-            if ($yeniden) { $neden += ' Windows yeniden başlatılmalı.' }
+            $neden = (Get-UptodayText "Kurulu sürüm doğrulandı: $kurulu." "Installed version verified: $kurulu.")
+            if ($yeniden) { $neden += (Get-UptodayText ' Windows yeniden başlatılmalı.' ' Windows must be restarted.') }
             Tamam "$Ad — $neden"
             return [pscustomobject]@{ Durum='Güncellendi'; Neden=$neden; YenidenDenenebilir=$false; YenidenBaslat=$yeniden; SonrakiSurum=$kurulu }
         }
-        $neden = if ($kurulu) { "Hedef sürüm $Surum, görünen sürüm $kurulu." } else { "Hedef sürüm $Surum kurulu paketler arasında doğrulanamadı." }
-        $neden += if ($yeniden) { ' Windows sistemini yeniden başlatıp tarayın.' } else { ' Uygulamayı kapatıp yeniden tarayın.' }
+        $neden = if ($kurulu) { (Get-UptodayText "Hedef sürüm $Surum, görünen sürüm $kurulu." "Expected version $Surum, found $kurulu.") } else { (Get-UptodayText "Hedef sürüm $Surum kurulu paketler arasında doğrulanamadı." "Version $Surum could not be verified among installed packages.") }
+        $neden += if ($yeniden) { (Get-UptodayText ' Windows sistemini yeniden başlatıp tarayın.' ' Restart Windows and scan again.') } else { (Get-UptodayText ' Uygulamayı kapatıp yeniden tarayın.' ' Close the app and scan again.') }
         Uyari "$Ad — $neden"
         return [pscustomobject]@{ Durum='Doğrulanamadı'; Neden=$neden; YenidenDenenebilir=(-not $yeniden); YenidenBaslat=$yeniden; SonrakiSurum=$kurulu }
     }
     if ($kod -eq $script:WingetGuncelYok) {
-        Bilgi "Uygulanabilir güncelleme kalmadı: $Ad"
-        return [pscustomobject]@{ Durum='Güncelleme yok'; Neden='WinGet uygulanabilir güncelleme bulamadı.'; YenidenDenenebilir=$false }
+        Bilgi (Get-UptodayText "Uygulanabilir güncelleme kalmadı: $Ad" "No applicable update remains: $Ad")
+        return [pscustomobject]@{ Durum='Güncelleme yok'; Neden=(Get-UptodayText 'WinGet uygulanabilir güncelleme bulamadı.' 'WinGet found no applicable update.'); YenidenDenenebilir=$false }
     }
-    $neden = if ($null -eq $kod -or $kod -eq -1) { 'WinGet başlatılamadı. Windows uygulama yükleyicisini kontrol edin.' }
+    $neden = if ($null -eq $kod -or $kod -eq -1) { (Get-UptodayText 'WinGet başlatılamadı. Windows uygulama yükleyicisini kontrol edin.' 'WinGet could not start. Check Windows App Installer.') }
     elseif (('{0:X8}' -f $kod) -in '80072EE2','80072EE7','80072EFD','80072EFE') {
-        "WinGet ağ bağlantısını tamamlayamadı (kod $kod). Bağlantınızı kontrol edin."
-    } elseif ($kod -in 5,-2147024891) { 'Erişim reddedildi. Kurulum izinlerini kontrol edin.' }
-    elseif ($kod -in 112,-2147024784,0x8A150105) { 'Diskte yeterli boş alan yok. Temizlik bölümünde yer açıp yeniden deneyin.' }
-    elseif ($kod -in 1618,0x8A150102) { 'Başka bir kurulum sürüyor. Bittiğinde yeniden deneyin.' }
-    elseif ($kod -in 0x8A150101,0x8A150103,0x8A150111) { 'Uygulama veya bir dosyası kullanımda. Uygulamayı kapatıp yeniden deneyin.' }
-    elseif ($kod -in 0x8A150104,0x8A150110) { 'Gerekli bileşen kurulamadı. İşlem kaydındaki bağımlılıkları kontrol edin.' }
-    elseif ($kod -eq 0x8A150107) { 'Ağ bağlantısı kurulamadı. İnternet bağlantısını kontrol edin.' }
-    elseif ($kod -eq 0x8A15010F) { 'Kurulum sistem ilkesiyle engellendi. Sistem yöneticinize başvurun.' }
-    elseif ($kod -in 1602,0x8A15010C) { 'Kurulum kullanıcı tarafından iptal edildi.' }
-    elseif ($kod -eq 1603) { 'Windows Installer kurulumu tamamlayamadı (1603). Uygulamayı kapatıp yükleyici kaydını kontrol edin.' }
-    else { "WinGet kurulumu tamamlayamadı (kod $kod). Ayrıntılar işlem kaydında." }
+        (Get-UptodayText "WinGet ağ bağlantısını tamamlayamadı (kod $kod). Bağlantınızı kontrol edin." "WinGet could not complete the network request (code $kod). Check your connection.")
+    } elseif ($kod -in 5,-2147024891) { (Get-UptodayText 'Erişim reddedildi. Kurulum izinlerini kontrol edin.' 'Access denied. Check installation permissions.') }
+    elseif ($kod -in 112,-2147024784,0x8A150105) { (Get-UptodayText 'Diskte yeterli boş alan yok. Temizlik bölümünde yer açıp yeniden deneyin.' 'There is not enough free disk space. Free up space in Cleanup and try again.') }
+    elseif ($kod -in 1618,0x8A150102) { (Get-UptodayText 'Başka bir kurulum sürüyor. Bittiğinde yeniden deneyin.' 'Another installation is running. Try again when it finishes.') }
+    elseif ($kod -in 0x8A150101,0x8A150103,0x8A150111) { (Get-UptodayText 'Uygulama veya bir dosyası kullanımda. Uygulamayı kapatıp yeniden deneyin.' 'The app or one of its files is in use. Close the app and try again.') }
+    elseif ($kod -in 0x8A150104,0x8A150110) { (Get-UptodayText 'Gerekli bileşen kurulamadı. İşlem kaydındaki bağımlılıkları kontrol edin.' 'A required component could not be installed. Check the log for dependencies.') }
+    elseif ($kod -eq 0x8A150107) { (Get-UptodayText 'Ağ bağlantısı kurulamadı. İnternet bağlantısını kontrol edin.' 'Could not connect to the network. Check your Internet connection.') }
+    elseif ($kod -eq 0x8A15010F) { (Get-UptodayText 'Kurulum sistem ilkesiyle engellendi. Sistem yöneticinize başvurun.' 'System policy blocked installation. Contact your administrator.') }
+    elseif ($kod -in 1602,0x8A15010C) { (Get-UptodayText 'Kurulum kullanıcı tarafından iptal edildi.' 'You canceled the installation.') }
+    elseif ($kod -eq 1603) { (Get-UptodayText 'Windows Installer kurulumu tamamlayamadı (1603). Uygulamayı kapatıp yükleyici kaydını kontrol edin.' 'Windows Installer did not complete (1603). Close the app and check the installer log.') }
+    else { (Get-UptodayText "WinGet kurulumu tamamlayamadı (kod $kod). Ayrıntılar işlem kaydında." "WinGet did not complete installation (code $kod). See the log for details.") }
     Uyari "$Ad — $neden"
     [pscustomobject]@{ Durum='Başarısız'; Neden=$neden; YenidenDenenebilir=($kod -notin 0x8A15010F,1602,0x8A15010C) }
 }
@@ -199,9 +199,9 @@ function Invoke-SeciliUygulamaGuncellemeleri {
     $tarama = Get-UygulamaTaramaSonucu
     $taramaNedeni = switch ($tarama.Durum) {
         'Tamam' { $null }
-        'WingetYok' { 'WinGet bulunamadı. Windows uygulama yükleyicisini kontrol edin.' }
-        'Baglanti' { 'Güncelleme doğrulanamadı. İnternet bağlantınızı kontrol edin.' }
-        default { 'Güncelleme listesi doğrulanamadı. İşlem kaydını kontrol edin.' }
+        'WingetYok' { (Get-UptodayText 'WinGet bulunamadı. Windows uygulama yükleyicisini kontrol edin.' 'WinGet was not found. Check Windows App Installer.') }
+        'Baglanti' { (Get-UptodayText 'Güncelleme doğrulanamadı. İnternet bağlantınızı kontrol edin.' 'The update could not be verified. Check your Internet connection.') }
+        default { (Get-UptodayText 'Güncelleme listesi doğrulanamadı. İşlem kaydını kontrol edin.' 'The update list could not be verified. Check the log.') }
     }
     foreach ($aday in $Secilenler) {
         $islem = [pscustomobject]@{ Durum='Atlandı'; Neden=$taramaNedeni; YenidenDenenebilir=[bool]$taramaNedeni }
@@ -212,14 +212,14 @@ function Invoke-SeciliUygulamaGuncellemeleri {
             if ($aday.Id -notmatch '^[^\s"\x00-\x1f]+$' -or $aday.Id.StartsWith('-') -or
                 $aday.Kaynak -notmatch '^[^\s"\x00-\x1f]+$' -or $aday.Kaynak.StartsWith('-') -or
                 $aday.Yeni -notmatch '^[^\s"\x00-\x1f]+$' -or $aday.Yeni.StartsWith('-') -or $aday.Yeni -eq 'Unknown' -or $aday.Yeni.Contains('…')) {
-                $islem.Neden = 'Paket kimliği, kaynağı veya hedef sürümü doğrulanamadı.'
+                $islem.Neden = (Get-UptodayText 'Paket kimliği, kaynağı veya hedef sürümü doğrulanamadı.' 'The package ID, source, or target version could not be verified.')
             } elseif ($eslesen.Count -ne 1) {
-                $islem.Neden = 'Önizlemedeki paket, kaynak ve sürümler güncel taramada eşleşmedi. Yeni listeyi gözden geçirin.'
+                $islem.Neden = (Get-UptodayText 'Önizlemedeki paket, kaynak ve sürümler güncel taramada eşleşmedi. Yeni listeyi gözden geçirin.' 'The package, source, or versions in the preview did not match the latest scan. Review the refreshed list.')
             } else {
                 try { $islem = Invoke-UygulamaGuncelleme -Id $aday.Id -Ad $aday.Ad -Kaynak $aday.Kaynak -Surum $aday.Yeni }
                 catch {
                     $islem.Durum = 'Başarısız'
-                    $islem.Neden = "Güncelleme tamamlanamadı: $($_.Exception.Message)"
+                    $islem.Neden = (Get-UptodayText "Güncelleme tamamlanamadı: $($_.Exception.Message)" "The update did not complete: $($_.Exception.Message)")
                     $islem.YenidenDenenebilir = $true
                 }
             }
@@ -233,28 +233,28 @@ function Invoke-SeciliUygulamaGuncellemeleri {
 }
 
 function Invoke-UygulamaBakimi {
-    Yaz 'ADIM' 'Uygulama güncellemeleri'
+    Yaz 'ADIM' (Get-UptodayText 'Uygulama güncellemeleri' 'Application updates')
     $gecmisBaslangic = [DateTime]::UtcNow
     $gecmisSonuclari = @()
     # Store'un kendi taraması (Fotoğraflar, Hesap Makinesi gibi Windows uygulamaları)
     try {
         Get-CimInstance -Namespace 'root\cimv2\mdm\dmmap' -ClassName 'MDM_EnterpriseModernAppManagement_AppManagement01' -ErrorAction Stop |
             Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop | Out-Null
-        Tamam 'Microsoft Store güncelleme taraması başlatıldı.'
-    } catch { Uyari 'Store taraması başlatılamadı. Başlat menüsünden Microsoft Store uygulamasını açıp güncellemeleri denetleyin.' }
+        Tamam (Get-UptodayText 'Microsoft Store güncelleme taraması başlatıldı.' 'Microsoft Store update scan started.')
+    } catch { Uyari (Get-UptodayText 'Store taraması başlatılamadı. Başlat menüsünden Microsoft Store uygulamasını açıp güncellemeleri denetleyin.' 'The Store scan did not start. Open Microsoft Store from Start and check for updates.') }
 
     Bilgi 'Kurulu tüm uygulamalar taranıyor...'
     try {
         if (-not (Test-Winget)) { throw 'winget bulunamadı.' }
         $liste = @(Get-UygulamaGuncellemeleri)
     } catch {
-        Uyari "Uygulama güncellemeleri doğrulanamadı: $($_.Exception.Message)"
+        Uyari (Get-UptodayText "Uygulama güncellemeleri doğrulanamadı: $($_.Exception.Message)" "Application updates could not be verified: $($_.Exception.Message)")
         return
     }
     $temel = @($liste | Where-Object { $_.Tur -eq 'Temel' })
     $diger = @($liste | Where-Object { $_.Tur -ne 'Temel' })
 
-    if ($temel.Count -eq 0) { Tamam 'Windows temel bileşenleri (Visual C++, .NET, WebView2...) güncel.' }
+    if ($temel.Count -eq 0) { Tamam (Get-UptodayText 'Windows temel bileşenleri (Visual C++, .NET, WebView2...) güncel.' 'Windows components (Visual C++, .NET, WebView2, and others) are up to date.') }
     else {
         Bilgi "$($temel.Count) Windows temel bileşeni güncelleniyor."
         foreach ($sonuc in Invoke-SeciliUygulamaGuncellemeleri -Secilenler $temel) {
@@ -263,14 +263,14 @@ function Invoke-UygulamaBakimi {
         }
     }
 
-    if ($diger.Count -eq 0) { Tamam 'Dışarıdan kurduğunuz uygulamaların hepsi güncel.' }
+    if ($diger.Count -eq 0) { Tamam (Get-UptodayText 'Dışarıdan kurduğunuz uygulamaların hepsi güncel.' 'All installed third-party apps are up to date.') }
     else {
         foreach ($p in $diger) {
             Bilgi "Güncellemesi var: $($p.Ad)  $($p.Kurulu) → $($p.Yeni)"
             $script:BekleyenUygulamalar.Add($p)
             $gecmisSonuclari += [pscustomobject]@{
                 Id=$p.Id; Ad=$p.Ad; Kaynak=$p.Kaynak; Kurulu=$p.Kurulu; Yeni=$p.Yeni
-                Durum='Atlandı'; Neden='Tam bakımda yalnızca temel bileşenler otomatik kurulur.'
+                Durum='Atlandı'; Neden=(Get-UptodayText 'Tam bakımda yalnızca temel bileşenler otomatik kurulur.' 'Full maintenance automatically installs updates for essential components only.')
             }
         }
         Bildir "$($diger.Count) uygulamanın yeni sürümü var (otomatik güncellenmedi; Uygulamalar sayfasından seçip güncelleyebilirsiniz)."

@@ -25,9 +25,9 @@ function Get-BakimDurumu {
 
 function Get-BakimAdimiEngeli($Adim,$Durum) {
     if ($Adim -notin 'WindowsUpdate','Uygulama','GeriYukleme','Onarim','BilesenTemizligi','VirusTarama') { return }
-    if ($Durum.DusukPil) { return 'Pil seviyesi düşük ve bilgisayar prize bağlı değil. Güç bağlayıp yeniden deneyin.' }
-    if ($Durum.YenidenBaslat -and $Adim -in 'WindowsUpdate','Onarim','BilesenTemizligi') { return 'Bekleyen Windows işlemleri var; önce yeniden başlatın.' }
-    if ($null -ne $Durum.SistemBosGB -and $Durum.SistemBosGB -lt 5 -and $Adim -in 'WindowsUpdate','Uygulama','GeriYukleme','Onarim') { return 'Sistem diskinde 5 GB altında boş alan var. Önce yer açın.' }
+    if ($Durum.DusukPil) { return (Get-UptodayText 'Pil seviyesi düşük ve bilgisayar prize bağlı değil. Güç bağlayıp yeniden deneyin.' 'The battery is low and the computer is unplugged. Connect power and try again.') }
+    if ($Durum.YenidenBaslat -and $Adim -in 'WindowsUpdate','Onarim','BilesenTemizligi') { return (Get-UptodayText 'Bekleyen Windows işlemleri var; önce yeniden başlatın.' 'Windows has pending operations. Restart first.') }
+    if ($null -ne $Durum.SistemBosGB -and $Durum.SistemBosGB -lt 5 -and $Adim -in 'WindowsUpdate','Uygulama','GeriYukleme','Onarim') { return (Get-UptodayText 'Sistem diskinde 5 GB altında boş alan var. Önce yer açın.' 'The system drive has less than 5 GB of free space. Free up space first.') }
 }
 
 function Get-DiskAlanDurumu($Harf,$ToplamGB,$BosGB) {
@@ -327,15 +327,15 @@ function Set-SaglikPuani($o) {
     foreach ($d in $o.FizikselDisk) {
         if ($d.Saglik -in 'Warning', 'Unhealthy') {
             $puan -= 40
-            Add-Oneri 10 'Önemli dosyalarınızı yedekleyin' "$($d.Ad) diskinde sağlık uyarısı var. Dosya kaybı riskine karşı diğer bakım işlemlerinden önce yedek alın." 'Donanim'
+            Add-Oneri 10 (Get-UptodayText 'Önemli dosyalarınızı yedekleyin' 'Back up important files') (Get-UptodayText "$($d.Ad) diskinde sağlık uyarısı var. Dosya kaybı riskine karşı diğer bakım işlemlerinden önce yedek alın." "$($d.Ad) reports a health warning. Back up your files before running other maintenance.") 'Donanim'
         }
         if ($d.Sicaklik -ge 70) {
             $puan -= 10
-            Add-Oneri 25 'Diskin soğutmasını kontrol edin' "$($d.Ad) $($d.Sicaklik)°C ölçüldü. Havalandırmayı kontrol edin." 'Donanim'
+            Add-Oneri 25 (Get-UptodayText 'Diskin soğutmasını kontrol edin' 'Check drive cooling') (Get-UptodayText "$($d.Ad) $($d.Sicaklik)°C ölçüldü. Havalandırmayı kontrol edin." "$($d.Ad) reached $($d.Sicaklik)°C. Check ventilation.") 'Donanim'
         }
         if ($d.Tur -eq 'SSD' -and $d.Asinma -ge 80 -and $d.Asinma -le 100) {
             $puan -= 15
-            Add-Oneri 28 'SSD aşınmasını inceleyin' "$($d.Ad) için %$($d.Asinma) aşınma bildirildi. Yedeğinizi kontrol edip disk değişimini planlayın." 'Donanim'
+            Add-Oneri 28 (Get-UptodayText 'SSD aşınmasını inceleyin' 'Review SSD wear') (Get-UptodayText "$($d.Ad) için %$($d.Asinma) aşınma bildirildi. Yedeğinizi kontrol edip disk değişimini planlayın." "$($d.Ad) reports $($d.Asinma)% wear. Check that you have a backup and plan a replacement.") 'Donanim'
         }
     }
 
@@ -345,93 +345,93 @@ function Set-SaglikPuani($o) {
         if ($alan -notin 'Kritik','Az') { continue }
         $sistemDiski = $d.Harf -eq $env:SystemDrive
         $eylem = if ($sistemDiski) { $sistemDiskiAz = $true; 'Temizlik' } else { 'Depolama' }
-        $neden = "$($d.Harf) sürücüsünde $($d.BosGB) GB boş alan kaldı."
+        $neden = (Get-UptodayText "$($d.Harf) sürücüsünde $($d.BosGB) GB boş alan kaldı." "$($d.Harf) has $($d.BosGB) GB of free space left.")
         if ($sistemDiski) {
-            $neden += ' Windows güncellemeleri ve bakım işlemleri boş alana ihtiyaç duyar.'
-            if ($o.GeciciGB -ge 1) { $neden += " Geçici dosyalar yaklaşık $($o.GeciciGB) GB yer kaplıyor." }
+            $neden += (Get-UptodayText ' Windows güncellemeleri ve bakım işlemleri boş alana ihtiyaç duyar.' ' Windows updates and maintenance need free disk space.')
+            if ($o.GeciciGB -ge 1) { $neden += (Get-UptodayText " Geçici dosyalar yaklaşık $($o.GeciciGB) GB yer kaplıyor." " Temporary files use about $($o.GeciciGB) GB.") }
         }
         if ($alan -eq 'Kritik') {
             $puan -= 15
-            Add-Oneri $(if($sistemDiski){15}else{29}) "$($d.Harf) sürücüsünde yer açın" $neden $eylem
+            Add-Oneri $(if($sistemDiski){15}else{29}) (Get-UptodayText "$($d.Harf) sürücüsünde yer açın" "Free up space on $($d.Harf)") $neden $eylem
         } else {
             $puan -= 5
-            Add-Oneri 60 "$($d.Harf) sürücüsündeki alanı inceleyin" $neden $eylem
+            Add-Oneri 60 (Get-UptodayText "$($d.Harf) sürücüsündeki alanı inceleyin" "Review space on $($d.Harf)") $neden $eylem
         }
     }
 
     if ($o.DefenderAcik -eq $false -and -not $o.DigerAntivirus) {
         $puan -= 25
-        Add-Oneri 20 'Gerçek zamanlı korumayı kontrol edin' 'Defender gerçek zamanlı koruması kapalı ve etkin başka bir antivirüs saptanmadı.' 'Guvenlik'
+        Add-Oneri 20 (Get-UptodayText 'Gerçek zamanlı korumayı kontrol edin' 'Check real-time protection') (Get-UptodayText 'Defender gerçek zamanlı koruması kapalı ve etkin başka bir antivirüs saptanmadı.' 'Defender real-time protection is off and no other active antivirus was detected.') 'Guvenlik'
     }
     if ($o.DefenderImzaGun -gt 7) {
         $puan -= $(if($o.DefenderImzaGun -gt 30){15}else{5})
-        Add-Oneri 42 'Virüs tanımlarını güncelleyin' "Tanımlar $($o.DefenderImzaGun) gündür güncellenmemiş. Yeni tehditlerin tanınması için güncellemeleri kontrol edin." 'Guvenlik'
+        Add-Oneri 42 (Get-UptodayText 'Virüs tanımlarını güncelleyin' 'Update virus definitions') (Get-UptodayText "Tanımlar $($o.DefenderImzaGun) gündür güncellenmemiş. Yeni tehditlerin tanınması için güncellemeleri kontrol edin." "Virus definitions have not been updated in $($o.DefenderImzaGun) days. Check for updates to detect newer threats.") 'Guvenlik'
     }
     if ($o.SonGuncellemeGun -gt 45) {
         $puan -= $(if($o.SonGuncellemeGun -gt 120){25}else{10})
-        $neden = "Son Windows güncellemesinin üzerinden $($o.SonGuncellemeGun) gün geçti."
-        if ($o.YenidenBaslat) { $neden += ' Yeni güncellemeleri denetlemeden önce bekleyen yeniden başlatmayı tamamlayın.' }
-        Add-Oneri 45 'Windows güncellemelerini denetleyin' $neden 'WindowsUpdate'
+        $neden = (Get-UptodayText "Son Windows güncellemesinin üzerinden $($o.SonGuncellemeGun) gün geçti." "The last Windows update was $($o.SonGuncellemeGun) days ago.")
+        if ($o.YenidenBaslat) { $neden += (Get-UptodayText ' Yeni güncellemeleri denetlemeden önce bekleyen yeniden başlatmayı tamamlayın.' ' Restart your computer before checking for newer updates.') }
+        Add-Oneri 45 (Get-UptodayText 'Windows güncellemelerini denetleyin' 'Check for Windows updates') $neden 'WindowsUpdate'
     }
     if ($o.GeciciGB -ge 1) {
         $puan -= $(if($o.GeciciGB -ge 5){10}else{5})
         if (-not $sistemDiskiAz) {
-            Add-Oneri 70 'Geçici dosyaları gözden geçirin' "Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Temizlik taraması silinebilecek kategorileri gösterir." 'Temizlik'
+            Add-Oneri 70 (Get-UptodayText 'Geçici dosyaları gözden geçirin' 'Review temporary files') (Get-UptodayText "Yaklaşık $($o.GeciciGB) GB geçici dosya birikmiş. Temizlik taraması silinebilecek kategorileri gösterir." "About $($o.GeciciGB) GB of temporary files have accumulated. Run a cleanup scan to review what can be removed.") 'Temizlik'
         }
     }
     if ($o.DestekBitti -eq $true) {
         $puan -= 20
-        Add-Oneri 36 'Windows güvenlik güncellemesi seçeneklerini inceleyin' 'Bu Windows sürümü standart desteğin dışında görünüyor. Windows Update üzerinden yükseltme veya genişletilmiş güvenlik güncellemesi seçeneklerini kontrol edin.' 'WindowsUpdate'
+        Add-Oneri 36 (Get-UptodayText 'Windows güvenlik güncellemesi seçeneklerini inceleyin' 'Review Windows security update options') (Get-UptodayText 'Bu Windows sürümü standart desteğin dışında görünüyor. Windows Update üzerinden yükseltme veya genişletilmiş güvenlik güncellemesi seçeneklerini kontrol edin.' 'This Windows version appears to be out of standard support. Check Windows Update for upgrade or extended security update options.') 'WindowsUpdate'
     }
     if ($o.GuvenlikDuvariKapali -eq $true) {
         $puan -= 15
-        Add-Oneri 22 'Güvenlik duvarını kontrol edin' 'Güvenlik duvarı kapalı görünüyor. Ağdan gelen bağlantılara karşı korumayı inceleyin.' 'Guvenlik'
+        Add-Oneri 22 (Get-UptodayText 'Güvenlik duvarını kontrol edin' 'Check the firewall') (Get-UptodayText 'Güvenlik duvarı kapalı görünüyor. Ağdan gelen bağlantılara karşı korumayı inceleyin.' 'The firewall appears to be off. Review protection against incoming connections.') 'Guvenlik'
     }
     if ($o.UacKapali -eq $true) {
         $puan -= 10
-        Add-Oneri 52 'Kullanıcı Hesabı Denetimi ayarını inceleyin' 'UAC kapalı. Programlar yönetici izni için onay istemeden değişiklik yapabilir.' 'Uac'
+        Add-Oneri 52 (Get-UptodayText 'Kullanıcı Hesabı Denetimi ayarını inceleyin' 'Review User Account Control') (Get-UptodayText 'UAC kapalı. Programlar yönetici izni için onay istemeden değişiklik yapabilir.' 'UAC is off. Apps can make administrative changes without prompting.') 'Uac'
     }
     if ($o.CokmeSayisi -ge 1) {
         $puan -= $(if($o.CokmeSayisi -ge 3){15}else{5})
-        Add-Oneri $(if($o.CokmeSayisi -ge 3){33}else{58}) 'Beklenmedik kapanmaları inceleyin' "Son 7 günde $($o.CokmeSayisi) çökme veya beklenmedik kapanma kaydedildi. Ayrıntılar Güvenilirlik İzleyicisi'nde." 'Guvenilirlik'
+        Add-Oneri $(if($o.CokmeSayisi -ge 3){33}else{58}) (Get-UptodayText 'Beklenmedik kapanmaları inceleyin' 'Review unexpected shutdowns') (Get-UptodayText "Son 7 günde $($o.CokmeSayisi) çökme veya beklenmedik kapanma kaydedildi. Ayrıntılar Güvenilirlik İzleyicisi'nde." "$($o.CokmeSayisi) crashes or unexpected shutdowns were logged in the last 7 days. See Reliability Monitor for details.") 'Guvenilirlik'
     }
     if ($o.SorunluAygit -gt 0) {
         $puan -= 5
-        Add-Oneri 55 'Sorunlu aygıtları inceleyin' "Windows $($o.SorunluAygit) aygıt için sorun bildirdi. Sürücüler sayfasından ilgili aygıtların durumunu inceleyin." 'Suruculer'
+        Add-Oneri 55 (Get-UptodayText 'Sorunlu aygıtları inceleyin' 'Review devices with issues') (Get-UptodayText "Windows $($o.SorunluAygit) aygıt için sorun bildirdi. Sürücüler sayfasından ilgili aygıtların durumunu inceleyin." "Windows reported issues with $($o.SorunluAygit) devices. Check the Drivers page for their status.") 'Suruculer'
     }
     if ($o.UygulamaGuncelleme -ge 1) {
         $puan -= $(if($o.UygulamaGuncelleme -ge 10){10}else{5})
-        Add-Oneri 62 'Uygulama güncellemelerini gözden geçirin' "Son taramada $($o.UygulamaGuncelleme) uygulama için güncelleme bulundu. Uygulamadan önce güncel sürümleri yeniden tarayın." 'Uygulamalar'
+        Add-Oneri 62 (Get-UptodayText 'Uygulama güncellemelerini gözden geçirin' 'Review application updates') (Get-UptodayText "Son taramada $($o.UygulamaGuncelleme) uygulama için güncelleme bulundu. Uygulamadan önce güncel sürümleri yeniden tarayın." "The last scan found updates for $($o.UygulamaGuncelleme) apps. Scan for the latest versions before installing.") 'Uygulamalar'
     } elseif ($o.UygulamaTaramaDurumu -in 'WingetYok','Baglanti','Denetlenemedi') {
         $neden = switch ($o.UygulamaTaramaDurumu) {
-            'WingetYok' { 'WinGet bulunamadığı için uygulama güncellemeleri doğrulanamadı. Windows uygulama yükleyicisini kontrol edin.' }
-            'Baglanti' { 'Bağlantı nedeniyle uygulama güncellemeleri doğrulanamadı. Bağlantıyı kontrol edip yeniden tarayın.' }
-            default { 'Uygulama güncellemeleri doğrulanamadı. Güncellemeler ekranından yeniden tarayın.' }
+            'WingetYok' { (Get-UptodayText 'WinGet bulunamadığı için uygulama güncellemeleri doğrulanamadı. Windows uygulama yükleyicisini kontrol edin.' 'Application updates could not be verified because WinGet was unavailable. Check Windows App Installer.') }
+            'Baglanti' { (Get-UptodayText 'Bağlantı nedeniyle uygulama güncellemeleri doğrulanamadı. Bağlantıyı kontrol edip yeniden tarayın.' 'Application updates could not be verified. Check your connection and scan again.') }
+            default { (Get-UptodayText 'Uygulama güncellemeleri doğrulanamadı. Güncellemeler ekranından yeniden tarayın.' 'Application updates could not be verified. Scan again on the Updates screen.') }
         }
-        Add-Oneri 65 'Uygulama taramasını tamamlayın' $neden 'Uygulamalar'
+        Add-Oneri 65 (Get-UptodayText 'Uygulama taramasını tamamlayın' 'Complete the application scan') $neden 'Uygulamalar'
     }
     if ($o.PilSagligi -gt 0 -and $o.PilSagligi -lt 70) {
         if ($o.PilSagligi -lt 50) { $puan -= 10 }
-        Add-Oneri 78 'Pil durumunu inceleyin' "Pil kapasitesi ilk kapasitesinin %$($o.PilSagligi) seviyesinde. Tek şarjla kullanım süresi kısalmış olabilir." 'Donanim'
+        Add-Oneri 78 (Get-UptodayText 'Pil durumunu inceleyin' 'Review battery health') (Get-UptodayText "Pil kapasitesi ilk kapasitesinin %$($o.PilSagligi) seviyesinde. Tek şarjla kullanım süresi kısalmış olabilir." "The battery holds $($o.PilSagligi)% of its original capacity. It may not last as long on one charge.") 'Donanim'
     }
     if ($o.SistemDiskiHDD -eq $true) {
-        Add-Oneri 90 'Sistem diskinin türünü inceleyin' 'Windows mekanik diskte kurulu. SSD ile yükseltme açılış ve dosya erişimini hızlandırabilir.' 'Donanim'
+        Add-Oneri 90 (Get-UptodayText 'Sistem diskinin türünü inceleyin' 'Review the system drive type') (Get-UptodayText 'Windows mekanik diskte kurulu. SSD ile yükseltme açılış ve dosya erişimini hızlandırabilir.' 'Windows is installed on a mechanical drive. Upgrading to an SSD can speed up startup and file access.') 'Donanim'
     }
     if ($o.RamGB -gt 0 -and $o.RamGB -lt 4) {
-        Add-Oneri 91 'Bellek kapasitesini inceleyin' "Bilgisayarda $($o.RamGB) GB RAM var. Birden fazla uygulama açıkken bellek yetersiz kalabilir." 'Donanim'
+        Add-Oneri 91 (Get-UptodayText 'Bellek kapasitesini inceleyin' 'Review memory capacity') (Get-UptodayText "Bilgisayarda $($o.RamGB) GB RAM var. Birden fazla uygulama açıkken bellek yetersiz kalabilir." "This computer has $($o.RamGB) GB of RAM. Running several apps at once may use all available memory.") 'Donanim'
     }
     if ($o.YenidenBaslat) {
         $puan -= 5
-        Add-Oneri 32 'Bekleyen yeniden başlatmayı tamamlayın' 'Windows güncellemeleri yeniden başlatma bekliyor. Açık çalışmalarınızı kaydedip Windows Update ekranındaki durumu kontrol edin.' 'WindowsUpdate'
+        Add-Oneri 32 (Get-UptodayText 'Bekleyen yeniden başlatmayı tamamlayın' 'Complete the pending restart') (Get-UptodayText 'Windows güncellemeleri yeniden başlatma bekliyor. Açık çalışmalarınızı kaydedip Windows Update ekranındaki durumu kontrol edin.' 'Windows updates are waiting for a restart. Save your work and check Windows Update.') 'WindowsUpdate'
     }
     if ($o.KaynakYuku.IslemciYuksek) {
-        Add-Oneri 73 'İşlemci kullanan uygulamaları inceleyin' "Üç ölçümde de işlemci kullanımı en az %90 oldu. Ortalama %$($o.IslemciYuku). Yük devam ederse Görev Yöneticisi’nde CPU sütununu kontrol edin." 'GorevYoneticisi'
+        Add-Oneri 73 (Get-UptodayText 'İşlemci kullanan uygulamaları inceleyin' 'Review apps using the CPU') (Get-UptodayText "Üç ölçümde de işlemci kullanımı en az %90 oldu. Ortalama %$($o.IslemciYuku). Yük devam ederse Görev Yöneticisi'nde CPU sütununu kontrol edin." "CPU usage reached at least 90% in three readings, averaging $($o.IslemciYuku)%. If it stays high, check the CPU column in Task Manager.") 'GorevYoneticisi'
     }
     if ($o.KaynakYuku.BellekYuksek) {
-        Add-Oneri 74 'Bellek kullanan uygulamaları inceleyin' "RAM kullanımı üç ölçümde de en az %90 oldu. Ortalama %$($o.RamKullanim) ölçüldü. Hangi uygulamaların bellek kullandığını kontrol edin." 'GorevYoneticisi'
+        Add-Oneri 74 (Get-UptodayText 'Bellek kullanan uygulamaları inceleyin' 'Review apps using memory') (Get-UptodayText "RAM kullanımı üç ölçümde de en az %90 oldu. Ortalama %$($o.RamKullanim) ölçüldü. Hangi uygulamaların bellek kullandığını kontrol edin." "Memory usage reached at least 90% in three readings, averaging $($o.RamKullanim)%. Check which apps are using the most memory.") 'GorevYoneticisi'
     }
     if ($o.SonBakim -and $o.SonBakim.Hata -gt 0) {
-        Add-Oneri 57 'Son bakım raporunu inceleyin' "Son bakımda $($o.SonBakim.Hata) hata kaydedildi. Başarısız adımları ve nedenlerini raporda kontrol edin." 'Raporlar'
+        Add-Oneri 57 (Get-UptodayText 'Son bakım raporunu inceleyin' 'Review the last maintenance report') (Get-UptodayText "Son bakımda $($o.SonBakim.Hata) hata kaydedildi. Başarısız adımları ve nedenlerini raporda kontrol edin." "The last run recorded $($o.SonBakim.Hata) errors. See the report for the affected steps and reasons.") 'Raporlar'
     }
 
     $o.Puan = [math]::Max(0, [math]::Min(100, $puan))
@@ -441,7 +441,7 @@ function Set-SaglikPuani($o) {
 # Donanim ozeti ayrintilari istege bagli okunur; kimlik ve seri numaralari kaydedilmez.
 function New-DonanimSatiri([string]$Ad, [object[]]$Bilgiler) {
     $parcalar = @($Bilgiler | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $_ -notmatch '^(Unknown|Not Specified|To Be Filled By O\.E\.M\.)$' })
-    [pscustomobject]@{ Ad = if ($Ad.Trim()) { $Ad.Trim() } else { 'Model bilgisi alınamadı' }; Bilgi = ($parcalar -join ' · ') }
+    [pscustomobject]@{ Ad = if ($Ad.Trim()) { $Ad.Trim() } else { (Get-UptodayText 'Model bilgisi alınamadı' 'Model information unavailable') }; Bilgi = ($parcalar -join ' · ') }
 }
 
 function Get-DonanimKategori {

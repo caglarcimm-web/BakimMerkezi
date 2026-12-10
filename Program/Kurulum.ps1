@@ -11,7 +11,8 @@
 # -Sessiz: program içinden otomatik güncelleme (soru sormaz, bitince programı yeniden açar)
 # -BekleId: güncellemeyi başlatan programın kapanması beklenir
 # -Sihirbaz: kurulum sihirbazından (Setup.exe) çağrılır; soru sormaz, hatayı -HataDosyasi'na yazar, programı açmaz
-param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0, [switch]$Sihirbaz, [string]$HataDosyasi)
+param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0, [switch]$Sihirbaz, [string]$HataDosyasi,
+      [ValidateSet('auto', 'tr', 'en')][string]$Dil = 'auto')
 # Modüller yalnızca yöneticinin yazabildiği sistem klasörlerinden yüklensin: kullanıcı klasörüne
 # (Belgeler\WindowsPowerShell\Modules) konan sahte bir modül yükseltilmiş oturumda çalışmasın.
 $env:PSModulePath = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsPowerShell\Modules') + ';' +
@@ -43,19 +44,41 @@ $Kisayollar = @($KisayolKlasorleri | Where-Object { $_ } | ForEach-Object { Join
 # 5.3 ve öncesinde kullanılan kısayol adı.
 $EskiKisayollar = @($KisayolKlasorleri | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Bakım Merkezi.lnk' })
 
+function Get-KurulumDili([string]$Secim, [string]$AyarDosyasi, [System.Globalization.CultureInfo]$WindowsDili) {
+    if ($Secim -in 'tr', 'en') { return $Secim }
+    if ($AyarDosyasi -and (Test-Path -LiteralPath $AyarDosyasi -PathType Leaf)) {
+        try {
+            $tercih = (Get-Content -LiteralPath $AyarDosyasi -Raw -Encoding UTF8 | ConvertFrom-Json).ArayuzDili
+            if ($tercih -is [string] -and $tercih -in 'tr', 'en') { return $tercih }
+        } catch {
+            # Eski veya bozuk ayarlar kaldırmayı engellemesin.
+        }
+    }
+    if ($WindowsDili.TwoLetterISOLanguageName -eq 'tr') { return 'tr' }
+    'en'
+}
+
+$ayarDosyasi = if ($Kaldir -or $Sessiz) { Join-Path $Veri 'Ayarlar.json' }
+$script:KurulumDili = Get-KurulumDili $Dil $ayarDosyasi ([System.Globalization.CultureInfo]::CurrentUICulture)
+
+function Get-KurulumMetni([string]$Turkce, [string]$Ingilizce) {
+    if ($script:KurulumDili -eq 'tr') { return $Turkce }
+    $Ingilizce
+}
+
 Add-Type -AssemblyName PresentationFramework
 function Show-Mesaj([string]$Metin, [string]$Ikon = 'Information', [string]$Dugme = 'OK', [string]$Varsayilan = 'None') {
     # DefaultDesktopOnly: pencere gizli PowerShell'den açıldığında da en önde görünsün
-    [System.Windows.MessageBox]::Show($Metin, "$KisaAd Kurulumu", $Dugme, $Ikon, $Varsayilan, 'DefaultDesktopOnly')
+    [System.Windows.MessageBox]::Show($Metin, (Get-KurulumMetni "$KisaAd Kurulumu" "$KisaAd Setup"), $Dugme, $Ikon, $Varsayilan, 'DefaultDesktopOnly')
 }
 
 # --- Yönetici değilsek yönetici olarak yeniden başlat ---------------------------------
 $kimlik = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    if ($Yukseltildi) { [void](Show-Mesaj 'Kurulum yönetici hesabıyla yapılmalıdır.' 'Warning'); exit 1 }
-    $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Yukseltildi" + $(if ($Kaldir) { ' -Kaldir' } else { '' })
+    if ($Yukseltildi) { [void](Show-Mesaj (Get-KurulumMetni 'Kurulum yönetici hesabıyla yapılmalıdır.' 'Setup requires an administrator account.') 'Warning'); exit 1 }
+    $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Yukseltildi -Dil $script:KurulumDili" + $(if ($Kaldir) { ' -Kaldir' } else { '' })
     try { Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList $arg -ErrorAction Stop }
-    catch { [void](Show-Mesaj 'Kurulum için yönetici izni gerekiyor. İzin isteğine "Evet" deyin.' 'Warning') }
+    catch { [void](Show-Mesaj (Get-KurulumMetni 'Kurulum için yönetici izni gerekiyor. İzin isteğine "Evet" deyin.' 'Setup requires administrator permission. Choose "Yes" at the permission prompt.') 'Warning') }
     exit
 }
 
@@ -63,9 +86,9 @@ function Remove-UptodayKullaniciKlasoru([string]$Kok) {
     $tamKok = [IO.Path]::GetFullPath($Kok)
     $hedef = Join-Path $tamKok 'Uptoday'
     $oge = Get-Item -LiteralPath $hedef -Force -ErrorAction Stop
-    if (-not $oge.PSIsContainer -or $oge.FullName -ine $hedef) { throw 'Kullanıcı veri klasörü doğrulanamadı.' }
+    if (-not $oge.PSIsContainer -or $oge.FullName -ine $hedef) { throw (Get-KurulumMetni 'Kullanıcı veri klasörü doğrulanamadı.' 'The user data folder could not be verified.') }
     for ($ust = $oge; $ust; $ust = $ust.Parent) {
-        if ($ust.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Kullanıcı veri yolu bağlantı içeriyor.' }
+        if ($ust.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw (Get-KurulumMetni 'Kullanıcı veri yolu bağlantı içeriyor.' 'The user data path contains a link.') }
     }
     # .NET alt klasörlerdeki bağlantıların hedeflerine girmez.
     [IO.Directory]::Delete($hedef,$true)
@@ -74,13 +97,13 @@ function Remove-UptodayKullaniciKlasoru([string]$Kok) {
 # Kurulu program açıksa dosyaları değiştirmeden önce kapatılmasını iste
 function Close-AcikProgram {
     $yamaGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $YamaGoreviAdi -ErrorAction SilentlyContinue
-    if ($yamaGorevi.State -eq 'Running') { throw 'Uptoday Windows yamalarını işliyor. Görev tamamlanınca yeniden deneyin.' }
+    if ($yamaGorevi.State -eq 'Running') { throw (Get-KurulumMetni 'Uptoday Windows yamalarını işliyor. Görev tamamlanınca yeniden deneyin.' 'Uptoday is processing Windows patches. Try again when the task finishes.') }
     $surucuGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $SurucuGoreviAdi -ErrorAction SilentlyContinue
-    if ($surucuGorevi.State -eq 'Running') { throw 'Uptoday sürücüleri güncelliyor. Görev tamamlanınca yeniden deneyin.' }
+    if ($surucuGorevi.State -eq 'Running') { throw (Get-KurulumMetni 'Uptoday sürücüleri güncelliyor. Görev tamamlanınca yeniden deneyin.' 'Uptoday is updating drivers. Try again when the task finishes.') }
     $storeGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $StoreGoreviAdi -ErrorAction SilentlyContinue
-    if ($storeGorevi.State -eq 'Running') { throw 'Uptoday Microsoft Store güncellemelerini işliyor. Görev tamamlanınca yeniden deneyin.' }
+    if ($storeGorevi.State -eq 'Running') { throw (Get-KurulumMetni 'Uptoday Microsoft Store güncellemelerini işliyor. Görev tamamlanınca yeniden deneyin.' 'Uptoday is processing Microsoft Store updates. Try again when the task finishes.') }
     $programGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $ProgramGoreviAdi -ErrorAction SilentlyContinue
-    if ($programGorevi.State -eq 'Running') { throw 'Uptoday program güncellemelerini işliyor. Görev tamamlanınca yeniden deneyin.' }
+    if ($programGorevi.State -eq 'Running') { throw (Get-KurulumMetni 'Uptoday program güncellemelerini işliyor. Görev tamamlanınca yeniden deneyin.' 'Uptoday is processing app updates. Try again when the task finishes.') }
     $acik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
         Where-Object { $k = $_.CommandLine; $_.ProcessId -ne $PID -and $k -and
                        ($Hedef, $EskiHedef | Where-Object {
@@ -89,13 +112,15 @@ function Close-AcikProgram {
                            $k.IndexOf("$_\Program\BakimAraci.ps1", [StringComparison]::OrdinalIgnoreCase) -ge 0
                        }) })
     if (-not $acik.Count) { return $true }
-    if ($Sessiz) { throw 'Uptoday henüz kapanmadı; güncelleme ertelendi.' }
-    if ($Sihirbaz) { throw 'Uptoday şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' }
-    if (-not $Sessiz -and (Show-Mesaj "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." 'Warning' 'YesNo') -ne 'Yes') { return $false }
+    if ($Sessiz) { throw (Get-KurulumMetni 'Uptoday henüz kapanmadı; güncelleme ertelendi.' 'Uptoday is still open. The update was postponed.') }
+    if ($Sihirbaz) { throw (Get-KurulumMetni 'Uptoday şu anda açık (veya otomatik bakım sürüyor). Programı kapatıp yeniden deneyin.' 'Uptoday is open or running automatic maintenance. Close Uptoday and try again.') }
+    $soru = Get-KurulumMetni "$KisaAd şu anda açık (veya otomatik bakım sürüyor).`n`nDevam etmek için kapatılsın mı? Süren bir bakım yarıda kalır." `
+                             "$KisaAd is open or running automatic maintenance.`n`nClose it to continue? Any maintenance in progress will be interrupted."
+    if ((Show-Mesaj $soru 'Warning' 'YesNo') -ne 'Yes') { return $false }
     # Soru açıkken kullanıcı programı kendisi kapatmış olabilir: zaten kapanmış işlem hata sayılmaz
     foreach ($s in $acik) { Stop-Process -Id $s.ProcessId -Force -ErrorAction SilentlyContinue }
     foreach ($s in $acik) { try { Wait-Process -Id $s.ProcessId -Timeout 10 -ErrorAction Stop } catch {} }
-    if (@($acik | Where-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }).Count) { throw 'Uptoday kapatılamadı. Programı kapatıp yeniden deneyin.' }
+    if (@($acik | Where-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }).Count) { throw (Get-KurulumMetni 'Uptoday kapatılamadı. Programı kapatıp yeniden deneyin.' 'Could not close Uptoday. Close it and try again.') }
     Start-Sleep -Seconds 1
     return $true
 }
@@ -112,10 +137,10 @@ function Get-YuklenenParcalar([string]$Klasor) {
 # so the caller can keep the backup until shortcut and registry setup succeeds.
 function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
     $ogeler = @('Program','Uptoday.exe','OKUBENI.txt')
-    if ([IO.Path]::GetFullPath($Kaynak).TrimEnd('\') -ieq [IO.Path]::GetFullPath($Hedef).TrimEnd('\')) { throw 'Kaynak ve hedef aynı olamaz.' }
-    foreach ($d in $ogeler) { if (-not (Test-Path -LiteralPath (Join-Path $Kaynak $d))) { throw "Kurulum kaynağı eksik: $d" } }
+    if ([IO.Path]::GetFullPath($Kaynak).TrimEnd('\') -ieq [IO.Path]::GetFullPath($Hedef).TrimEnd('\')) { throw (Get-KurulumMetni 'Kaynak ve hedef aynı olamaz.' 'The source and destination must be different.') }
+    foreach ($d in $ogeler) { if (-not (Test-Path -LiteralPath (Join-Path $Kaynak $d))) { throw (Get-KurulumMetni "Kurulum kaynağı eksik: $d" "Setup source is missing: $d") } }
     New-Item -ItemType Directory -Path $Hedef -Force | Out-Null
-    if ((Get-Item -LiteralPath $Hedef -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Kurulum hedefi bağlantı olamaz.' }
+    if ((Get-Item -LiteralPath $Hedef -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw (Get-KurulumMetni 'Kurulum hedefi bağlantı olamaz.' 'The installation folder cannot be a link.') }
     $kod=[guid]::NewGuid().ToString('N')
     $hazirlik=Join-Path $Hedef ('Hazirlik-' + $kod)
     $yedek=Join-Path $Hedef ('OncekiSurum-' + $kod)
@@ -151,7 +176,7 @@ function Install-UptodayDosyalari([string]$Kaynak,[string]$Hedef) {
         }
         if ($geriAlmaHatalari.Count) {
             $script:OncekiSurumKullanilabilir = $false
-            throw "Kurulum ve geri alma tamamlanamadı. Önceki dosyalar korunuyor: $yedek"
+            throw (Get-KurulumMetni "Kurulum ve geri alma tamamlanamadı. Önceki dosyalar korunuyor: $yedek" "Setup and rollback could not finish. Previous files are kept here: $yedek")
         }
         Remove-Item -LiteralPath $hazirlik,$yedek -Recurse -Force -ErrorAction SilentlyContinue
         throw $hata
@@ -196,13 +221,15 @@ try {
     if ($BekleId) { try { Wait-Process -Id $BekleId -Timeout 60 -ErrorAction Stop } catch {} }
     # ================================================================ KALDIRMA ===
     if ($Kaldir) {
-        if ((Show-Mesaj "$UrunAdi bu bilgisayardan kaldırılsın mı?" 'Question' 'YesNo') -ne 'Yes') { exit }
+        $onay = Get-KurulumMetni "$UrunAdi bu bilgisayardan kaldırılsın mı?" "Uninstall $UrunAdi from this computer?"
+        if ((Show-Mesaj $onay 'Question' 'YesNo') -ne 'Yes') { exit }
         if (-not (Close-AcikProgram)) { exit }
         # Silinemeyen her öğe sonunda kullanıcıya bildirilir; başarı yalnızca her şey gerçekten silindiyse gösterilir
         $kalanlar = New-Object System.Collections.Generic.List[string]
         foreach ($g in $GorevAdi, $EskiGorevAdi, $TaramaGoreviAdi, $YamaGoreviAdi, $StoreGoreviAdi, $ProgramGoreviAdi, $SurucuGoreviAdi) {
             if (-not (Get-ScheduledTask -TaskName $g -ErrorAction SilentlyContinue)) { continue }
-            try { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction Stop } catch { $kalanlar.Add("Zamanlanmış görev: $g") }
+            try { Unregister-ScheduledTask -TaskName $g -Confirm:$false -ErrorAction Stop }
+            catch { $kalanlar.Add((Get-KurulumMetni "Zamanlanmış görev: $g" "Scheduled task: $g")) }
         }
         foreach ($k in @($Kisayollar + $EskiKisayollar) + $Anahtar + $EskiAnahtar) {
             if (-not (Test-Path -LiteralPath $k)) { continue }
@@ -215,7 +242,10 @@ try {
             Where-Object { $_ -and (Test-Path -LiteralPath $_) })
         # Veri silme geri alınamaz: Enter'a basmak "Hayır" olsun
         $hesap = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-        if ($veriler.Count -and (Show-Mesaj "Ayarlar, bakım raporları ve güncelleme geçmişi de silinsin mi?`nKullanıcı verileri: $hesap`n`n$($veriler -join "`n")" 'Question' 'YesNo' 'No') -eq 'Yes') {
+        $konumlar = $veriler -join "`n"
+        $veriOnayi = Get-KurulumMetni "Ayarlar, bakım raporları ve güncelleme geçmişi de silinsin mi?`nKullanıcı verileri: $hesap`n`n$konumlar" `
+                                     "Also remove settings, maintenance reports, and update history?`nUser data: $hesap`n`n$konumlar"
+        if ($veriler.Count -and (Show-Mesaj $veriOnayi 'Question' 'YesNo' 'No') -eq 'Yes') {
             foreach ($v in $veriler) {
                 try {
                     if ($v -eq $KullaniciVeri) { Remove-UptodayKullaniciKlasoru $KullaniciVeriKoku }
@@ -226,6 +256,10 @@ try {
         # Bu betik program klasöründen çalıştığı için klasörü ayrı bir işlem siler ve sonucu o bildirir
         Set-Location $env:TEMP
         $tirnak = { param($s) "'" + ($s -replace "'", "''") + "'" }
+        $sonucUyari = Get-KurulumMetni "$UrunAdi kaldırıldı ancak şu öğeler silinemedi. Bunları elle silebilirsiniz:" `
+                                      "$UrunAdi was uninstalled, but these items could not be removed. You can remove them manually:"
+        $sonucTamam = Get-KurulumMetni "$UrunAdi kaldırıldı." "$UrunAdi was uninstalled."
+        $sonucBaslik = Get-KurulumMetni "$KisaAd Kurulumu" "$KisaAd Setup"
         $sonBetik = @"
 Add-Type -AssemblyName PresentationFramework
 `$kalanlar = @($(@($kalanlar | ForEach-Object { & $tirnak $_ }) -join ','))
@@ -233,9 +267,9 @@ foreach (`$k in $(& $tirnak $Hedef), $(& $tirnak $EskiHedef)) {
     for (`$i = 0; `$i -lt 10 -and (Test-Path -LiteralPath `$k); `$i++) { Start-Sleep -Seconds 1; Remove-Item -LiteralPath `$k -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath `$k) { `$kalanlar += `$k }
 }
-if (`$kalanlar.Count) { `$metin = $(& $tirnak "$UrunAdi kaldırıldı ancak şu öğeler silinemedi; elle silebilirsiniz:"); `$ikon = 'Warning'; `$metin += "``n``n" + (`$kalanlar -join "``n") }
-else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' }
-[void][System.Windows.MessageBox]::Show(`$metin, $(& $tirnak "$KisaAd Kurulumu"), 'OK', `$ikon, 'None', 'DefaultDesktopOnly')
+if (`$kalanlar.Count) { `$metin = $(& $tirnak $sonucUyari); `$ikon = 'Warning'; `$metin += "``n``n" + (`$kalanlar -join "``n") }
+else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
+[void][System.Windows.MessageBox]::Show(`$metin, $(& $tirnak $sonucBaslik), 'OK', `$ikon, 'None', 'DefaultDesktopOnly')
 "@
         Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -WorkingDirectory $env:TEMP `
             -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($sonBetik)))
@@ -244,15 +278,21 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\SessizGuncelleme.ps1', 'Program\SessizWindowsYamalari.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1') {
-        if (-not (Test-Path (Join-Path $kaynak $gerekli))) { throw "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." }
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\SessizGuncelleme.ps1', 'Program\SessizWindowsYamalari.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\Xaml.en.json') {
+        if (-not (Test-Path (Join-Path $kaynak $gerekli))) {
+            throw (Get-KurulumMetni "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." "Setup file is missing: $gerekli. Extract all files from the ZIP together.")
+        }
     }
     foreach ($klasor in 'Program\Arayuz', 'Program\Motor') {
         foreach ($parca in Get-YuklenenParcalar (Join-Path $kaynak $klasor)) {
-            if (-not (Test-Path -LiteralPath (Join-Path $kaynak "$klasor\$parca") -PathType Leaf)) { throw "Kurulum dosyası eksik: $klasor\$parca. Zip içindeki tüm dosyaları birlikte çıkarın." }
+            if (-not (Test-Path -LiteralPath (Join-Path $kaynak "$klasor\$parca") -PathType Leaf)) {
+                throw (Get-KurulumMetni "Kurulum dosyası eksik: $klasor\$parca. Zip içindeki tüm dosyaları birlikte çıkarın." "Setup file is missing: $klasor\$parca. Extract all files from the ZIP together.")
+            }
         }
     }
-    if ($kaynak.TrimEnd('\') -ieq $Hedef) { [void](Show-Mesaj "$UrunAdi zaten bu klasörde kurulu.`n$Hedef"); exit }
+    if ($kaynak.TrimEnd('\') -ieq $Hedef) {
+        [void](Show-Mesaj (Get-KurulumMetni "$UrunAdi zaten bu klasörde kurulu.`n$Hedef" "$UrunAdi is already installed in this folder.`n$Hedef")); exit
+    }
 
     $surum = '?'
     if ((Get-Content (Join-Path $kaynak 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8) -match "\`$script:Surum\s*=\s*'([^']+)'") { $surum = $Matches[1] }
@@ -261,15 +301,26 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
     $eskiV = $eski -as [version]; $yeniV = $surum -as [version]
     if ($eskiV) { $eskiV = [version]::new($eskiV.Major,$eskiV.Minor,[math]::Max(0,$eskiV.Build),[math]::Max(0,$eskiV.Revision)) }
     if ($yeniV) { $yeniV = [version]::new($yeniV.Major,$yeniV.Minor,[math]::Max(0,$yeniV.Build),[math]::Max(0,$yeniV.Revision)) }
-    if (-not $yeniV) { throw 'Kurulum paketinin sürüm bilgisi geçersiz.' }
+    if (-not $yeniV) { throw (Get-KurulumMetni 'Kurulum paketinin sürüm bilgisi geçersiz.' 'The setup package version is invalid.') }
     $beklenen = '{0}.{1}.{2}.0' -f $yeniV.Major,$yeniV.Minor,[math]::Max(0,$yeniV.Build)
-    if ((Get-Item -LiteralPath (Join-Path $kaynak 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Kurulum paketinin EXE sürümü uyuşmuyor.' }
-    if (($Sessiz -or $Sihirbaz) -and $eskiV -and $eskiV -gt $yeniV) { throw 'Daha yeni bir sürüm kurulu; eski sürüm otomatik olarak kurulmadı.' }
-    $soru = if ($eski -and $eskiV -and $yeniV -and $eskiV -eq $yeniV) { "$UrunAdi $eski zaten kurulu. Yeniden kurulsun mu? (Ayarlarınız korunur.)" }
-            elseif ($eski -and $eskiV -and $yeniV -and $eskiV -gt $yeniV) { "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" }
-            elseif ($eski) { "$UrunAdi $eski kurulu. Sürüm $surum ile güncellensin mi? (Ayarlarınız korunur.)" } else { "$UrunAdi $surum şu klasöre kurulacak:`n$Hedef`n`nBaşlat menüsüne ve masaüstüne kısayol eklenecek. Devam edilsin mi?" }
+    if ((Get-Item -LiteralPath (Join-Path $kaynak 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) {
+        throw (Get-KurulumMetni 'Kurulum paketinin EXE sürümü uyuşmuyor.' 'The executable version does not match the setup package.')
+    }
+    if (($Sessiz -or $Sihirbaz) -and $eskiV -and $eskiV -gt $yeniV) {
+        throw (Get-KurulumMetni 'Daha yeni bir sürüm kurulu. Eski sürüm otomatik olarak kurulmadı.' 'A newer version is already installed. Setup skipped the automatic downgrade.')
+    }
+    $soru = if ($eski -and $eskiV -and $eskiV -eq $yeniV) {
+        Get-KurulumMetni "$UrunAdi $eski zaten kurulu. Yeniden kurulsun mu? (Ayarlarınız korunur.)" "$UrunAdi $eski is already installed. Reinstall it? Your settings will be kept."
+    } elseif ($eski -and $eskiV -and $eskiV -gt $yeniV) {
+        Get-KurulumMetni "Bilgisayarda daha yeni bir sürüm ($eski) kurulu. Eski sürüm $surum kurulsun mu?" "A newer version ($eski) is already installed. Install the older version ($surum)?"
+    } elseif ($eski) {
+        Get-KurulumMetni "$UrunAdi $eski kurulu. Sürüm $surum ile güncellensin mi? (Ayarlarınız korunur.)" "$UrunAdi $eski is installed. Update to $surum? Your settings will be kept."
+    } else {
+        Get-KurulumMetni "$UrunAdi $surum şu klasöre kurulacak:`n$Hedef`n`nBaşlat menüsüne ve masaüstüne kısayol eklenecek. Devam edilsin mi?" `
+                         "$UrunAdi $surum will be installed here:`n$Hedef`n`nSetup will create Start menu and desktop shortcuts. Continue?"
+    }
     if (-not ($Sessiz -or $Sihirbaz) -and (Show-Mesaj $soru 'Question' 'YesNo') -ne 'Yes') { exit }
-    if ($Kisayollar.Count -ne 2) { throw 'Windows Başlat menüsü veya ortak masaüstü klasörü bulunamadı.' }
+    if ($Kisayollar.Count -ne 2) { throw (Get-KurulumMetni 'Windows Başlat menüsü veya ortak masaüstü klasörü bulunamadı.' 'Could not find the Windows Start menu or shared desktop folder.') }
     if (-not (Close-AcikProgram)) { exit }
 
     # Dosyaları kopyala (eski program dosyaları temizlenir; ayarlar ProgramData'da olduğu için korunur)
@@ -292,9 +343,9 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
     foreach ($k in $Kisayollar) {
         $l = $kabuk.CreateShortcut($k)
         $l.TargetPath = $exe; $l.WorkingDirectory = $Hedef; $l.IconLocation = "$exe,0"
-        $l.Description = 'Windows güncelleme, sağlık kontrolü ve temizlik'
+        $l.Description = Get-KurulumMetni 'Windows güncelleme, sağlık kontrolü ve temizlik' 'Windows updates, health checks, and cleanup'
         $l.Save()
-        if (-not (Test-Path -LiteralPath $k -PathType Leaf)) { throw "Uptoday kısayolu oluşturulamadı: $k" }
+        if (-not (Test-Path -LiteralPath $k -PathType Leaf)) { throw (Get-KurulumMetni "Uptoday kısayolu oluşturulamadı: $k" "Could not create the Uptoday shortcut: $k") }
     }
 
     # "Yüklü uygulamalar" kaydı
@@ -373,7 +424,9 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
     Remove-Item -LiteralPath $kurulumDosyalari.Hazirlik,$kurulumDosyalari.Yedek -Recurse -Force -ErrorAction SilentlyContinue
 
     if ($Sihirbaz) { exit 0 }   # programı sihirbazın son sayfası açar
-    if (-not $Sessiz -and (Show-Mesaj "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" 'Information' 'YesNo') -eq 'Yes') {
+    $baslatOnay = Get-KurulumMetni "Kurulum tamamlandı.`n`nProgramı Başlat menüsünden veya masaüstündeki `"$KisaAd`" simgesinden açabilirsiniz.`n`nŞimdi açılsın mı?" `
+                                  "Setup is complete.`n`nYou can open $KisaAd from the Start menu or desktop.`n`nOpen it now?"
+    if (-not $Sessiz -and (Show-Mesaj $baslatOnay 'Information' 'YesNo') -eq 'Yes') {
         Start-Process -FilePath $exe
     }
 } catch {
@@ -384,11 +437,11 @@ else { `$metin = $(& $tirnak "$UrunAdi kaldırıldı."); `$ikon = 'Information' 
                 Remove-Item -Path $Anahtar -Recurse -Force -ErrorAction SilentlyContinue
                 if (-not $eski) { foreach ($k in $Kisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue } }
             } elseif ($eski) { Set-ItemProperty -Path $Anahtar -Name DisplayVersion -Value $eski -ErrorAction SilentlyContinue }
-            $hataMetni += "`n`nÖnceki sürüm geri yüklendi."
+            $hataMetni += Get-KurulumMetni "`n`nÖnceki sürüm geri yüklendi." "`n`nThe previous version was restored."
         } else {
             $script:OncekiSurumKullanilabilir = $false
             if (Test-Path -LiteralPath $kurulumDosyalari.Yedek) {
-                $hataMetni += "`n`nÖnceki kurulum dosyaları korundu: $($kurulumDosyalari.Yedek)"
+                $hataMetni += Get-KurulumMetni "`n`nÖnceki kurulum dosyaları korundu: $($kurulumDosyalari.Yedek)" "`n`nPrevious setup files were kept here: $($kurulumDosyalari.Yedek)"
             }
         }
     }
@@ -402,15 +455,15 @@ if ($hataMetni) {
         (-not $BekleId -or -not (Get-Process -Id $BekleId -ErrorAction SilentlyContinue))) {
         try {
             Start-Process -FilePath $exe -WorkingDirectory $Hedef -ErrorAction Stop
-            $hataMetni += "`n`nÖnceki Uptoday sürümü için yeniden başlatma isteği gönderildi."
+            $hataMetni += Get-KurulumMetni "`n`nÖnceki Uptoday sürümü için yeniden başlatma isteği gönderildi." "`n`nSetup requested that the previous version of Uptoday reopen."
         } catch {
-            $hataMetni += "`n`nÖnceki sürüm otomatik açılamadı. Uptoday'i Başlat menüsünden açabilirsiniz."
+            $hataMetni += Get-KurulumMetni "`n`nÖnceki sürüm otomatik açılamadı. Uptoday'i Başlat menüsünden açabilirsiniz." "`n`nThe previous version could not reopen automatically. You can open Uptoday from the Start menu."
         }
     }
     if ($Sihirbaz -or ($Sessiz -and $HataDosyasi)) {
         if ($HataDosyasi) { try { Set-Content -LiteralPath $HataDosyasi -Value $hataMetni -Encoding UTF8 } catch {} }
     } else {
-        [void](Show-Mesaj "İşlem tamamlanamadı:`n`n$hataMetni" 'Error')
+        [void](Show-Mesaj (Get-KurulumMetni "İşlem tamamlanamadı:`n`n$hataMetni" "The operation could not finish:`n`n$hataMetni") 'Error')
     }
     exit 1
 }
@@ -419,7 +472,9 @@ if ($Sessiz) {
         Start-Process -FilePath $exe -WorkingDirectory $Hedef -ErrorAction Stop
         exit 0
     } catch {
-        [void](Show-Mesaj "Güncelleme kuruldu ancak Uptoday otomatik açılamadı. Başlat menüsünden açabilirsiniz.`n`n$($_.Exception.Message)" 'Warning')
+        $uyari = Get-KurulumMetni "Güncelleme kuruldu ancak Uptoday otomatik açılamadı. Başlat menüsünden açabilirsiniz.`n`n$($_.Exception.Message)" `
+                                 "The update was installed, but Uptoday could not reopen automatically. You can open it from the Start menu.`n`n$($_.Exception.Message)"
+        [void](Show-Mesaj $uyari 'Warning')
         exit 1
     }
 }

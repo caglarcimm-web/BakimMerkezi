@@ -32,7 +32,7 @@ function Get-YeniSurum {
     if ($yeni -and $yeni -gt (ConvertTo-UcParcaliSurum $script:Surum)) {
         $etiketSurumu = "$($r.tag_name)".TrimStart('v','V')
         $zipler = @($r.assets | Where-Object { $_.name -eq "Uptoday-$etiketSurumu.zip" })
-        if ($zipler.Count -ne 1 -or "$($zipler[0].digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw 'Yeni sürümün doğrulanabilir güncelleme paketi henüz hazır değil.' }
+        if ($zipler.Count -ne 1 -or "$($zipler[0].digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw (Get-UptodayText 'Yeni sürümün doğrulanabilir güncelleme paketi henüz hazır değil.' 'A verifiable update package for the new version is not available yet.') }
         $zip = $zipler[0]
         $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
                                     ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }
@@ -48,34 +48,34 @@ function Get-GuncellemePaketi {
     # Yalnızca GitHub'dan, bu programın kendi deposundan indir
     if ($adres.Scheme -ne 'https' -or $adres.Host -ne 'github.com' -or
         -not ($script:GuncellemeDepolari | Where-Object { $adres.AbsolutePath.StartsWith("/$_/releases/download/", [StringComparison]::OrdinalIgnoreCase) })) {
-        throw "Güncelleme dosyası beklenmeyen bir adreste: $adres"
+        throw (Get-UptodayText "Güncelleme dosyası beklenmeyen bir adreste: $adres" "Unexpected update file address: $adres")
     }
-    if ($Yeni.ZipOzet -notmatch '^[0-9a-fA-F]{64}$') { throw 'Güncelleme dosyasının doğrulama özeti (SHA-256) yok; güvenlik için otomatik kurulmadı.' }
+    if ($Yeni.ZipOzet -notmatch '^[0-9a-fA-F]{64}$') { throw (Get-UptodayText 'Güncelleme dosyasının doğrulama özeti (SHA-256) yok; güvenlik için otomatik kurulmadı.' 'The update has no SHA-256 checksum, so Uptoday skipped automatic installation.') }
 
     $klasor = Join-Path $script:Veri ('Guncelleme-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $klasor -ErrorAction Stop | Out-Null
     try {
         $zip = Join-Path $klasor 'paket.zip'
-        Bilgi "İndiriliyor: Uptoday $($Yeni.Surum)"
+        Bilgi (Get-UptodayText "İndiriliyor: Uptoday $($Yeni.Surum)" "Downloading Uptoday $($Yeni.Surum)")
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $eskiIlerleme = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'   # PS 5.1'de ilerleme çubuğu indirmeyi çok yavaşlatır
         try { Invoke-WebRequest -Uri $adres -OutFile $zip -UserAgent 'Uptoday' -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop }
         finally { $ProgressPreference = $eskiIlerleme }
 
         $ozet = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-        if ($ozet -ne $Yeni.ZipOzet.ToUpperInvariant()) { throw 'İndirilen dosya doğrulanamadı (SHA-256 eşleşmedi). Güncelleme kurulmadı.' }
-        Tamam 'İndirilen dosya doğrulandı.'
+        if ($ozet -ne $Yeni.ZipOzet.ToUpperInvariant()) { throw (Get-UptodayText 'İndirilen dosya doğrulanamadı (SHA-256 eşleşmedi). Güncelleme kurulmadı.' 'The downloaded file did not match the SHA-256 checksum. The update was skipped.') }
+        Tamam (Get-UptodayText 'İndirilen dosya doğrulandı.' 'Download verified.')
 
         $acik = Join-Path $klasor 'dosyalar'
         Expand-Archive -LiteralPath $zip -DestinationPath $acik -Force -ErrorAction Stop
-        foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\Uptoday.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml') {
-            if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw "Güncelleme paketi eksik: $gerekli" }
+        foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Kurulum.ps1', 'Program\Uptoday.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Xaml.en.json', 'Program\Motor\Dil.ps1') {
+            if (-not (Test-Path -LiteralPath (Join-Path $acik $gerekli) -PathType Leaf)) { throw (Get-UptodayText "Güncelleme paketi eksik: $gerekli" "Update package is missing: $gerekli") }
         }
         $surum = ConvertTo-UcParcaliSurum $Yeni.Surum
         $motorMetni = Get-Content -LiteralPath (Join-Path $acik 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8 -ErrorAction Stop
-        if (-not $surum -or $motorMetni -notmatch '\$script:Surum\s*=\s*''([^'']+)''' -or (ConvertTo-UcParcaliSurum $Matches[1]) -ne $surum) { throw 'Güncelleme paketinin sürümü uyuşmuyor.' }
+        if (-not $surum -or $motorMetni -notmatch '\$script:Surum\s*=\s*''([^'']+)''' -or (ConvertTo-UcParcaliSurum $Matches[1]) -ne $surum) { throw (Get-UptodayText 'Güncelleme paketinin sürümü uyuşmuyor.' 'The update package version does not match.') }
         $beklenen = '{0}.{1}.{2}.0' -f $surum.Major,$surum.Minor,$surum.Build
-        if ((Get-Item -LiteralPath (Join-Path $acik 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw 'Güncelleme EXE sürümü uyuşmuyor.' }
+        if ((Get-Item -LiteralPath (Join-Path $acik 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) { throw (Get-UptodayText 'Güncelleme EXE sürümü uyuşmuyor.' 'The update executable version does not match.') }
         Get-ChildItem -LiteralPath $acik -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
         return (Join-Path $acik 'Program\Kurulum.ps1')
     } catch {
