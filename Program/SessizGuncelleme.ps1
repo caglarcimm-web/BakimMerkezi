@@ -11,14 +11,14 @@ $kilit = Join-Path $kullaniciVerisi 'UygulamaGuncelleme.lock'
 if ($StoreGuncelle) {
     Invoke-ZamanliGuncelleme -Tur Store -Calistir {
         param($deneme)
-        Invoke-SessizStoreGuncellemeleri -RaporKlasoru (Join-Path $kullaniciVerisi 'StoreGuncellemeleri') -KilitDosyasi $kilit -Deneme $deneme
+        Invoke-SessizStoreGuncellemeleri -RaporKlasoru (Join-Path $kullaniciVerisi 'StoreGuncellemeleri') -DigerRaporKlasoru (Join-Path $kullaniciVerisi 'ProgramGuncellemeleri') -KilitDosyasi $kilit -Deneme $deneme
     }
 } elseif ($ProgramlariGuncelle) {
     Invoke-ZamanliGuncelleme -Tur Programlar -Calistir {
         param($deneme)
         $veri = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday'
         $haric = @(Read-Liste 'HaricTutulanlar.txt' -Klasor $veri)
-        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru (Join-Path $kullaniciVerisi 'ProgramGuncellemeleri') -KilitDosyasi $kilit -HaricTutulanlar $haric -Deneme $deneme
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru (Join-Path $kullaniciVerisi 'ProgramGuncellemeleri') -DigerRaporKlasoru (Join-Path $kullaniciVerisi 'StoreGuncellemeleri') -KilitDosyasi $kilit -HaricTutulanlar $haric -Deneme $deneme
     }
 } else {
     Send-BekleyenSurucuBildirimi
