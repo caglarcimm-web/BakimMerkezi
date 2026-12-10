@@ -1443,7 +1443,7 @@
                             </StackPanel>
                             <TextBlock Text="Geri bildirim" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
                             <CheckBox x:Name="AyarGeriBildirim" Content="Geri bildirim gönder"/>
-                            <TextBlock Text="Hata ve bakım sonuçlarından kısa bir özet gönderilir; dosyalarınızın içeriği gönderilmez." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <TextBlock Text="Kısa hata ve bakım özetleri ile eşleşmeyen aygıtların model kimlikleri gönderilir. Donanım geri bildirimi seri numarası veya dosya içeriği içermez." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <Button x:Name="BtnAyarKaydet" Content="Ayarları kaydet" Style="{StaticResource AnaDugme}" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                         </StackPanel>
                     </Border>

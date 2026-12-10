@@ -34,6 +34,7 @@ foreach ($name in '$script:Fircalar','$script:Sayfalar','$script:TurStili','$scr
 }
 # Replace only actions that would access or change the host.
 function Start-SistemOzeti {}
+function Send-DonanimGeriBildirimi {}
 function Start-BaslangicTarama {}
 function Update-AyarSayfasi {}
 function Update-RaporListesi {}

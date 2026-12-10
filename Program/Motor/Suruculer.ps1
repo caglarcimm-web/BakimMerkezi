@@ -399,6 +399,29 @@ function Get-KisaKimlik([string]$Kimlik) {
 
 # Bir donanım firmasının sürücüsü nereden alınmalı: yonga üreticisinin kendi aracı varsa o; bileşen yongalarında bilgisayar/anakart
 # üreticisi; yazıcı, fare, telefon gibi çevre birimlerinde firmanın kendi sitesi.
+# Yalnızca model kimliği alınır; örnek kimliğinin aygıta özel son bölümü rapora girmez.
+function Get-DonanimGeriBildirimAdaylari($Aygitlar) {
+    foreach ($aygit in $Aygitlar) {
+        $kod = $aygit.ConfigManagerErrorCode
+        if ($kod -eq 22) { continue }
+        $parcalar = ([string]$aygit.InstanceId).ToUpperInvariant().Split('\')
+        if ($parcalar.Count -lt 2) { continue }
+
+        $model = $parcalar[1]
+        $kimlik = switch -CaseSensitive ($parcalar[0]) {
+            'PCI' { if ($model -cmatch '\AVEN_(?!0000|FFFF)[0-9A-F]{4}&DEV_[0-9A-F]{4}(?:&SUBSYS_[0-9A-F]{8})?(?:&REV_[0-9A-F]{2})?\z') { "PCI\$model" } }
+            'USB' { if ($model -cmatch '\AVID_(?!0000|FFFF)[0-9A-F]{4}&PID_[0-9A-F]{4}(?:&MI_[0-9A-F]{2})?\z') { "USB\$model" } }
+            'ACPI' {
+                if ($model -cmatch '\A(?:VEN_[A-Z0-9]{3,4}&DEV_[A-F0-9]{4}|[A-Z]{3,4}[A-F0-9]{4})\z' -and
+                    ($kod -eq 28 -or $model -cnotmatch '\A(?:PNP|ACPI)')) { "ACPI\$model" }
+            }
+        }
+        if (-not $kimlik) { continue }
+        $neden = if ($kod -eq 28) { 'SurucuEksik' } elseif (-not (Get-DonanimFirmasi $kimlik)) { 'UreticiEslesmiyor' }
+        if ($neden) { [pscustomobject]@{ Kimlik=$kimlik; Neden=$neden } }
+    }
+}
+
 function Get-SurucuKaynagi([string]$Firma, $Uretici) {
     if (Test-Desenle $Firma '^Intel') { return 'Intel Driver & Support Assistant' }
     if (Test-Desenle $Firma '^AMD') { return 'AMD Software (amd.com/support)' }
