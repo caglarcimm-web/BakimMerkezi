@@ -113,14 +113,12 @@ function Get-SessizWinGetRaporDosyalari([string]$Klasor, [string]$Onek, [switch]
     }
 }
 
-function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [string]$RaporKlasoru, [string]$Onek, [string]$KimlikDeseni) {
+function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [string]$RaporKlasoru, [string]$Onek, [string]$KimlikDeseni, $Deneme) {
     $acilis = Get-WindowsAcilisZamani
-    if (-not $acilis) { return }
     foreach ($dosya in Get-GuncellemeKayitDosyalari $RaporKlasoru ($Onek + '-') -Sinir 0) {
         try { $r = Read-GuncellemeKaydi $dosya } catch { continue }
         $zaman = ConvertTo-GuncellemeZamani $r.BitisUtc
         if (-not $zaman) { $zaman = ConvertTo-GuncellemeZamani $r.BaslangicUtc }
-        if ($acilis -le $zaman) { continue }
 
         $degisti = $false
         foreach ($p in $r.Paketler) {
@@ -129,6 +127,14 @@ function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [stri
             $hedef = ConvertTo-SayisalPaketSurumu $p.HedefSurum
             $onceki = ConvertTo-SayisalPaketSurumu $p.OncekiSurum
             if (-not $hedef -or -not $onceki -or $hedef -le $onceki) { continue }
+
+            # Doğrulama sonucu değişse bile bu görev önceden işlenmiş paketi tekrar kurmaz.
+            $p.Id
+            if (-not $acilis -or $acilis -le $zaman) {
+                if ($Deneme) { $Deneme.YenidenBaslat = $true }
+                continue
+            }
+
             $surum = Get-KuruluPaketSurumu $Yol $p.Id $Kaynak -Etkilesimsiz -KullaniciKapsami:($Kaynak -eq 'winget')
             $etkin = ConvertTo-SayisalPaketSurumu $surum
             if (-not $etkin) { continue }
@@ -300,11 +306,19 @@ function Invoke-SessizWinGetGuncellemeleri {
         $yol = Get-WingetYolu
         if (-not $yol) { throw 'WinGet (Uygulama Yükleyicisi) bulunamadı.' }
         Assert-ResmiWinGetKaynagi $yol $Kaynak
-        Complete-BekleyenWinGetDogrulamasi $yol $Kaynak $RaporKlasoru $onek $kimlikDeseni
+        $oncekiKurulumKimlikleri = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($kimlik in Complete-BekleyenWinGetDogrulamasi $yol $Kaynak $RaporKlasoru $onek $kimlikDeseni $Deneme) {
+            [void]$oncekiKurulumKimlikleri.Add($kimlik)
+        }
+        $yenidenKurulmayan = 0
         $adaylar = @(Get-WingetTablosu -Kaynak $Kaynak -Etkilesimsiz)
         foreach ($aday in $adaylar) {
             if ($program -and (Test-Eslesme $aday.Id $HaricTutulanlar)) {
                 $rapor.HaricTutulanSayisi++
+                continue
+            }
+            if ($oncekiKurulumKimlikleri.Contains([string]$aday.Id)) {
+                $yenidenKurulmayan++
                 continue
             }
             $rapor.Paketler += [ordered]@{
@@ -319,7 +333,11 @@ function Invoke-SessizWinGetGuncellemeleri {
                 WinGetKodu = $null
             }
         }
+        if ($yenidenKurulmayan) {
+            $rapor.Neden = "$yenidenKurulmayan aday önceki kurulumun sürüm doğrulaması kapsamında. Sonuç özgün geçmiş kaydında gösterilir."
+        }
         $rapor.Durum = if ($rapor.Paketler.Count) { 'İşleniyor' }
+            elseif ($yenidenKurulmayan) { 'Önceki kurulumlar yeniden denenmedi' }
             elseif ($rapor.HaricTutulanSayisi) { 'Bulunan paketler hariç tutuldu' }
             else { 'Bu kapsamda güncelleme bulunmadı' }
         $adetler = @{}

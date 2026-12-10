@@ -15,7 +15,13 @@ try {
         function Get-WinGetSabitlemeNedeni {}
         function Get-SessizProgramKurucu { 'msix' }
         function Get-WingetTablosu($Kaynak, [switch]$Etkilesimsiz) {
-            if (-not $test.Tara) { return }
+            if (-not $test.Tara) {
+                if ($test.YinelenenAday) {
+                    $id = if ($Kaynak -eq 'winget') { 'Microsoft.AppInstaller' } else { '9WZDNCRFIVN1' }
+                    [pscustomobject]@{ Id=$id; Ad=$id; Kurulu='1.0'; Yeni='2.0' }
+                }
+                return
+            }
             foreach ($id in $surumler.Keys | Sort-Object) {
                 if (($id -eq '9WZDNCRFIVN1') -ne ($Kaynak -eq 'msstore')) { continue }
                 [pscustomobject]@{ Id=$id; Ad=$id; Kurulu='1.0'; Yeni='2.0' }
@@ -23,7 +29,8 @@ try {
         }
         function Get-KuruluPaketSurumu($Yol, $Id, $Kaynak, [switch]$Etkilesimsiz, [switch]$KullaniciKapsami) {
             if (-not $test.Tara) {
-                if (-not $Etkilesimsiz -or $KullaniciKapsami.IsPresent -ne ($Kaynak -eq 'winget') -or
+                if (-not $Etkilesimsiz -or
+                    (-not $test.YinelenenAday -and $KullaniciKapsami.IsPresent -ne ($Kaynak -eq 'winget')) -or
                     ($Id -eq '9WZDNCRFIVN1') -ne ($Kaynak -eq 'msstore')) { throw 'Doğrulama, kaynağı veya kullanıcı kapsamını değiştirdi.' }
                 $test.Dogrulama++
             }
@@ -72,7 +79,12 @@ try {
 
         Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
         if ($test.Dogrulama -ne 0) { throw 'Aynı Windows oturumunda doğrulama denendi.' }
-
+        $test.YinelenenAday = $true
+        $deneme.YenidenBaslat = $false
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program -Deneme $deneme
+        if ($test.Kurulum -ne 5 -or $test.Dogrulama -ne 0 -or -not $deneme.YenidenBaslat) {
+            throw 'Aynı oturumda bekleyen paket yeniden işlendi.'
+        }
         $test.Acilis = [DateTime]::UtcNow.AddMilliseconds(1)
         Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
         Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $store
@@ -81,8 +93,14 @@ try {
         if ($eskiSurum.Durum -ne 'Sürüm doğrulaması bekliyor' -or $eskiSurum.SonrakiSurum -ne '1.0') {
             throw 'Yeniden başlatma sonrası eski sürüm görüldüğünde kayıt sonraki göreve bırakılmalı.'
         }
+        $sonrakiKayitlar = @((Get-GuncellemeGecmisi -MakineKlasoru $klasor -KullaniciKlasoru $klasor).Gecmis.Paketler |
+            Where-Object Ad -eq 'Microsoft.AppInstaller')
+        if ($test.Kurulum -ne 5 -or $sonrakiKayitlar.Count -ne 1) {
+            throw 'Eski sürüm görünürken yeniden kurulum veya ikinci paket kaydı oluştu.'
+        }
         $surumler['Microsoft.AppInstaller'] = '2.0.0.0'
         Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        $test.YinelenenAday = $false
         $son = Read-GuncellemeKaydi $programDosyasi
         $storeSon = Read-GuncellemeKaydi $storeDosyasi
         $paketler = @{}
@@ -96,6 +114,10 @@ try {
 
         $gecmis = Get-GuncellemeGecmisi -MakineKlasoru $klasor -KullaniciKlasoru $klasor
         $kurulan = @($gecmis.Gecmis | Where-Object Kurulan -gt 0)
+        if (@($gecmis.Gecmis.Paketler | Where-Object Ad -eq 'Microsoft.AppInstaller').Count -ne 1 -or
+            @($gecmis.Gecmis.Paketler | Where-Object Ad -eq '9WZDNCRFIVN1').Count -ne 1) {
+            throw 'Doğrulanan paketin özgün kaydı dışında ikinci bir kayıt oluştu.'
+        }
         if ($kurulan.Count -ne 2 -or ($kurulan.Paketler | Where-Object Kuruldu).Ad -notcontains 'Microsoft.AppInstaller') {
             throw 'Doğrulanan paketler geçmişte güncellenmiş olarak görünmüyor.'
         }
