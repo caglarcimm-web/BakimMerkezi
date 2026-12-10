@@ -30,6 +30,25 @@ try {
     }
 } finally { $thread.CurrentCulture = $originalCulture }
 Write-Host 'The real administrator worker parameters accepted the ASCII update payload in Turkish and English and rejected non-ASCII input.'
+& $motor {
+    $fixture = @{ Directory=$null; Arguments=$null }
+    function Test-Yonetici { $true }
+    function Open-TekKopyaKilidi($Name) { [Threading.Mutex]::new() }
+    function Initialize-Bakim { param($Kok,$ArayuzDili,$Cikis) }
+    function Get-YeniSurum([switch]$Zorla) { @{ Surum='5.7.21' } }
+    function Get-GuncellemePaketi($Yeni) { 'C:\Staged update\Program\Kurulum.ps1' }
+    function Start-Process {
+        param($FilePath,$WindowStyle,$WorkingDirectory,$ArgumentList)
+        $fixture.Directory=$WorkingDirectory
+        $fixture.Arguments=$ArgumentList
+    }
+    $sonuc = Invoke-UptodayAdminAction -Islem UptodayGuncelle -Veri @{Surum='5.7.21'} -Kok 'C:\Program Files\Uptoday\Program' -ArayuzDili tr -IsteyenPID $PID
+    if (-not $sonuc.Baslatildi -or $fixture.Directory -ine [Environment]::SystemDirectory -or
+        $fixture.Arguments -notlike '* -Sessiz -BekleId *') {
+        throw 'The silent installer did not start from a system directory outside the replaced program and staging folders.'
+    }
+}
+Write-Host 'The in-app updater launches the silent installer outside the program files being replaced.'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('UptodayYetki-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 $makine = Join-Path $root 'Uptoday'
