@@ -490,10 +490,28 @@ function ConvertTo-SurucuGuncellemesi($Guncelleme, $Aygitlar, $KuruluSuruculer) 
     }
 }
 
-function Find-WuSurucuPaketleri($Oturum) {
-    $sonuc = $Oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0 and Type='Driver'")
-    if ($sonuc.ResultCode -ne 2) { throw "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode))." }
-    foreach ($g in $sonuc.Updates) { if (-not $g.IsHidden -and -not $g.IsInstalled) { $g } }
+function Find-WuSurucuPaketleri {
+    param($Oturum, [ValidateSet('Tumu','Onerilen','IstegeBagli')][string]$Tur = 'Tumu')
+    $sorgu = "IsInstalled=0 and IsHidden=0 and Type='Driver'"
+    if ($Tur -eq 'Onerilen') { $sorgu += ' and IsAssigned=1 and BrowseOnly=0' }
+    if ($Tur -eq 'IstegeBagli') { $sorgu += ' and BrowseOnly=1' }
+    $arayici = $Oturum.CreateUpdateSearcher()
+    if ($Tur -ne 'Tumu') { $arayici.CanAutomaticallyUpgradeService = $false }
+    $sonuc = $arayici.Search($sorgu)
+    if ($sonuc.ResultCode -ne 2) {
+        foreach ($uyari in $sonuc.Warnings) {
+            if (Get-ArkaPlanGeciciNedeni $uyari.HResult) {
+                throw [Runtime.InteropServices.COMException]::new('Windows Update sürücü araması geçici olarak tamamlanamadı.', [int]$uyari.HResult)
+            }
+        }
+        throw "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode))."
+    }
+    foreach ($g in $sonuc.Updates) {
+        if ($g.IsHidden -or $g.IsInstalled) { continue }
+        if ($Tur -eq 'Onerilen' -and ($g.Type -ne 2 -or $g.BrowseOnly -ne $false)) { continue }
+        if ($Tur -eq 'IstegeBagli' -and $g.BrowseOnly -ne $true) { continue }
+        $g
+    }
 }
 
 function Get-IstegeBagliSuruculer {

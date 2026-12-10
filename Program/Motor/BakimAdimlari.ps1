@@ -43,6 +43,7 @@ function Invoke-WindowsUpdate {
         }
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl
         $istegeBagliSurucu = 0
+        $ayriSurucu = 0
         foreach ($g in $sonuc.Updates) {
             $kayit = [pscustomobject]@{
                 Ad=$g.Title; KB=@($g.KBArticleIDs | ForEach-Object { [string]$_ })
@@ -56,16 +57,23 @@ function Invoke-WindowsUpdate {
                 Bildir "Atlandı (isteğe bağlı/önizleme): $($g.Title)"
                 continue
             }
+            if ($g.Type -eq 2) {
+                $ayriSurucu++
+                $kayit.Durum = 'Atlandı'
+                $kayit.Neden = 'Önerilen sürücüler uyumluluğu denetleyen ayrı sürücü göreviyle işlenir.'
+                Bildir "Sürücü tam bakımda kurulmadı: $($g.Title)"
+                continue
+            }
             if (-not $g.EulaAccepted) { try { $g.AcceptEula() } catch {} }
-            $tur = if ($g.Type -eq 2) { 'Sürücü' } else { 'Güncelleme' }
-            Bilgi "[$tur] $($g.Title)"
+            Bilgi "[Güncelleme] $($g.Title)"
             [void]$liste.Add($g)
         }
         # Üretici sürücüleri çoğu zaman isteğe bağlı gelir; mevcut sürücünün yerine geçebileceği için sormadan kurulmaz
         $script:BakimIstegeBagliSurucu = $istegeBagliSurucu
         if ($liste.Count -eq 0) {
-            $gecmisDurum = if ($gecmisPaketleri.Count) { 'İsteğe bağlı paketler atlandı' } else { 'Bu kapsamda güncelleme bulunmadı' }
+            $gecmisDurum = if ($gecmisPaketleri.Count) { 'Bu kapsamda kurulacak paket bulunmadı' } else { 'Bu kapsamda güncelleme bulunmadı' }
             if ($istegeBagliSurucu) { Tamam "Zorunlu Windows güncellemeleri tamam. İsteğe bağlı $istegeBagliSurucu sürücü güncellemesini Uygulamalar > Sürücüler sekmesinden inceleyebilirsiniz." }
+            elseif ($ayriSurucu) { Tamam "Kurulacak Windows yazılım güncellemesi yok. $ayriSurucu sürücü ayrı güncelleme görevine bırakıldı." }
             else { Tamam 'Windows güncel, yüklenecek güncelleme yok.' }
             return
         }

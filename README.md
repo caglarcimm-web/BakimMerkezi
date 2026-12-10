@@ -71,6 +71,12 @@ Windows yama görevi bilgisayar açıldığında, tarama, Store ve program göre
 
 Bağlantı kesintisi veya başka bir kurulum nedeniyle ertelenen işlem yaklaşık 15, 30, 60 ve 120 dakika arayla yeniden denenir. Sorun sürerse görev normal aralığa döner. İşlem sonucu ve planlanan deneme zamanı güncelleme geçmişine yazılır. Oturum kapalıyken kullanıcıya ait görevler çalışmaz.
 
+### Önerilen sürücülerin sessiz kurulumu
+
+**Uptoday Surucu Guncellemeleri** görevi bilgisayar açıldıktan sekiz dakika sonra başlayıp normal aralıklarla Windows Update'in otomatik dağıtıma sunduğu sürücüleri denetler. Tam donanım kimliği, aygıt durumu ve hedef sürüm doğrulanır. Firmware, BIOS ve UEFI paketleri sessiz kurulmaz. İsteğe bağlı sürücüler **Uygulamalar > Sürücüler** bölümünde kullanıcı onayı bekler.
+
+Kurulumdan sonra aygıttaki etkin sürüm yeniden okunur. Yeniden başlatma gerekirse Uptoday bildirir ve bilgisayarı yeniden başlatmaz. Bekleyen sürüm doğrulaması bir sonraki Windows açılışında sürücü görevi tarafından yeniden ele alınır. Sonuçlar **Genel Bakış > Güncelleme geçmişi** bölümündedir. Görev, Windows Görev Zamanlayıcı'dan devre dışı bırakılabilir.
+
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.

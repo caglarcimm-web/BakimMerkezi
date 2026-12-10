@@ -21,6 +21,7 @@ if ($StoreGuncelle) {
         Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru (Join-Path $kullaniciVerisi 'ProgramGuncellemeleri') -KilitDosyasi $kilit -HaricTutulanlar $haric -Deneme $deneme
     }
 } else {
+    Send-BekleyenSurucuBildirimi
     Invoke-ZamanliGuncelleme -Tur Tarama -Calistir {
         param($deneme)
         Invoke-SessizGuncellemeTaramasi -RaporKlasoru (Join-Path $kullaniciVerisi 'GuncellemeTaramasi') -Deneme $deneme

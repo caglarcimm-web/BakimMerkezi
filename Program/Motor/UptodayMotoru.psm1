@@ -45,6 +45,7 @@ $script:WingetGuncelYok = -1978335189   # 0x8A15002B: uygulanabilir güncelleme 
 . (Join-Path $PSScriptRoot 'SessizWinGet.ps1')
 . (Join-Path $PSScriptRoot 'GuncellemeGecmisi.ps1')
 . (Join-Path $PSScriptRoot 'ArkaPlanGuncelleme.ps1')
+. (Join-Path $PSScriptRoot 'SessizSuruculer.ps1')
 . (Join-Path $PSScriptRoot 'Baslangic.ps1')
 . (Join-Path $PSScriptRoot 'ProgramGuncelleme.ps1')
 
