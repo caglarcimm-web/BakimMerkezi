@@ -59,6 +59,18 @@ if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator
     exit
 }
 
+function Remove-UptodayKullaniciKlasoru([string]$Kok) {
+    $tamKok = [IO.Path]::GetFullPath($Kok)
+    $hedef = Join-Path $tamKok 'Uptoday'
+    $oge = Get-Item -LiteralPath $hedef -Force -ErrorAction Stop
+    if (-not $oge.PSIsContainer -or $oge.FullName -ine $hedef) { throw 'Kullanıcı veri klasörü doğrulanamadı.' }
+    for ($ust = $oge; $ust; $ust = $ust.Parent) {
+        if ($ust.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Kullanıcı veri yolu bağlantı içeriyor.' }
+    }
+    # .NET alt klasörlerdeki bağlantıların hedeflerine girmez.
+    [IO.Directory]::Delete($hedef,$true)
+}
+
 # Kurulu program açıksa dosyaları değiştirmeden önce kapatılmasını iste
 function Close-AcikProgram {
     $yamaGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $YamaGoreviAdi -ErrorAction SilentlyContinue
@@ -196,11 +208,19 @@ try {
             if (-not (Test-Path -LiteralPath $k)) { continue }
             try { Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction Stop } catch { $kalanlar.Add($k) }
         }
-        $veriler = @($Veri, $EskiVeri | Where-Object { Test-Path -LiteralPath $_ })
+        $KullaniciVeriKoku = [Environment]::GetFolderPath('LocalApplicationData')
+        $KullaniciVeri = if ($KullaniciVeriKoku) { Join-Path $KullaniciVeriKoku 'Uptoday' }
+        $KullaniciDurumAnahtari = 'HKCU:\Software\Uptoday\ArkaPlanGuncelleme'
+        $veriler = @($Veri, $EskiVeri, $KullaniciVeri, $KullaniciDurumAnahtari |
+            Where-Object { $_ -and (Test-Path -LiteralPath $_) })
         # Veri silme geri alınamaz: Enter'a basmak "Hayır" olsun
-        if ($veriler.Count -and (Show-Mesaj "Ayarlar ve bakım raporları da silinsin mi?`n`n$($veriler -join "`n")" 'Question' 'YesNo' 'No') -eq 'Yes') {
+        $hesap = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        if ($veriler.Count -and (Show-Mesaj "Ayarlar, bakım raporları ve güncelleme geçmişi de silinsin mi?`nKullanıcı verileri: $hesap`n`n$($veriler -join "`n")" 'Question' 'YesNo' 'No') -eq 'Yes') {
             foreach ($v in $veriler) {
-                try { Remove-Item -LiteralPath $v -Recurse -Force -ErrorAction Stop } catch { $kalanlar.Add($v) }
+                try {
+                    if ($v -eq $KullaniciVeri) { Remove-UptodayKullaniciKlasoru $KullaniciVeriKoku }
+                    else { Remove-Item -LiteralPath $v -Recurse -Force -ErrorAction Stop }
+                } catch { $kalanlar.Add($v) }
             }
         }
         # Bu betik program klasöründen çalıştığı için klasörü ayrı bir işlem siler ve sonucu o bildirir
