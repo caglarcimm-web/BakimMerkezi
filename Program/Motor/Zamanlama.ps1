@@ -70,7 +70,9 @@ function Set-SessizGuncellemeGorevi {
     $eylem = New-ScheduledTaskAction -Execute $exe -Argument $tanim.Arguman -WorkingDirectory $kurulum
     $tetik = New-ScheduledTaskTrigger -AtLogOn
     $tetik.Delay = $tanim.Gecikme
+    $tetik.Repetition = New-CimInstance -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ClassName 'MSFT_TaskRepetitionPattern' -ClientOnly -Property @{ Interval='PT15M'; StopAtDurationEnd=$false }
     $ayarlar = @{
+        StartWhenAvailable = $true
         AllowStartIfOnBatteries = $true
         DontStopIfGoingOnBatteries = $true
         MultipleInstances = 'IgnoreNew'
@@ -107,6 +109,7 @@ function Set-SessizWindowsYamaGorevi {
     $gorev.Principal.RunLevel = 1
     $tetik = $gorev.Triggers.Create(8) # TASK_TRIGGER_BOOT
     $tetik.Delay = 'PT5M'
+    $tetik.Repetition.Interval = 'PT15M'
     $gorev.Settings.Enabled = -not $DevreDisi
     $gorev.Settings.StartWhenAvailable = $true
     $gorev.Settings.DisallowStartIfOnBatteries = $false

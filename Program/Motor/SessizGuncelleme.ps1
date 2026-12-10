@@ -5,6 +5,11 @@
     $arayici.CanAutomaticallyUpgradeService = $false
     $sonuc = $arayici.Search("IsInstalled=0 and IsHidden=0 and Type='$Tur'")
     if ($sonuc.ResultCode -ne 2) {
+        foreach ($uyari in $sonuc.Warnings) {
+            if (Get-ArkaPlanGeciciNedeni $uyari.HResult) {
+                throw [Runtime.InteropServices.COMException]::new('Windows Update geçici olarak yanıt vermedi.', [int]$uyari.HResult)
+            }
+        }
         throw "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode))."
     }
     foreach ($g in $sonuc.Updates) {
@@ -30,7 +35,7 @@ function Save-SessizGuncellemeRaporu($Rapor, [string]$Dosya) {
 
 # Haftalık bakımın ayarlarına, güncelleme kurucularına ve raporlarına dokunmaz.
 function Invoke-SessizGuncellemeTaramasi {
-    param([Parameter(Mandatory)][string]$RaporKlasoru)
+    param([Parameter(Mandatory)][string]$RaporKlasoru, $Deneme)
     $taramalar = [ordered]@{
         Windows = @{ Kapsam = 'Windows Update Agent yazılım kataloğu'; Tara = { Get-SessizWindowsAdaylari Software } }
         Store = @{ Kapsam = 'Microsoft Store: WinGet msstore kaynağında eşleşen paketler'; Tara = { Get-WingetTablosu -Kaynak msstore } }
@@ -61,8 +66,16 @@ function Invoke-SessizGuncellemeTaramasi {
                 Adaylar = @()
             }
         }
+        $agYok = $Deneme -and -not (Test-ArkaPlanAgBaglantisi)
         foreach ($ad in $taramalar.Keys) {
             $kaynak = $rapor.Kaynaklar[$ad]
+            if ($agYok) {
+                $kaynak.Durum = 'Ertelendi'
+                $kaynak.Neden = 'Ağ bağlantısı yok.'
+                $kaynak.BitisUtc = [DateTime]::UtcNow.ToString('o')
+                Set-ArkaPlanErteleme $Deneme Baglanti $kaynak
+                continue
+            }
             $kaynak.Durum = 'Taranıyor'
             Save-SessizGuncellemeRaporu $rapor $dosya
             try {
@@ -70,8 +83,10 @@ function Invoke-SessizGuncellemeTaramasi {
                 $kaynak.Adaylar = @(& $tara)
                 $kaynak.Durum = if ($kaynak.Adaylar.Count) { 'Güncelleme bulundu' } else { 'Bu kapsamda güncelleme bulunmadı' }
             } catch {
-                $kaynak.Durum = 'Doğrulanamadı'
+                $gecici = Get-ArkaPlanIstisnaNedeni $_.Exception
+                $kaynak.Durum = if ($Deneme -and $gecici) { 'Ertelendi' } else { 'Doğrulanamadı' }
                 $kaynak.Neden = $_.Exception.Message
+                Set-ArkaPlanErteleme $Deneme $gecici $kaynak
             }
             $kaynak.BitisUtc = [DateTime]::UtcNow.ToString('o')
         }

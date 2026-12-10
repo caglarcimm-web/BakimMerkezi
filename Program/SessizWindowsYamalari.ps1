@@ -7,5 +7,8 @@ if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne 'S-1-5-18'
 }
 Set-Location -LiteralPath $PSScriptRoot
 Import-Module (Join-Path $PSScriptRoot 'Motor\UptodayMotoru.psm1') -DisableNameChecking
-Initialize-Bakim -Kok $PSScriptRoot -Veri (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday')
-Invoke-SessizWindowsYamalari -RaporKlasoru (Join-Path (Get-VeriKlasoru) 'WindowsGuncellemeleri')
+Invoke-ZamanliGuncelleme -Tur Windows -Calistir {
+    param($deneme)
+    Initialize-Bakim -Kok $PSScriptRoot -Veri (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday')
+    Invoke-SessizWindowsYamalari -RaporKlasoru (Join-Path (Get-VeriKlasoru) 'WindowsGuncellemeleri') -Deneme $deneme
+}
