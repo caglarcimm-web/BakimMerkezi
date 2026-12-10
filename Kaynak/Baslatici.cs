@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Uptoday")]
 [assembly: AssemblyDescription("Uptoday")]
 [assembly: AssemblyCompany("Uptoday")]
-[assembly: AssemblyVersion("5.7.13.0")]
-[assembly: AssemblyFileVersion("5.7.13.0")]
+[assembly: AssemblyVersion("5.7.14.0")]
+[assembly: AssemblyFileVersion("5.7.14.0")]
 
 static class Baslatici
 {
