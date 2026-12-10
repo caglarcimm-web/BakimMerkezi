@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Islem,
     [Parameter(Mandatory)][ValidatePattern('^UptodayAdmin-[a-f0-9]{32}$')][string]$Boru,
     [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$IsteyenPID,
-    [Parameter(Mandatory)][ValidateLength(4,24576)][ValidatePattern('^[A-Za-z0-9+/]+={0,2}$')][string]$Icerik
+    [Parameter(Mandatory)][ValidateLength(4,24576)][ValidatePattern('\A[A-Za-z0-9+/]+={0,2}\z', Options = [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)][string]$Icerik
 )
 $ErrorActionPreference = 'Stop'
 $env:SystemRoot = [Environment]::GetFolderPath('Windows')

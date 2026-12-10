@@ -281,7 +281,7 @@ function Invoke-UptodayAdminAction {
                 try {
                     $ps = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
                     $arg = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Sessiz -BekleId {1}' -f $betik,$IsteyenPID
-                    Start-Process -FilePath $ps -WindowStyle Hidden -WorkingDirectory $Kok -ArgumentList $arg -ErrorAction Stop
+                    Start-Process -FilePath $ps -WindowStyle Hidden -WorkingDirectory ([Environment]::SystemDirectory) -ArgumentList $arg -ErrorAction Stop
                 } catch {
                     Remove-GuncellemeKlasoru (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $betik)))
                     throw
