@@ -220,10 +220,28 @@ function Remove-BaslangicKalintisi {
 }
 
 # Kaldırılabilir tüm adaylar. Kayıt ve kısayollar önce gider; ardından boşta kalan onay değerleri de temizlenir.
+function Test-BaslangicKalintisiMakine($Kalinti) {
+    $Kalinti.Anahtar -like 'HKLM:\*' -or
+        ($Kalinti.Tur -eq 'Kisayol' -and $Kalinti.Anahtar -and $Kalinti.Anahtar -ieq [Environment]::GetFolderPath('CommonStartup'))
+}
+
+function Remove-SeciliBaslangicKalintilari($Kayitlar) {
+    $sayi = 0
+    $hatalar = [Collections.Generic.List[string]]::new()
+    foreach ($tur in 'Kayit','Kisayol','Onay') {
+        foreach ($k in @($Kayitlar | Where-Object Tur -eq $tur)) {
+            try { if (Remove-BaslangicKalintisi $k) { $sayi++ } }
+            catch { $hatalar.Add("$($k.Ad): $($_.Exception.Message)") }
+        }
+    }
+    [pscustomobject]@{ Kaldirilan=$sayi; Hatalar=$hatalar.ToArray() }
+}
+
 function Remove-BaslangicKalintilari {
+    param([switch]$YalnizKullanici)
     $sayi = 0; $hatalar = New-Object System.Collections.Generic.List[string]
     foreach ($tur in 'Kayit', 'Kisayol', 'Onay') {
-        foreach ($k in @(Get-BaslangicKalintilari | Where-Object { $_.Silinebilir -and $_.Tur -eq $tur })) {
+        foreach ($k in @(Get-BaslangicKalintilari | Where-Object { $_.Silinebilir -and $_.Tur -eq $tur -and (-not $YalnizKullanici -or -not (Test-BaslangicKalintisiMakine $_)) })) {
             try { [void](Remove-BaslangicKalintisi $k); $sayi++ } catch { $hatalar.Add("$($k.Ad): $($_.Exception.Message)") }
         }
     }

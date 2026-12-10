@@ -7,6 +7,7 @@ function Initialize-Bakim {
         [scriptblock]$Cikis,
         [ValidateSet('auto','tr','en')] [string]$ArayuzDili,
         [string]$Veri = (Join-Path $env:ProgramData 'Uptoday'),
+        [switch]$SaltOkunur,
         [switch]$KorumaAtla   # arayüzün arka plan işleri: izinler ana süreç açılırken zaten kuruldu (~1 sn/iş)
     )
     # 5.4'ten önceki ("Bakım Merkezi") ayar klasörünü bir kez yeni adına taşı; taşınamazsa eskisiyle devam et.
@@ -14,18 +15,27 @@ function Initialize-Bakim {
     $eskiVeri = Join-Path $env:ProgramData 'BakimMerkezi'
     $tasindi = $false
     if (-not $PSBoundParameters.ContainsKey('Veri') -and -not (Test-Path -LiteralPath $Veri) -and (Test-Path -LiteralPath $eskiVeri)) {
-        try {
-            Move-Item -LiteralPath $eskiVeri -Destination $Veri -ErrorAction Stop
-            $tasindi = $true
-        } catch { $Veri = $eskiVeri }
+        if ($SaltOkunur) { $Veri = $eskiVeri }
+        else {
+            try {
+                Move-Item -LiteralPath $eskiVeri -Destination $Veri -ErrorAction Stop
+                $tasindi = $true
+            } catch { $Veri = $eskiVeri }
+        }
     }
     $script:Kok   = $Kok
     $script:Veri  = $Veri
     $script:Cikis = $Cikis
+    $script:SaltOkunur = [bool]$SaltOkunur
     $script:Ozet.Clear()
     $script:BekleyenUygulamalar.Clear()
     $script:BaslangicProgramlari.Clear()
     $script:YenidenBaslatGerekli = $false
+    if ($SaltOkunur) {
+        $dilTercihi = if ($ArayuzDili) { $ArayuzDili } else { (Get-BakimAyarlari).ArayuzDili }
+        $script:UptodayLanguage = Resolve-UptodayLanguage -Preference $dilTercihi
+        return
+    }
     # Önce koruma: klasör yoksa yönetici izinleriyle oluşturulur (araya kullanıcı dosyası giremesin)
     if (-not $KorumaAtla) { Protect-VeriKlasoru }
     New-Item -ItemType Directory -Path $script:Veri -Force -ErrorAction Stop | Out-Null
@@ -52,6 +62,26 @@ function Initialize-Bakim {
 
 function Test-Yonetici {
     ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Haftalık bakım ve yönetici işlemleri aynı korumalı kilidi paylaşır. Pencere kendi oturum kilidini kullanır.
+function Open-TekKopyaKilidi([string]$Ad) {
+    $izin = New-Object System.Security.AccessControl.MutexSecurity
+    foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
+        $izin.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule ([System.Security.Principal.SecurityIdentifier]$sid), 'FullControl', 'Allow'))
+    }
+    $yeni = $false
+    $m = [System.Threading.Mutex]::new($false, $Ad, [ref]$yeni, $izin)
+    try {
+        $kimin = $m.GetAccessControl().GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        if ($kimin -notin @('S-1-5-32-544', 'S-1-5-18', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)) {
+            throw 'Kilit başka bir hesaba ait.'
+        }
+        return $m
+    } catch {
+        $m.Dispose()
+        throw
+    }
 }
 
 # Veri klasörünü (ayarlar, güncelleme listeleri) yalnızca yöneticiler ve SYSTEM yazabilsin; kullanıcılar okuyabilsin.

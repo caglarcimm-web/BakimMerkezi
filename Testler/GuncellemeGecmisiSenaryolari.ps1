@@ -78,6 +78,16 @@ try {
         if ($bozuk.Okunamayan -ne 1 -or $bozuk.YenidenBaslat -ne 'Gerekli' -or $bozuk.Gecmis.Count -ne 7) {
             throw 'Bozuk kayıt diğer kaynakları veya canlı yeniden başlatma durumunu gizledi.'
         }
+        $yerelKayitDizini = $kullanici
+        function Get-UptodayUserHistoryFolder { param([switch]$Olustur) $yerelKayitDizini }
+        function Test-Yonetici { $false }
+        $yerelPaket = [pscustomobject]@{ Ad='Normal kullanıcı işlemi'; Durum='Güncellendi'; Kaynak='winget'; SonrakiSurum='3.0' }
+        Save-UptodayUygulamaSonuclari -Baslangic $simdi.AddMinutes(-1) -Sonuclar @($yerelPaket)
+        $karisik = Get-GuncellemeGecmisi -MakineKlasoru $makine -KullaniciKlasoru $kullanici
+        $elle = @($karisik.Gecmis | Where-Object { $_.Kaynak -eq 'Programlar' -and $_.Islem -eq 'Elle güncelleme' })
+        if ($elle.Count -ne 2 -or -not ($elle.Paketler | Where-Object { $_.Ad -eq $yerelPaket.Ad -and $_.Surum -eq '3.0' })) {
+            throw "Yerel geçmiş kaydı bulunamadı ($($elle.Count) elle güncelleme, $($karisik.Okunamayan) okunamadı): $($elle.Paketler | ConvertTo-Json -Compress)"
+        }
     } $gecici
 } finally {
     $kok = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'

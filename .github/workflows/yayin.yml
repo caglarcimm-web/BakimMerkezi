@@ -70,7 +70,7 @@ jobs:
           Copy-Item -LiteralPath Uptoday.exe -Destination (Join-Path $gecici 'BakimMerkezi.exe')
           Compress-Archive -Path (Join-Path $gecici '*') -DestinationPath $eskiZip
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $gerekli = 'Uptoday.exe','Program/Uptoday.ps1','Program/Kurulum.ps1','Program/Motor/UptodayMotoru.psm1','Program/Arayuz/AnaPencere.xaml','Program/Arayuz/Xaml.en.json','Program/Motor/Dil.ps1','Program/Arayuz/Arayuz.ps1','Kur.cmd','OKUBENI.txt'
+          $gerekli = 'Uptoday.exe','Program/Uptoday.ps1','Program/YoneticiIslemi.ps1','Program/Kurulum.ps1','Program/Motor/UptodayMotoru.psm1','Program/Arayuz/AnaPencere.xaml','Program/Arayuz/Xaml.en.json','Program/Motor/Dil.ps1','Program/Arayuz/Arayuz.ps1','Kur.cmd','OKUBENI.txt'
           foreach ($p in @(@{ Zip = $zip; Ek = @() }, @{ Zip = $eskiZip; Ek = @('BakimMerkezi.exe') })) {
             $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $p.Zip).Path)
             try {

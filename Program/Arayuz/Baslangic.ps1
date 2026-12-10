@@ -50,7 +50,7 @@ function Set-BaslangicKalintilari($Liste) {
     Update-KalintiSilDugmesi
 }
 function Set-SeciliBaslangic([bool]$Acik) {
-    if (-not $script:BaslangicTablosu) { return }
+    if ($script:Is -or $script:FarkliHesap -or -not $script:BaslangicTablosu) { return }
     [void]$UI.BaslangicGrid.CommitEdit(); [void]$UI.BaslangicGrid.CommitEdit()
     $secili = @($script:BaslangicTablosu.Rows | Where-Object { $_['Sec'] -eq $true })
     if (-not $secili.Count) { Show-Kutu (Get-UptodayText 'Önce listeden program seçin (soldaki kutuyu işaretleyin).' 'Select an app by checking the box on the left.') 'Warning'; return }
@@ -63,14 +63,43 @@ function Set-SeciliBaslangic([bool]$Acik) {
         $onay = (Get-UptodayText "Bu kayıtlar bir sonraki oturumda otomatik başlamayacak.`n`n$($etkiler -join "`n`n")`n`nAçılışta başlamaları kapatılsın mı?" "These entries will no longer start automatically at the next sign-in.`n`n$($etkiler -join "`n`n")`n`nDisable them at startup?")
         if (-not (Confirm-Kutu $onay)) { return }
     }
-    $hata = 0
-    foreach ($s in $secili) {
-        try { Set-BaslangicDurumu -Onay $s['Onay'] -Kayit $s['Kayit'] -Acik $Acik } catch { $hata++; Write-HataGunlugu ($_ | Out-String) }
+    $kayitlar = @($secili | ForEach-Object { [pscustomobject]@{ Onay=$_['Onay']; Kayit=$_['Kayit'] } })
+    $makine = @($kayitlar | Where-Object Onay -like 'HKLM:\*')
+    $kullanici = @($kayitlar | Where-Object Onay -notlike 'HKLM:\*')
+    if (-not $makine.Count) {
+        $sonuc = Invoke-BaslangicDegisikligi $kullanici $Acik
+        Complete-BaslangicDegisikligi $sonuc $Acik
+        return
     }
+
+    $script:BekleyenBaslangicDegisikligi = [pscustomobject]@{ Kayitlar=$kullanici; Acik=$Acik }
+    [void](Start-Is -Baslik 'Başlangıç kayıtları değiştiriliyor' -YoneticiIslemi BaslangicDegistir -Parametre @{ Kayitlar=$makine; Acik=$Acik } -IptalOlunca { $script:BekleyenBaslangicDegisikligi = $null } -Bitince {
+        $yerel = $script:BekleyenBaslangicDegisikligi
+        $script:BekleyenBaslangicDegisikligi = $null
+        if (-not $Sync.Sonuc) { return }
+        $son = Invoke-BaslangicDegisikligi $yerel.Kayitlar $yerel.Acik
+        Complete-BaslangicDegisikligi ([pscustomobject]@{
+            Toplam=(($Sync.Sonuc.Toplam) + $son.Toplam); Hata=(($Sync.Sonuc.Hata) + $son.Hata)
+        }) $yerel.Acik
+    })
+}
+
+function Invoke-BaslangicDegisikligi($Kayitlar, [bool]$Acik) {
+    $hata = 0
+    foreach ($kayit in $Kayitlar) {
+        try { Set-BaslangicDurumu -Onay $kayit.Onay -Kayit $kayit.Kayit -Acik $Acik }
+        catch { $hata++; Write-HataGunlugu ($_ | Out-String) }
+    }
+    [pscustomobject]@{ Toplam=@($Kayitlar | Where-Object { $_ }).Count; Hata=$hata }
+}
+
+function Complete-BaslangicDegisikligi($Sonuc, [bool]$Acik) {
     Start-BaslangicTarama
     $ne = if ($Acik) { (Get-UptodayText 'açılışta başlayacak' 'will start automatically') } else { (Get-UptodayText 'artık açılışta başlamayacak' 'will no longer start automatically') }
-    if ($hata) { Show-Kutu (Get-UptodayText "$($secili.Count - $hata) program $ne; $hata program değiştirilemedi." "$($secili.Count - $hata) apps $ne. Uptoday could not change $hata apps.") 'Warning' }
-    else { Show-Kutu (Get-UptodayText "$($secili.Count) program $ne. Değişiklik bir sonraki açılışta geçerli olur." "$($secili.Count) apps $ne. The change takes effect at the next sign-in.") }
+    if ($Sonuc.Hata) {
+        $tamam = $Sonuc.Toplam - $Sonuc.Hata
+        Show-Kutu (Get-UptodayText "$tamam program ${ne}; $($Sonuc.Hata) program değiştirilemedi." "$tamam apps $ne. Uptoday could not change $($Sonuc.Hata) apps.") 'Warning'
+    } else { Show-Kutu (Get-UptodayText "$($Sonuc.Toplam) program $ne. Değişiklik bir sonraki açılışta geçerli olur." "$($Sonuc.Toplam) apps $ne. The change takes effect at the next sign-in.") }
 }
 
 function Update-KalintiSilDugmesi {
@@ -81,17 +110,37 @@ function Update-KalintiSilDugmesi {
 
 function Start-BaslangicKalintiTumu {
     if ($script:Is -or $script:FarkliHesap) { return }
-    $sayi = @($UI.KalintiBaslangicGrid.ItemsSource | Where-Object { $_.Silinebilir }).Count
+    $secili = @($UI.KalintiBaslangicGrid.ItemsSource | Where-Object Silinebilir)
+    $sayi = $secili.Count
     if (-not $sayi) { Show-Kutu (Get-UptodayText 'Kaldırılabilir başlangıç kalıntısı yok.' 'No removable startup entries were found.') 'Warning'; return }
     if (-not (Confirm-Kutu (Get-UptodayText "$sayi başlangıç kalıntısı kalıcı olarak silinecek. Programların kendisine dokunulmaz. Devam edilsin mi?" "$sayi orphaned startup entries will be permanently removed. The apps will be kept. Continue?"))) { return }
-    [void](Start-Is -Baslik 'Başlangıç kalıntıları kaldırılıyor' -Kod { $Sync.Sonuc = Remove-BaslangicKalintilari } -Bitince {
-        $r = $Sync.Sonuc
-        if ($r) {
-            $metin = (Get-UptodayText "$($r.Kaldirilan) başlangıç kalıntısı silindi." "Orphaned startup entries removed: $($r.Kaldirilan).")
-            if (@($r.Hatalar).Count) { Show-Kutu ($metin + (Get-UptodayText "`n`nKaldırılamayanlar:`n" "`n`nCould not remove:`n") + (@($r.Hatalar) -join "`n")) 'Warning' } else { Show-Kutu $metin }
-        }
-        Start-BaslangicTarama
+    $makine = @($secili | Where-Object { Test-BaslangicKalintisiMakine $_ })
+    if ($makine.Count) {
+        $script:BekleyenKullaniciKalintilari = @($secili | Where-Object { -not (Test-BaslangicKalintisiMakine $_) })
+        [void](Start-Is -Baslik 'Başlangıç kalıntıları kaldırılıyor' -YoneticiIslemi BaslangicKalinti -Parametre @{Kayitlar=$makine} -IptalOlunca { $script:BekleyenKullaniciKalintilari = $null } -Bitince {
+            $yerel = $script:BekleyenKullaniciKalintilari
+            $script:BekleyenKullaniciKalintilari = $null
+            if (-not $Sync.Sonuc) { return }
+            $son = Remove-SeciliBaslangicKalintilari $yerel
+            Complete-BaslangicKalintilari ([pscustomobject]@{
+                Kaldirilan=($Sync.Sonuc.Kaldirilan + $son.Kaldirilan); Hatalar=(@($Sync.Sonuc.Hatalar) + @($son.Hatalar))
+            })
+        })
+        return
+    }
+    [void](Start-Is -Baslik 'Başlangıç kalıntıları kaldırılıyor' -Kod { $Sync.Sonuc = Remove-BaslangicKalintilari -YalnizKullanici } -Bitince {
+        Complete-BaslangicKalintilari $Sync.Sonuc
     })
+}
+
+function Complete-BaslangicKalintilari($Sonuc) {
+    if ($Sonuc) {
+        $metin = (Get-UptodayText "$($Sonuc.Kaldirilan) başlangıç kalıntısı silindi." "Orphaned startup entries removed: $($Sonuc.Kaldirilan).")
+        $hatalar = @($Sonuc.Hatalar | Where-Object { $_ })
+        if ($hatalar.Count) { Show-Kutu ($metin + (Get-UptodayText "`n`nKaldırılamayanlar:`n" "`n`nCould not remove:`n") + ($hatalar -join "`n")) 'Warning' }
+        else { Show-Kutu $metin }
+    }
+    Start-BaslangicTarama
 }
 
 function Start-BaslangicKalintiSilme {
@@ -99,6 +148,10 @@ function Start-BaslangicKalintiSilme {
     $secili = $UI.KalintiBaslangicGrid.SelectedItem
     if (-not $secili -or -not $secili.Silinebilir) { Show-Kutu (Get-UptodayText 'Kaldırılabilir bir başlangıç kalıntısı seçin.' 'Select a removable startup entry.') 'Warning'; return }
     if (-not (Confirm-Kutu (Get-UptodayText "'$($secili.Ad)' başlangıç kalıntısı kalıcı olarak silinecek. Programın kendisine dokunulmaz. Devam edilsin mi?" "The orphaned startup entry '$($secili.Ad)' will be permanently removed. The app will be kept. Continue?"))) { return }
+    if (Test-BaslangicKalintisiMakine $secili) {
+        [void](Start-Is -Baslik 'Başlangıç kalıntısı kaldırılıyor' -YoneticiIslemi BaslangicKalinti -Parametre @{Kayitlar=@($secili)} -Bitince { Complete-BaslangicKalintilari $Sync.Sonuc })
+        return
+    }
     [void](Start-Is -Baslik 'Başlangıç kalıntısı kaldırılıyor' -Parametre $secili -Kod {
         $Sync.Sonuc = Remove-BaslangicKalintisi $P
     } -Bitince {

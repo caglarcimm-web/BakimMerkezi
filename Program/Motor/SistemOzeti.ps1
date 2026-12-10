@@ -192,9 +192,12 @@ function Get-SaglikTaramasi {
     try { $t = Get-Content $yol -Raw -Encoding UTF8 | ConvertFrom-Json; if ($t.Tarih -as [datetime]) { return $t } } catch {}
     return $null
 }
-function Save-SaglikTaramasi($Ozet) {
-    [pscustomobject]@{ Tarih = (Get-Date).ToString('o'); Puan = $Ozet.Puan; UygulamaGuncelleme = $Ozet.UygulamaGuncelleme; UygulamaTaramaDurumu = $Ozet.UygulamaTaramaDurumu } |
-        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $script:Veri 'Tarama.json') -Encoding UTF8 -ErrorAction Stop
+function Save-SaglikTaramasi($Ozet, [switch]$PassThru) {
+    $kayit = [pscustomobject]@{ Tarih = (Get-Date).ToString('o'); Puan = $Ozet.Puan; UygulamaGuncelleme = $Ozet.UygulamaGuncelleme; UygulamaTaramaDurumu = $Ozet.UygulamaTaramaDurumu }
+    if (-not $script:SaltOkunur) {
+        $kayit | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $script:Veri 'Tarama.json') -Encoding UTF8 -ErrorAction Stop
+    }
+    if ($PassThru) { $kayit }
 }
 
 function Get-SistemOzeti {
@@ -313,7 +316,7 @@ function Get-SistemOzeti {
         $ozet.UygulamaTaramaDurumu = $ozet.SonTarama.UygulamaTaramaDurumu
     }
     Set-SaglikPuani $ozet
-    if ($Tarama) { Save-SaglikTaramasi $ozet; $ozet.SonTarama = Get-SaglikTaramasi }
+    if ($Tarama) { $ozet.SonTarama = Save-SaglikTaramasi $ozet -PassThru }
     return $ozet
 }
 
@@ -512,6 +515,7 @@ function Get-DonanimKaydi {
 
 function Save-DonanimKaydi($Liste) {
     $kayit = [pscustomobject]@{ Sema=1; Tarih=(Get-Date).ToString('o'); Liste=@($Liste) }
+    if ($script:SaltOkunur) { return $kayit }
     $yol = Join-Path $script:Veri 'Donanim.json'
     $gecici = Join-Path $script:Veri ('Donanim-' + [guid]::NewGuid().ToString('N') + '.tmp')
     try {

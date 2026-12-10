@@ -22,28 +22,14 @@ function Start-GuncellemeDenetimi {
 function Start-GuncellemeKurulumu($Yeni) {
     if (-not (Confirm-Kutu ((Get-UptodayText "Uptoday $($Yeni.Surum) sürümüne güncellensin mi? (Kullandığınız: $(Get-BakimSurumu))`n`n" "Update to Uptoday $($Yeni.Surum)? You are running $(Get-BakimSurumu).`n`n") +
             (Get-UptodayText 'Yeni sürüm indirilip doğrulanacak, program kapanıp birkaç saniye içinde yeniden açılacak. Ayarlarınız ve raporlarınız korunur.' 'Uptoday will download and verify the new version, then close and reopen in a few seconds. Your settings and reports will be kept.')))) { return }
-    [void](Start-Is -Baslik 'Güncelleme indiriliyor' -Parametre "$($Yeni.Surum)" -Kod {
-            try {
-                $Sync.GuncellemeBetigi = $null; $Sync.FarkliSurum = $null
-                $y = Get-YeniSurum -Zorla   # önbellekteki eski bilgi yerine güncel indirme adresini al
-                # Onaydan sonra daha yeni bir sürüm yayımlandıysa onu onaysız indirme; kullanıcıya yeniden sor
-                if ($y -and "$($y.Surum)" -ne $P) { $Sync.FarkliSurum = $y }
-                elseif ($y) { $Sync.GuncellemeBetigi = Get-GuncellemePaketi $y }
-                $Sync.GuncellemeHatasi = $null
-            } catch { $Sync.GuncellemeBetigi = $null; $Sync.GuncellemeHatasi = $_.Exception.Message }
-        } -Bitince {
-            if ($Sync.GuncellemeHatasi) { Show-Kutu (Get-UptodayText "Güncelleme yapılamadı:`n`n$($Sync.GuncellemeHatasi)`n`nDaha sonra tekrar deneyin." "The update failed:`n`n$($Sync.GuncellemeHatasi)`n`nTry again later.") 'Warning'; return }
-            if ($Sync.FarkliSurum) { Show-GuncellemeBandi $Sync.FarkliSurum; Start-GuncellemeKurulumu $Sync.FarkliSurum; return }
-            if (-not $Sync.GuncellemeBetigi) { $UI.GuncellemeBant.Visibility = 'Collapsed'; Show-Kutu (Get-UptodayText 'Uptoday zaten güncel.' 'Uptoday is already up to date.'); return }
-            try {
-                Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden `
-                    -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$($Sync.GuncellemeBetigi)`" -Sessiz -BekleId $PID" -ErrorAction Stop
-            } catch {
-                $paketKlasoru = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Sync.GuncellemeBetigi))
-                Remove-GuncellemeKlasoru $paketKlasoru
-                Show-Kutu (Get-UptodayText "Güncelleme kurulumu başlatılamadı: $($_.Exception.Message)" "Could not start the update installer: $($_.Exception.Message)") 'Warning'
-                return
-            }
-            $Pencere.Close()
-        })
+    [void](Start-Is -Baslik 'Güncelleme indiriliyor' -YoneticiIslemi UptodayGuncelle -Parametre @{ Surum = "$($Yeni.Surum)" } -Bitince {
+        if ($Sync.Sonuc.Baslatildi) { $Pencere.Close(); return }
+        if ($Sync.Sonuc.FarkliSurum) {
+            Show-GuncellemeBandi $Sync.Sonuc.FarkliSurum
+            Start-GuncellemeKurulumu $Sync.Sonuc.FarkliSurum
+            return
+        }
+        $UI.GuncellemeBant.Visibility = 'Collapsed'
+        Show-Kutu (Get-UptodayText 'Uptoday zaten güncel.' 'Uptoday is already up to date.')
+    })
 }

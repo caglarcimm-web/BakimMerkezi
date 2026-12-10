@@ -53,16 +53,16 @@ function Show-BaslangicHatasi([string]$Metin) {
     } catch { Write-Host $Metin -ForegroundColor Red }
 }
 
-# --- Yönetici değilsek kendimizi yönetici olarak yeniden başlat --------------------
-if (-not (Test-Yonetici)) {
+$script:SaltOkunur = -not (Test-Yonetici)
+# Haftalık tam bakım yönetici yetkisi ister. Pencere kullanıcının mevcut yetkisiyle açılır.
+if ($Otomatik -and $script:SaltOkunur) {
     # Yükseltilmiş kopya hâlâ yönetici değilse döngüye girmeyelim
     if ($Yukseltildi) {
         Show-BaslangicHatasi (Get-BaslangicMetni 'Uptoday yönetici hesabıyla çalışmalıdır. Yönetici olarak açmayı deneyin.' `
             'Uptoday must run as an administrator. Try opening it as administrator.')
         exit 1
     }
-    $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$BetikYolu`" -Yukseltildi"
-    if ($Otomatik) { $arg += ' -Otomatik' } else { $arg = '-WindowStyle Hidden ' + $arg }
+    $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$BetikYolu`" -Yukseltildi -Otomatik"
     try { Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList $arg -ErrorAction Stop }
     catch {
         Show-BaslangicHatasi (Get-BaslangicMetni 'Uptoday yönetici izni olmadan çalışamaz. Lütfen izin isteğine "Evet" deyin.' `
@@ -71,76 +71,7 @@ if (-not (Test-Yonetici)) {
     exit
 }
 
-# Aynı anda iki kopya (iki pencere ya da pencere + haftalık görev) çalışmasın
-# Kilit yalnızca yöneticilere açık oluşturulur. Gerçek Uptoday hep yönetici olarak çalıştığından kilidin sahibi
-# yöneticiler/SYSTEM/bu hesap değilse adı başkası önceden almıştır: bakım sessizce atlanmasın, kilitsiz devam edilir.
-function Open-TekKopyaKilidi([string]$Ad) {
-    $izin = New-Object System.Security.AccessControl.MutexSecurity
-    foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
-        $izin.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule ([System.Security.Principal.SecurityIdentifier]$sid), 'FullControl', 'Allow'))
-    }
-    $yeni = $false
-    $m = [System.Threading.Mutex]::new($false, $Ad, [ref]$yeni, $izin)
-    $kimin = $m.GetAccessControl().GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    if ($kimin -notin @('S-1-5-32-544', 'S-1-5-18', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)) { $m.Dispose(); throw 'Kilit başka bir hesaba ait.' }
-    return $m
-}
-$sahip = $false
-$kilitUyarisi = $null
-try {
-    $script:TekKopya = Open-TekKopyaKilidi 'Global\Uptoday'
-    try { $sahip = $script:TekKopya.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
-} catch {
-    $script:TekKopya = $null
-    $sahip = $true
-    $kilitUyarisi = "Tek kopya kilidi kullanılamadı, kilitsiz devam edildi: $($_.Exception.Message)"
-}
-# Haftalık bakım zamanı geldiğinde pencere açıksa atlanmaz: kullanıcıya haber verilir ve pencere kapanana kadar beklenir
-if (-not $sahip -and $Otomatik) {
-    $arayuzAcik = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)" -match 'Uptoday\.ps1' -and "$($_.CommandLine)" -notmatch '-Otomatik' }).Count -gt 0
-    if ($arayuzAcik) {
-        $bildir = { param($b, $m) try { Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop; Show-WindowsBildirimi -Baslik $b -Metin $m } catch {} }
-        & $bildir (Get-BaslangicMetni 'Haftalık bakım bekliyor' 'Weekly maintenance is waiting') `
-            (Get-BaslangicMetni 'Uptoday açık. Pencereyi kapattığınızda haftalık bakım başlayacak.' 'Weekly maintenance will start when you close Uptoday.')
-        try { $sahip = $script:TekKopya.WaitOne([TimeSpan]::FromHours(2)) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
-        if (-not $sahip) {
-            & $bildir (Get-BaslangicMetni 'Haftalık bakım yapılamadı' 'Weekly maintenance did not run') `
-                (Get-BaslangicMetni 'Uptoday 2 saat boyunca açık kaldı. Bakımı Uptoday''deki Bakım sayfasından başlatabilirsiniz.' `
-                    'Uptoday stayed open for two hours. You can start maintenance from the Maintenance page.')
-            exit 1
-        }
-    }
-}
-if (-not $sahip) {
-    # İkinci kopya açılmaz; açık pencere varsa küçültülmüşse geri açılır ve öne getirilir
-    if (-not $Otomatik) {
-        Add-Type -Namespace Uptoday -Name Pencere -MemberDefinition @'
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string sinif, string baslik);
-[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr p);
-[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr p, int k);
-[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr p);
-'@
-        # Pencere henüz açılıyor olabilir: birkaç saniye bekle
-        for ($i = 0; $i -lt 20; $i++) {
-            $p = [Uptoday.Pencere]::FindWindow($null, 'Uptoday')
-            if ($p -ne [IntPtr]::Zero) {
-                [void][Uptoday.Pencere]::ShowWindow($p, $(if ([Uptoday.Pencere]::IsIconic($p)) { 9 } else { 5 }))
-                [void][Uptoday.Pencere]::SetForegroundWindow($p)
-                break
-            }
-            Start-Sleep -Milliseconds 300
-        }
-        # Pencere yoksa otomatik bakım arka planda sürüyordur
-        if ($p -eq [IntPtr]::Zero) {
-            Show-BaslangicHatasi (Get-BaslangicMetni 'Otomatik bakım şu anda çalışıyor. Bitince Uptoday''i açabilirsiniz.' `
-                'Automatic maintenance is running. You can open Uptoday when it finishes.')
-        }
-    }
-    exit 0
-}
-
-foreach ($gerekli in 'Motor\UptodayMotoru.psm1', 'Motor\Dil.ps1', 'Arayuz\AnaPencere.xaml', 'Arayuz\Xaml.en.json', 'Arayuz\Arayuz.ps1') {
+foreach ($gerekli in 'Motor\UptodayMotoru.psm1', 'Motor\Dil.ps1', 'Arayuz\AnaPencere.xaml', 'Arayuz\Xaml.en.json', 'Arayuz\Arayuz.ps1', 'YoneticiIslemi.ps1') {
     if (-not (Test-Path (Join-Path $Kok $gerekli))) {
         Show-BaslangicHatasi (Get-BaslangicMetni "Program dosyası eksik: $gerekli`n`nZip içindeki TÜM dosya ve klasörleri ($Kok) içine kopyaladığınızdan emin olun." `
             "A program file is missing: $gerekli`n`nMake sure you extracted every file and folder from the ZIP into $Kok.")
@@ -150,9 +81,63 @@ foreach ($gerekli in 'Motor\UptodayMotoru.psm1', 'Motor\Dil.ps1', 'Arayuz\AnaPen
 
 try {
     Import-Module $MotorYolu -Force -DisableNameChecking -ErrorAction Stop
-    Initialize-Bakim -Kok $Kok
-    $script:BaslangicRaporKlasoru = Get-RaporKlasoru
-    Write-BaslangicGunlugu $kilitUyarisi
+    $sahip = $false
+    $kilitUyarisi = $null
+    try {
+        if ($Otomatik) {
+            $script:TekKopya = Open-TekKopyaKilidi 'Global\Uptoday'
+        } else {
+            $kimlik = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $script:TekKopya = [System.Threading.Mutex]::new($false, "Local\Uptoday.UI.$kimlik")
+        }
+        try { $sahip = $script:TekKopya.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
+    } catch {
+        if ($script:TekKopya) { $script:TekKopya.Dispose() }
+        $script:TekKopya = $null
+        $sahip = $true
+        $kilitUyarisi = "Tek kopya kilidi kullanılamadı, kilitsiz devam edildi: $($_.Exception.Message)"
+    }
+    # Açık pencere haftalık bakımı engellemez; ayrıcalıklı bir işlem varsa kilit beklenir.
+    if (-not $sahip -and $Otomatik) {
+        try {
+            Show-WindowsBildirimi -Baslik (Get-BaslangicMetni 'Haftalık bakım bekliyor' 'Weekly maintenance is waiting') -Metin (Get-BaslangicMetni 'Başka bir bakım işlemi sona erdiğinde haftalık bakım başlayacak.' 'Weekly maintenance will start after the other maintenance operation finishes.')
+        } catch {}
+        try { $sahip = $script:TekKopya.WaitOne([TimeSpan]::FromHours(2)) } catch [System.Threading.AbandonedMutexException] { $sahip = $true }
+        if (-not $sahip) {
+            try {
+                Show-WindowsBildirimi -Baslik (Get-BaslangicMetni 'Haftalık bakım yapılamadı' 'Weekly maintenance did not run') -Metin (Get-BaslangicMetni 'Başka bir bakım işlemi iki saat içinde bitmedi. Bakımı Uptoday üzerinden başlatabilirsiniz.' 'The other maintenance operation did not finish within two hours. You can start maintenance from Uptoday.')
+            } catch {}
+            exit 1
+        }
+    }
+    if (-not $sahip) {
+        # İkinci kopya açılmaz; açık pencere varsa küçültülmüşse geri açılır ve öne getirilir
+        if (-not $Otomatik) {
+            Add-Type -Namespace Uptoday -Name Pencere -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string sinif, string baslik);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr p);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr p, int k);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr p);
+'@
+            # Pencere henüz açılıyor olabilir: birkaç saniye bekle
+            for ($i = 0; $i -lt 20; $i++) {
+                $p = [Uptoday.Pencere]::FindWindow($null, 'Uptoday')
+                if ($p -ne [IntPtr]::Zero) {
+                    [void][Uptoday.Pencere]::ShowWindow($p, $(if ([Uptoday.Pencere]::IsIconic($p)) { 9 } else { 5 }))
+                    [void][Uptoday.Pencere]::SetForegroundWindow($p)
+                    break
+                }
+                Start-Sleep -Milliseconds 300
+            }
+        }
+        exit 0
+    }
+
+    Initialize-Bakim -Kok $Kok -SaltOkunur:$script:SaltOkunur
+    if (-not $script:SaltOkunur) {
+        $script:BaslangicRaporKlasoru = Get-RaporKlasoru
+        Write-BaslangicGunlugu $kilitUyarisi
+    }
 } catch {
     Show-BaslangicHatasi (Get-BaslangicMetni "Bakım motoru yüklenemedi:`n$($_.Exception.Message)" "The maintenance engine could not load:`n$($_.Exception.Message)")
     exit 1

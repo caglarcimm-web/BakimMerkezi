@@ -278,7 +278,7 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\SessizGuncelleme.ps1', 'Program\SessizWindowsYamalari.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\Xaml.en.json') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\YoneticiIslemi.ps1', 'Program\SessizGuncelleme.ps1', 'Program\SessizWindowsYamalari.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\Xaml.en.json') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) {
             throw (Get-KurulumMetni "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." "Setup file is missing: $gerekli. Extract all files from the ZIP together.")
         }

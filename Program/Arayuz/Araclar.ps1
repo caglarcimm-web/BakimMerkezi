@@ -125,11 +125,13 @@ function Start-SeciliTemizlik {
     $secili = @($UI.TemizlikGrid.SelectedItems)
     if (-not $secili.Count) { return }
     if (-not (Confirm-Kutu -Tehlikeli (Get-TemizlikOnayMetni $secili))) { return }
-    $UI.TemizlikGrid.ItemsSource = $null
+    $kodlar = @($secili | ForEach-Object Kod)
+    $yoneticiIslemi = if ($kodlar | Where-Object { $_ -notmatch '^(KullaniciTemp|GeriDonusum|Golgelendirici|Tarayici(?:Chrome|Edge|Brave|Vivaldi|Yandex|Opera|OperaGX|Firefox))$' }) { 'TemizlikUygula' }
+    $oncekiOzet = $UI.TemizlikOzet.Text
     $UI.TemizlikOzet.Text = (Get-UptodayText 'Temizleniyor...' 'Cleaning...')
     $UI.TemizlikSonucPanel.Visibility = 'Collapsed'
     Set-AtlananAyrintilari $UI.TemizlikTaramaAyrinti $UI.TemizlikTaramaMetni @()
-    [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -Parametre @($secili | ForEach-Object Kod) -Kod {
+    [void](Start-Is -Baslik 'Gelişmiş temizlik uygulanıyor' -IptalOlunca ({ $UI.TemizlikOzet.Text = $oncekiOzet }.GetNewClosure()) -YoneticiIslemi $yoneticiIslemi -Parametre $kodlar -Kod {
         $disk = [IO.DriveInfo]::new($env:SystemDrive)
         $once = try { $disk.TotalFreeSpace } catch { $null }
         $sonuc = Remove-TemizlikKategorileri -Kodlar $P

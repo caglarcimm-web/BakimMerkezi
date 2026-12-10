@@ -73,13 +73,19 @@ function Start-GereksizKaldirma {
 
 # Kaldırılan uygulamaları listeler; seçilenin Microsoft Store sayfasını açar
 function Show-KaldirilanlarMenusu {
-    $dosya = Join-Path (Get-VeriKlasoru) 'Kaldirilanlar.txt'
-    $satirlar = @(if (Test-Path -LiteralPath $dosya) { Get-Content -LiteralPath $dosya -Encoding UTF8 | Where-Object { $_ -match '\t' } })
+    $profil = try { Get-UptodayUserHistoryFolder } catch { $null }
+    $kokler = @((Get-VeriKlasoru), $profil) | Select-Object -Unique
+    $satirlar = @(foreach ($kok in $kokler) {
+        if (-not $kok) { continue }
+        $dosya = Get-Item -LiteralPath (Join-Path $kok 'Kaldirilanlar.txt') -Force -ErrorAction SilentlyContinue
+        if (-not $dosya -or $dosya.PSIsContainer -or $dosya.Length -gt 1MB -or ($dosya.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        Get-Content -LiteralPath $dosya.FullName -Encoding UTF8 | Where-Object { $_ -match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}\t[^\t]+\t[A-Za-z0-9][A-Za-z0-9_.-]*_[a-z0-9]+$' }
+    })
     $menu = New-Object System.Windows.Controls.ContextMenu
     if (-not $satirlar.Count) {
         $m = New-Object System.Windows.Controls.MenuItem; $m.Header = (Get-UptodayText 'Bu programla henüz uygulama kaldırılmadı' 'Uptoday has not removed any apps yet'); $m.IsEnabled = $false; [void]$menu.Items.Add($m)
     }
-    foreach ($s in ($satirlar | Select-Object -Last 25)) {
+    foreach ($s in ($satirlar | Sort-Object -Unique | Select-Object -Last 25)) {
         $tarih, $ad, $pfn = $s -split '\t', 3
         $ad = Get-UptodayUiStatus $ad
         $m = New-Object System.Windows.Controls.MenuItem
