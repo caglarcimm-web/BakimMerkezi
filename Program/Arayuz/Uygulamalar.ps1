@@ -153,7 +153,7 @@ function Set-SurucuUreticisi($Uretici, $Araclar) {
         $Araclar = @($Araclar) + @([pscustomobject]@{ Ad=(Get-UptodayText "$($Uretici.Ad) · Model desteği" "$($Uretici.Ad) · Model support"); Hedef=$Uretici.Adres })
     }
     foreach ($arac in $Araclar) {
-        if (-not $arac.Hedef) { continue }
+        if (-not (Test-SurucuAraciHedefi $arac.Hedef)) { continue }
         $oge = [Windows.Controls.MenuItem]::new()
         $oge.Header = $arac.Ad
         $oge.Tag = $arac.Hedef

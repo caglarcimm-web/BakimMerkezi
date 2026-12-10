@@ -320,6 +320,40 @@ function Get-SistemOzeti {
     return $ozet
 }
 
+function Get-KayitliSistemOzeti {
+    param([switch]$Yenile)
+
+    $dosyaAdi = 'SistemOzeti.json'
+    if (-not $Yenile) {
+        $kayit = try {
+            $yol = Join-Path (Get-UptodayUserHistoryFolder) $dosyaAdi
+            $dosya = Get-Item -LiteralPath $yol -ErrorAction Stop
+            if ($dosya -is [IO.FileInfo] -and $dosya.Length -le 1MB -and
+                -not ($dosya.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Get-Content -LiteralPath $yol -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            }
+        } catch { $null }
+        if ($kayit.Sema -eq 1 -and ($kayit.Tarih -as [datetime]) -and
+            $kayit.Ozet.Isletim -and $kayit.Ozet.RamGB -gt 0) {
+            $ozet = $kayit.Ozet
+            $ozet | Add-Member -NotePropertyMembers @{ SonBakim=(Get-SonBakimDurumu); Haftalik=(Get-HaftalikBakim); Oneriler=@() } -Force
+            Set-SaglikPuani $ozet  # Öneriler kayıtlı ölçümlerden, arayüzün geçerli dilinde oluşturulur.
+            $ozet | Add-Member -NotePropertyName OlcumZamani -NotePropertyValue ([datetime]$kayit.Tarih)
+            return $ozet
+        }
+    }
+
+    $ozet = Get-SistemOzeti -Tarama:$Yenile
+    $tarih = Get-Date
+    try {
+        $yol = Join-Path (Get-UptodayUserHistoryFolder -Olustur) $dosyaAdi
+        $veri = $ozet | Select-Object -Property * -ExcludeProperty SonBakim,Haftalik,Oneriler
+        Save-SessizGuncellemeRaporu @{ Sema=1; Tarih=$tarih.ToString('o'); Ozet=$veri } $yol
+    } catch { Uyari (Get-UptodayText 'Sistem bilgileri yerel kayda yazılamadı.' 'System information could not be saved locally.') }
+    $ozet | Add-Member -NotePropertyName OlcumZamani -NotePropertyValue $tarih
+    return $ozet
+}
+
 function Set-SaglikPuani($o) {
     $puan = 100
     $oneriler = New-Object 'System.Collections.Generic.List[object]'

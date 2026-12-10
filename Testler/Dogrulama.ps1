@@ -452,6 +452,53 @@ try {
     [IO.Directory]::Delete($inventoryTest)
 }
 Write-Host 'Hardware inventory persistence passed.'
+$ozetTest = Join-Path ([IO.Path]::GetTempPath()) ('UptodayOverview-' + [guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($ozetTest)
+try {
+    & (Get-Module UptodayMotoru) {
+        param($dir)
+        $olcumler = [System.Collections.Generic.List[bool]]::new()
+        $durum = @{ BakimHatasi=0; TaramaHatasi=$false }
+        function Get-UptodayUserHistoryFolder([switch]$Olustur) { $dir }
+        function Get-SonBakimDurumu { [pscustomobject]@{ Hata=$durum.BakimHatasi } }
+        function Get-HaftalikBakim { [pscustomobject]@{ Kurulu=$true } }
+        function Get-SistemOzeti([switch]$Tarama) {
+            if ($durum.TaramaHatasi) { throw 'Simulated measurement failure' }
+            $olcumler.Add([bool]$Tarama)
+            [pscustomobject]@{
+                Isletim='Windows 11'; RamGB=16; Islemci="CPU $($olcumler.Count)"
+                Diskler=@([pscustomobject]@{Harf='C:'; ToplamGB=100; BosGB=40; DoluYuzde=60})
+                SonTarama=$(if ($Tarama) { [pscustomobject]@{Tarih=(Get-Date).ToString('o')} })
+                Puan=100; Oneriler=@(@{Baslik='Measurement language'})
+            }
+        }
+        $dosya = Join-Path $dir 'SistemOzeti.json'
+        $ilk = Get-KayitliSistemOzeti
+        if ($olcumler.Count -ne 1 -or $olcumler[0] -or -not (Test-Path -LiteralPath $dosya)) { throw 'The first overview did not persist a lightweight measurement.' }
+        $durum.BakimHatasi=1
+        $kayitli = Get-KayitliSistemOzeti
+        if ($olcumler.Count -ne 1 -or $kayitli.Islemci -ne $ilk.Islemci -or
+            $kayitli.OlcumZamani -ne $ilk.OlcumZamani -or $kayitli.Diskler[0].DoluYuzde -ne 60 -or
+            $kayitli.SonBakim.Hata -ne 1 -or -not $kayitli.Haftalik.Kurulu -or 'Raporlar' -notin $kayitli.Oneriler.Eylem) {
+            throw 'Overview did not restore the measurement and refresh maintenance metadata.'
+        }
+        $yeni = Get-KayitliSistemOzeti -Yenile
+        if ($olcumler.Count -ne 2 -or -not $olcumler[1] -or -not $yeni.SonTarama) { throw 'Manual diagnostics did not refresh the overview.' }
+        $durum.TaramaHatasi=$true
+        try { $null = Get-KayitliSistemOzeti -Yenile; throw 'Expected diagnostics to fail.' }
+        catch { if ($_.Exception.Message -ne 'Simulated measurement failure') { throw } }
+        $kayitli = Get-KayitliSistemOzeti
+        if ($olcumler.Count -ne 2 -or $kayitli.Islemci -ne $yeni.Islemci -or -not $kayitli.SonTarama) { throw 'Failed diagnostics overwrote the last measurement.' }
+        [IO.File]::WriteAllText($dosya,'invalid json')
+        $durum.TaramaHatasi=$false
+        $onarilan = Get-KayitliSistemOzeti
+        if ($olcumler.Count -ne 3 -or $olcumler[2] -or $onarilan.Islemci -ne 'CPU 3') { throw 'Invalid overview cache did not recover.' }
+    } $ozetTest
+} finally {
+    [IO.File]::Delete((Join-Path $ozetTest 'SistemOzeti.json'))
+    [IO.Directory]::Delete($ozetTest)
+}
+Write-Host 'System overview: first measurement, cached startup, manual diagnostics, failed refresh and corrupt cache recovery passed.'
 $kalintiKoku = Join-Path ([IO.Path]::GetTempPath()) ('UptodayResidue-' + [guid]::NewGuid().ToString('N'))
 $eskiYerel = $env:LOCALAPPDATA
 $eskiDolasim = $env:APPDATA

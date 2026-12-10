@@ -254,7 +254,7 @@ $P = $Sync.Parametre
 $script:IsBasliklariEn = @{
     'Bakım' = 'Maintenance'
     'Donanım ayrıntıları' = 'Hardware details'
-    'Sistem bilgileri okunuyor' = 'Reading system information'
+    'Genel Bakış yükleniyor' = 'Loading overview'
     'Gelişmiş kalıntı taraması' = 'Scanning for leftovers'
     'Gelişmiş temizlik taraması' = 'Scanning for cleanup candidates'
     'Gelişmiş temizlik uygulanıyor' = 'Cleaning up'
@@ -372,7 +372,7 @@ function Complete-Is {
         }
         if ($is.Baslik -eq 'Bakım') { Show-BakimSonucKarti $null Durduruldu }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = (Get-UptodayText 'Tarama durduruldu.' 'Scan stopped.'); Restore-DonanimTablosu }
-        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $script:SonOzetZamani = [datetime]::MinValue; $UI.PuanBaslik.Text = (Get-UptodayText 'Okuma durduruldu' 'Read stopped'); $UI.PuanAciklama.Text = (Get-UptodayText '"Yenile"ye basarak yeniden okuyabilirsiniz.' 'Click "Refresh" to read again.') }
+        if ($is.Baslik -eq 'Genel Bakış yükleniyor') { $script:SonOzetZamani = [datetime]::MinValue; $UI.PuanBaslik.Text = (Get-UptodayText 'Okuma durduruldu' 'Read stopped'); $UI.PuanAciklama.Text = (Get-UptodayText '"Yenile"ye basarak yeniden okuyabilirsiniz.' 'Click "Refresh" to read again.') }
         if ($is.Baslik -eq 'Uygulamalar kaldırılıyor') { Start-GereksizTarama }
         elseif ($is.Baslik -eq 'Gelişmiş temizlik uygulanıyor') { Start-TemizlikTarama }
         elseif ($is.Baslik -eq 'Sürücüler kuruluyor') {
@@ -387,7 +387,7 @@ function Complete-Is {
         Show-Kutu (Get-UptodayText "İşlem sırasında beklenmeyen bir hata oluştu:`n`n$ilkSatir`n`nAyrıntılar: $(Join-Path (Get-RaporKlasoru) 'Hata.log')" "An unexpected error occurred.`n`n$ilkSatir`n`nDetails: $(Join-Path (Get-RaporKlasoru) 'Hata.log')") 'Error'
         if ($is.Baslik -eq 'Bakım') { Show-BakimSonucKarti $null Hata }
         if ($is.Baslik -eq 'Donanım ayrıntıları') { $UI.DonanimOzet.Text = (Get-UptodayText 'Tarama tamamlanamadı. Önceki kayıt korundu.' 'The scan did not complete. The previous record was kept.') }
-        if ($is.Baslik -eq 'Sistem bilgileri okunuyor') { $UI.PuanBaslik.Text = (Get-UptodayText 'Sistem bilgileri okunamadı' 'Could not read system information'); $UI.PuanAciklama.Text = (Get-UptodayText '"Yenile"ye basarak yeniden deneyin.' 'Click "Refresh" to try again.'); $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
+        if ($is.Baslik -eq 'Genel Bakış yükleniyor') { $UI.PuanBaslik.Text = (Get-UptodayText 'Sistem bilgileri okunamadı' 'Could not read system information'); $UI.PuanAciklama.Text = (Get-UptodayText '"Yenile"ye basarak yeniden deneyin.' 'Click "Refresh" to try again.'); $UI.PuanMetin.Text = '--'; $UI.PuanHalka.Stroke = Get-Firca '#9CA3AF' }
         return
     }
     if ($is.Bitince) { Invoke-Guvenli $is.Bitince }
