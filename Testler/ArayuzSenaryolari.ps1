@@ -565,7 +565,7 @@ try {
     $raporTest = Join-Path ([IO.Path]::GetTempPath()) ('UpTest-' + [guid]::NewGuid().ToString('N'))
     $oncekiVeri = Get-VeriKlasoru
     try {
-        Initialize-Bakim -Kok $program -Veri $raporTest -KorumaAtla
+        Initialize-Bakim -Kok $program -Veri $raporTest -ArayuzDili 'tr' -KorumaAtla
         $rapor = Join-Path (Get-RaporKlasoru) 'Rapor_test.html'
         [IO.File]::WriteAllText($rapor, '<html></html>')
         $script:SonRapor = $rapor
