@@ -30,11 +30,12 @@ try {
     }
     foreach ($senaryo in 'tr-No', 'tr-Yes', 'en-No', 'en-Yes') {
         $script:KurulumDili, $secim = $senaryo -split '-'
-        $durum = @{ Anahtar=$true; Sorular=0; VeriSil=$secim; Kalanlar=$null }
+        $durum = @{ Anahtar=$true; Donanim=$true; Sorular=0; VeriSil=$secim; Kalanlar=$null }
         $durumKoku = Join-Path $kok $senaryo
         $KullaniciVeriKoku = Join-Path $durumKoku 'Profil'
         $KullaniciVeri = Join-Path $KullaniciVeriKoku 'Uptoday'
         $KullaniciDurumAnahtari = 'HKCU:\Software\Uptoday\ArkaPlanGuncelleme'
+        $DonanimBildirimAnahtari = 'HKCU:\Software\Uptoday\DonanimGeriBildirim'
         $Veri = Join-Path $durumKoku 'Makine'
         $EskiVeri = Join-Path $durumKoku 'EskiVeri'
         $Hedef = Join-Path $durumKoku 'Kurulum'
@@ -70,11 +71,13 @@ try {
         function Test-Path {
             param($LiteralPath)
             if ($LiteralPath -eq $KullaniciDurumAnahtari) { return $durum.Anahtar }
+            if ($LiteralPath -eq $DonanimBildirimAnahtari) { return $durum.Donanim }
             Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath
         }
         function Remove-Item {
             param($LiteralPath,[switch]$Recurse,[switch]$Force,$ErrorAction)
             if ($LiteralPath -eq $KullaniciDurumAnahtari) { $durum.Anahtar=$false; return }
+            if ($LiteralPath -eq $DonanimBildirimAnahtari) { $durum.Donanim=$false; return }
             if ($LiteralPath -ne $Veri) { throw "Beklenmeyen silme hedefi ($LiteralPath)." }
             [IO.Directory]::Delete($Veri,$true)
         }
@@ -83,7 +86,7 @@ try {
         & $testAkisi
         $kalacak = $secim -eq 'No'
         if ([IO.Directory]::Exists($Veri) -ne $kalacak -or [IO.Directory]::Exists($gecmis) -ne $kalacak -or
-            $durum.Anahtar -ne $kalacak -or @($durum.Kalanlar).Count) {
+            $durum.Anahtar -ne $kalacak -or $durum.Donanim -ne $kalacak -or @($durum.Kalanlar).Count) {
             throw "Makine verisi, yerel geçmiş veya kullanıcı görev durumu seçime uymadı ($senaryo)."
         }
     }

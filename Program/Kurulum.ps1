@@ -238,7 +238,8 @@ try {
         $KullaniciVeriKoku = [Environment]::GetFolderPath('LocalApplicationData')
         $KullaniciVeri = if ($KullaniciVeriKoku) { Join-Path $KullaniciVeriKoku 'Uptoday' }
         $KullaniciDurumAnahtari = 'HKCU:\Software\Uptoday\ArkaPlanGuncelleme'
-        $veriler = @($Veri, $EskiVeri, $KullaniciVeri, $KullaniciDurumAnahtari |
+        $DonanimBildirimAnahtari = 'HKCU:\Software\Uptoday\DonanimGeriBildirim'
+        $veriler = @($Veri, $EskiVeri, $KullaniciVeri, $KullaniciDurumAnahtari, $DonanimBildirimAnahtari |
             Where-Object { $_ -and (Test-Path -LiteralPath $_) })
         # Veri silme geri alınamaz: Enter'a basmak "Hayır" olsun
         $hesap = [Security.Principal.WindowsIdentity]::GetCurrent().Name

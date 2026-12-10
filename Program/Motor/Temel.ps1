@@ -65,11 +65,12 @@ function Test-Yonetici {
 }
 
 # Haftalık bakım ve yönetici işlemleri aynı korumalı kilidi paylaşır. Pencere kendi oturum kilidini kullanır.
-function Open-TekKopyaKilidi([string]$Ad) {
+function Open-TekKopyaKilidi([string]$Ad, [Security.Principal.SecurityIdentifier]$Kullanici) {
     $izin = New-Object System.Security.AccessControl.MutexSecurity
     foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
         $izin.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule ([System.Security.Principal.SecurityIdentifier]$sid), 'FullControl', 'Allow'))
     }
+    if ($Kullanici) { $izin.AddAccessRule([Security.AccessControl.MutexAccessRule]::new($Kullanici,'FullControl','Allow')) }
     $yeni = $false
     $m = [System.Threading.Mutex]::new($false, $Ad, [ref]$yeni, $izin)
     try {
