@@ -1,4 +1,5 @@
 ﻿#Requires -Version 5.1
+param([Parameter(Mandatory)][ValidateSet('Clean','Upgrade')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not $env:RUNNER_TEMP) { throw 'Use a disposable GitHub Windows runner.' }
 $root = Split-Path -Parent $PSScriptRoot
@@ -85,6 +86,12 @@ function Wait-UninstallDialog([string]$Pattern) {
         }
         Start-Sleep -Milliseconds 250
     } while ([datetime]::UtcNow -lt $deadline)
+    foreach ($window in [SetupQaWindow]::Windows()) {
+        $title = [SetupQaWindow]::Title($window)
+        if ($title -notmatch 'Uptoday') { continue }
+        $message = ([SetupQaWindow]::Children($window) | ForEach-Object { [SetupQaWindow]::Text($_) }) -join ' '
+        Write-Host "Uptoday dialog: $title | $message"
+    }
     throw "Uninstall dialog unavailable: $Pattern"
 }
 
@@ -120,10 +127,13 @@ function New-TestData {
     [void](New-Item -Path $userKey -Force)
 }
 
-Install-TestPackage $setup clean -Turkish
-Assert-StoreInstall
-New-TestData
-Remove-TestInstall $true
+if ($Scenario -eq 'Clean') {
+    Install-TestPackage $setup clean -Turkish
+    Assert-StoreInstall
+    New-TestData
+    Remove-TestInstall $true
+    return
+}
 
 $legacy = '5.7.24'
 $asset = "Uptoday-Kurulum-$legacy.exe"
