@@ -78,6 +78,51 @@ function Test-BekleyenWinGetPaketi($Paket) {
     return [bool]($etkin -and $hedef -and $etkin -lt $hedef)
 }
 
+function Get-SessizWinGetKimlikDeseni([string]$Kaynak) {
+    if ($Kaynak -eq 'winget') { '^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)+$' }
+    else { '^[0-9A-Za-z]{12}$' }
+}
+
+function Get-SessizWinGetYerelKimligi([string]$Yol, [string]$Kaynak, [string]$Id) {
+    $argumanlar = @('list','--id',$Id,'--exact','--source',$Kaynak,'--details',
+        '--disable-interactivity','--authentication-mode','silent','--output-locale','en-US')
+    if ($Kaynak -eq 'winget') { $argumanlar += @('--scope','user') }
+    try { $satirlar = @(& $Yol @argumanlar 2>$null | ForEach-Object { "$_".Trim() }) } catch { return }
+    if ($LASTEXITCODE -ne 0 -or @($satirlar -match ('\[' + [regex]::Escape($Id) + '\]$')).Count -ne 1) { return }
+    $aileler = @($satirlar -cmatch '^Package Family Name:')
+    if ($aileler.Count -eq 1 -and $aileler[0] -cmatch '^Package Family Name:\s*([A-Za-z0-9.-]+_[A-Za-z0-9]+)$') {
+        return 'pfn:' + $Matches[1]
+    }
+    $yerel = @($satirlar -cmatch '^Local Identifier:')
+    if (-not $aileler.Count -and $yerel.Count -eq 1 -and
+        $yerel[0] -cmatch '^Local Identifier:\s*(ARP\\(?:User|Machine)\\[A-Za-z0-9]+\\[^\\\p{C}]+)$') {
+        return $Matches[1]
+    }
+}
+
+function Get-DigerBekleyenWinGetKimlikleri([string]$Yol, [string]$Kaynak, [string]$Klasor) {
+    $onek = if ($Kaynak -eq 'winget') { 'Programlar-' } else { 'Store-' }
+    $desen = Get-SessizWinGetKimlikDeseni $Kaynak
+    $paketler = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($dosya in Get-GuncellemeKayitDosyalari $Klasor $onek -Sinir 0) {
+        try { $kayit = Read-GuncellemeKaydi $dosya } catch { continue }
+        foreach ($paket in $kayit.Paketler) {
+            if ($paket.Id -cmatch $desen -and (Test-BekleyenWinGetPaketi $paket)) { [void]$paketler.Add($paket.Id) }
+        }
+    }
+    $yerel = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $sonuc = @{ Yerel=$yerel; Belirsiz=$false }
+    if ($paketler.Count) {
+        try { Assert-ResmiWinGetKaynagi $Yol $Kaynak } catch { $sonuc.Belirsiz = $true; return $sonuc }
+        foreach ($id in $paketler) {
+            $kimlik = Get-SessizWinGetYerelKimligi $Yol $Kaynak $id
+            if (-not $kimlik) { $sonuc.Belirsiz = $true; break }
+            [void]$yerel.Add($kimlik)
+        }
+    }
+    return $sonuc
+}
+
 function Get-SessizWinGetRaporDosyalari([string]$Klasor, [string]$Onek, [switch]$SinirDisindakiler) {
     $korunanDosyalar = [Collections.Generic.List[IO.FileInfo]]::new()
     $simdi = [DateTime]::UtcNow
@@ -256,8 +301,8 @@ function Invoke-TekSessizWinGetGuncellemesi([string]$Yol, [string]$Kaynak, $Pake
 }
 
 function Invoke-SessizStoreGuncellemeleri {
-    param([Parameter(Mandatory)][string]$RaporKlasoru, [string]$KilitDosyasi, $Deneme)
-    Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $RaporKlasoru -KilitDosyasi $KilitDosyasi -Deneme $Deneme
+    param([Parameter(Mandatory)][string]$RaporKlasoru, [string]$KilitDosyasi, $Deneme, [string]$DigerRaporKlasoru)
+    Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $RaporKlasoru -KilitDosyasi $KilitDosyasi -Deneme $Deneme -DigerRaporKlasoru $DigerRaporKlasoru
 }
 
 function Invoke-SessizWinGetGuncellemeleri {
@@ -266,11 +311,12 @@ function Invoke-SessizWinGetGuncellemeleri {
         [Parameter(Mandatory)][string]$RaporKlasoru,
         [string]$KilitDosyasi,
         [string[]]$HaricTutulanlar = @(),
-        $Deneme
+        $Deneme,
+        [string]$DigerRaporKlasoru
     )
     $program = $Kaynak -eq 'winget'
     $onek = if ($program) { 'Programlar' } else { 'Store' }
-    $kimlikDeseni = if ($program) { '^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)+$' } else { '^[0-9A-Za-z]{12}$' }
+    $kimlikDeseni = Get-SessizWinGetKimlikDeseni $Kaynak
     [void][IO.Directory]::CreateDirectory($RaporKlasoru)
     $simdi = [DateTime]::UtcNow
     $dosya = Join-Path $RaporKlasoru ($onek + '-' + $simdi.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -311,7 +357,12 @@ function Invoke-SessizWinGetGuncellemeleri {
             [void]$oncekiKurulumKimlikleri.Add($kimlik)
         }
         $yenidenKurulmayan = 0
+        $belirsizAday = 0
         $adaylar = @(Get-WingetTablosu -Kaynak $Kaynak -Etkilesimsiz)
+        $digerBekleyen = if ($DigerRaporKlasoru -and $adaylar.Count) {
+            $digerKaynak = if ($program) { 'msstore' } else { 'winget' }
+            Get-DigerBekleyenWinGetKimlikleri $yol $digerKaynak $DigerRaporKlasoru
+        }
         foreach ($aday in $adaylar) {
             if ($program -and (Test-Eslesme $aday.Id $HaricTutulanlar)) {
                 $rapor.HaricTutulanSayisi++
@@ -320,6 +371,11 @@ function Invoke-SessizWinGetGuncellemeleri {
             if ($oncekiKurulumKimlikleri.Contains([string]$aday.Id)) {
                 $yenidenKurulmayan++
                 continue
+            }
+            if (($digerBekleyen.Belirsiz -or $digerBekleyen.Yerel.Count) -and $aday.Id -cmatch $kimlikDeseni) {
+                $yerelKimlik = if (-not $digerBekleyen.Belirsiz) { Get-SessizWinGetYerelKimligi $yol $Kaynak $aday.Id }
+                if (-not $yerelKimlik) { $belirsizAday++; continue }
+                if ($digerBekleyen.Yerel.Contains($yerelKimlik)) { $yenidenKurulmayan++; continue }
             }
             $rapor.Paketler += [ordered]@{
                 Id = $aday.Id
@@ -336,7 +392,12 @@ function Invoke-SessizWinGetGuncellemeleri {
         if ($yenidenKurulmayan) {
             $rapor.Neden = "$yenidenKurulmayan aday önceki kurulumun sürüm doğrulaması kapsamında. Sonuç özgün geçmiş kaydında gösterilir."
         }
+        if ($belirsizAday) {
+            $rapor.Neden = (@($rapor.Neden, "$belirsizAday adayın diğer kaynaktaki bekleyen kurulumlardan farklı olduğu doğrulanamadı. Kurulum sonraki göreve bırakıldı.") |
+                Where-Object { $_ }) -join ' '
+        }
         $rapor.Durum = if ($rapor.Paketler.Count) { 'İşleniyor' }
+            elseif ($belirsizAday) { 'Ertelendi' }
             elseif ($yenidenKurulmayan) { 'Önceki kurulumlar yeniden denenmedi' }
             elseif ($rapor.HaricTutulanSayisi) { 'Bulunan paketler hariç tutuldu' }
             else { 'Bu kapsamda güncelleme bulunmadı' }
@@ -400,9 +461,12 @@ function Invoke-SessizWinGetGuncellemeleri {
             throw
         }
     } finally {
-        if ($kilit) { $kilit.Dispose() }
-        $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
-        Save-SessizGuncellemeRaporu $rapor $dosya
+        try {
+            $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
+            Save-SessizGuncellemeRaporu $rapor $dosya
+        } finally {
+            if ($kilit) { $kilit.Dispose() }
+        }
         Get-SessizWinGetRaporDosyalari $RaporKlasoru ($onek + '-') -SinirDisindakiler |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
     }
