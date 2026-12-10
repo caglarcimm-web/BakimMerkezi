@@ -44,6 +44,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup could not be installed.' }
           .\Kaynak\Derle.ps1
           .\Kaynak\KurulumDerle.ps1 -MagazaDogrulama
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: magaza-deneme-${{ matrix.windows }}
+          path: cikti/Uptoday-Store-Test-*.exe
+          if-no-files-found: error
+          retention-days: 7
       - name: Temiz kurulum, mevcut surumden gecis ve kaldirma
         shell: powershell
         run: .\Testler\MagazaKurulumSenaryosu.ps1

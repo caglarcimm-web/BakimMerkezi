@@ -51,57 +51,55 @@ function Assert-StoreInstall {
     Remove-Module UptodayMotoru
 }
 
-Add-Type @'
+Add-Type -TypeDefinition @'
 using System;
-using System.Text;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class UptodayUninstallTest {
-    public delegate bool Visitor(IntPtr hwnd, IntPtr parameter);
-    [DllImport("user32.dll")] public static extern bool EnumWindows(Visitor visitor, IntPtr parameter);
-    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int limit);
-    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
-    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
-    public static IntPtr Click(int pid, int button, IntPtr previous) {
-        IntPtr found = IntPtr.Zero;
-        EnumWindows(delegate(IntPtr hwnd, IntPtr unused) {
-            uint owner;
-            GetWindowThreadProcessId(hwnd, out owner);
-            if (hwnd == previous || (pid != 0 && owner != pid)) return true;
-            var title = new StringBuilder(128);
-            GetWindowText(hwnd, title, title.Capacity);
-            if (!title.ToString().StartsWith("Uptoday ")) return true;
-            var control = GetDlgItem(hwnd, button);
-            if (control != IntPtr.Zero && PostMessage(control, 0xf5, IntPtr.Zero, IntPtr.Zero)) {
-                found = hwnd;
-                return false;
-            }
-            return true;
-        }, IntPtr.Zero);
-        return found;
-    }
+using System.Text;
+public static class SetupQaWindow {
+    public delegate bool EnumProc(IntPtr h,IntPtr p);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc,IntPtr p);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h,EnumProc proc,IntPtr p);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder s,int n);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,StringBuilder l,uint f,uint t,out IntPtr r);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+    public static IntPtr[] Windows() { var a=new List<IntPtr>(); EnumWindows((h,p)=>{if(IsWindowVisible(h))a.Add(h);return true;},IntPtr.Zero);return a.ToArray(); }
+    public static IntPtr[] Children(IntPtr h) { var a=new List<IntPtr>(); EnumChildWindows(h,(c,p)=>{if(IsWindowVisible(c))a.Add(c);return true;},IntPtr.Zero);return a.ToArray(); }
+    public static string Class(IntPtr h) { var s=new StringBuilder(256); GetClassName(h,s,s.Capacity); return s.ToString(); }
+    public static string Title(IntPtr h) { var s=new StringBuilder(512); GetWindowText(h,s,s.Capacity); return s.ToString(); }
+    public static string Text(IntPtr h) { var s=new StringBuilder(2048); IntPtr r; SendMessageTimeout(h,13,(IntPtr)s.Capacity,s,2,500,out r);return s.ToString(); }
+    public static bool Click(IntPtr h) { return h!=IntPtr.Zero && IsWindowEnabled(h) && PostMessage(h,245,IntPtr.Zero,IntPtr.Zero); }
 }
 '@
-
-function Click-Dialog([int]$OwnerId,[int]$Button,[IntPtr]$Previous) {
-    $deadline = [datetime]::UtcNow.AddSeconds(30)
+function Wait-UninstallDialog([string]$Pattern) {
+    $deadline = [datetime]::UtcNow.AddSeconds(40)
     do {
-        $window = [UptodayUninstallTest]::Click($OwnerId,$Button,$Previous)
-        if ($window -ne [IntPtr]::Zero) { return $window }
-        Start-Sleep -Milliseconds 200
+        foreach ($window in [SetupQaWindow]::Windows()) {
+            if ([SetupQaWindow]::Class($window) -ne '#32770' -or [SetupQaWindow]::Title($window) -notmatch '^Uptoday ') { continue }
+            $message = ([SetupQaWindow]::Children($window) | ForEach-Object { [SetupQaWindow]::Text($_) }) -join ' '
+            if ($message -match $Pattern) { return @{ Handle = $window; Text = $message } }
+        }
+        Start-Sleep -Milliseconds 250
     } while ([datetime]::UtcNow -lt $deadline)
-    throw "Uninstall dialog unavailable (button $Button, PID $OwnerId)."
+    throw "Uninstall dialog unavailable: $Pattern"
 }
 
 function Remove-TestInstall([bool]$DeleteData) {
     $command = (Get-ItemProperty -LiteralPath $key).UninstallString
     if ($command -notmatch '^"([^"]+)" (.+)$') { throw 'Unexpected Windows uninstall command.' }
     $proc = Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -WindowStyle Hidden -PassThru
-    $first = Click-Dialog $proc.Id 6 ([IntPtr]::Zero)
+    $confirmation = Wait-UninstallDialog 'kaldır[ıi]ls[ıi]n'
+    if (-not [SetupQaWindow]::Click([SetupQaWindow]::GetDlgItem($confirmation.Handle,6))) { throw 'Uninstall confirmation click failed.' }
+    $question = Wait-UninstallDialog 'güncelleme geçmişi de silinsin'
     $button = if ($DeleteData) { 6 } else { 7 }
-    $null = Click-Dialog $proc.Id $button $first
-    if (-not $proc.WaitForExit(30000) -or $proc.ExitCode -ne 0) { throw 'Registered uninstaller failed.' }
-    $null = Click-Dialog 0 1 ([IntPtr]::Zero)
+    if (-not [SetupQaWindow]::Click([SetupQaWindow]::GetDlgItem($question.Handle,$button))) { throw 'Uninstall data choice click failed.' }
+    $result = Wait-UninstallDialog 'kald[ıi]r[ıi]ld[ıi]'
+    [void][SetupQaWindow]::PostMessage($result.Handle,273,[IntPtr]1,[SetupQaWindow]::GetDlgItem($result.Handle,1))
+    if (-not $proc.WaitForExit(10000) -or $proc.ExitCode -ne 0 -or $result.Text -match 'silinemedi') { throw "Registered uninstaller failed: $($result.Text)" }
     foreach ($path in $shortcuts + @($target,$key)) {
         if (Test-Path -LiteralPath $path) { throw "Uninstall left: $path" }
     }
