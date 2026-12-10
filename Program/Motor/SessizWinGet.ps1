@@ -1,0 +1,251 @@
+﻿function Assert-ResmiWinGetKaynagi([string]$Yol, [string]$Kaynak) {
+    $beklenen = @{
+        msstore = @{ Tur = 'Microsoft.Rest'; Kimlik = 'StoreEdgeFD'; Sunucu = 'storeedgefd.dsx.mp.microsoft.com'; Yol = '^/v\d+(?:\.\d+)?/?$' }
+        winget = @{ Tur = 'Microsoft.PreIndexed.Package'; Kimlik = 'Microsoft.Winget.Source_8wekyb3d8bbwe'; Sunucu = 'cdn.winget.microsoft.com'; Yol = '^/cache/?$' }
+    }[$Kaynak]
+    $cikti = @(& $Yol source export --name $Kaynak 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw "WinGet kaynağı okunamadı: $Kaynak." }
+    $tanim = ($cikti -join [Environment]::NewLine) | ConvertFrom-Json -ErrorAction Stop
+    $adres = $null
+    if (@($tanim).Count -ne 1 -or $tanim.Name -ne $Kaynak -or
+        $tanim.Type -ne $beklenen.Tur -or $tanim.Identifier -ne $beklenen.Kimlik -or
+        'Trusted' -notin $tanim.TrustLevel -or
+        -not [uri]::TryCreate([string]$tanim.Arg, [UriKind]::Absolute, [ref]$adres) -or
+        $adres.Scheme -ne 'https' -or $adres.IdnHost -ne $beklenen.Sunucu -or $adres.AbsolutePath -notmatch $beklenen.Yol -or
+        -not $adres.IsDefaultPort -or $adres.UserInfo -or $adres.Query -or $adres.Fragment) {
+        throw "WinGet kaynağının resmi Microsoft kaynağı olduğu doğrulanamadı: $Kaynak."
+    }
+}
+
+function ConvertTo-SayisalPaketSurumu([string]$Surum) {
+    if ($Surum -match '^\d+(?:\.\d+){1,3}$') {
+        $parcalar = $Surum.Split('.')
+        $tam = ($parcalar + (@('0') * (4 - $parcalar.Count))) -join '.'
+        try { [version]$tam } catch { }
+    }
+}
+
+function Get-WinGetSabitlemeNedeni([string]$Yol, [string]$Id, [string]$Kaynak) {
+    $satirlar = @(& $Yol pin list --source $Kaynak --disable-interactivity --authentication-mode silent --output-locale en-US 2>$null)
+    if ($LASTEXITCODE -ne 0) { return 'WinGet sabitleme durumu doğrulanamadı.' }
+    $kimlik = '(?:^|\s)' + [regex]::Escape($Id) + '(?:\s|$)'
+    if ($satirlar -match $kimlik) { return 'Paket WinGet üzerinden sabitlendi. Otomatik güncelleme atlandı.' }
+    if ($satirlar -match '^There are no pins configured\.\s*$') { return }
+
+    # Paket ailesine göre sabitlenen kayıtlar Store ürün kimliğinden ayrı gösterilebilir.
+    $baslik = @($satirlar | Where-Object { $_ -match '^Name\s+Id\s+Version\s+Source\s+Pin Type' } | Select-Object -First 1)
+    if (-not $baslik.Count) { return 'WinGet sabitleme durumu doğrulanamadı.' }
+    $kaynakBas = $baslik[0].IndexOf('Source')
+    $turBas = $baslik[0].IndexOf('Pin Type')
+    $tablo = @($satirlar | Select-Object -Skip ([array]::IndexOf($satirlar, $baslik[0]) + 2) |
+        Where-Object { $_.Trim() })
+    if (-not $tablo.Count) { return 'WinGet sabitleme durumu doğrulanamadı.' }
+    foreach ($satir in $tablo) {
+        if ($satir.Length -lt $turBas -or $satir.Substring($kaynakBas, $turBas - $kaynakBas).Trim() -notin 'winget','msstore') {
+            return 'Kurulu paket kimliğine bağlı WinGet sabitlemeleri ayrıştırılamadı.'
+        }
+    }
+}
+
+function Get-SessizProgramKurucu([string]$Yol, $Paket) {
+    $satirlar = @(& $Yol show --id $Paket.Id --exact --source winget --version $Paket.HedefSurum --scope user --disable-interactivity --authentication-mode silent --output-locale en-US 2>$null)
+    if ($LASTEXITCODE -ne 0) { return }
+    $tur = @($satirlar | ForEach-Object { if ($_ -match '^\s*Installer Type:\s*(msix|appx|msi|wix)\s*$') { $Matches[1] } })
+    $ozet = @($satirlar -match '^\s*Installer SHA256:\s*[a-f0-9]{64}\s*$')
+    $adres = @($satirlar -match '^\s*Installer Url:\s*https://\S+\s*$')
+    if ($tur.Count -eq 1 -and $ozet.Count -eq 1 -and $adres.Count -eq 1) { return $tur[0] }
+}
+
+function Invoke-TekSessizWinGetGuncellemesi([string]$Yol, [string]$Kaynak, $Paket) {
+    $program = $Kaynak -eq 'winget'
+    $kurulu = Get-KuruluPaketSurumu $Yol $Paket.Id $Kaynak -Etkilesimsiz
+    $Paket.OncekiSurum = $kurulu
+    $onceki = ConvertTo-SayisalPaketSurumu $kurulu
+    $hedef = ConvertTo-SayisalPaketSurumu $Paket.HedefSurum
+    if (-not $onceki -or $onceki -ne (ConvertTo-SayisalPaketSurumu $Paket.TaramaSurumu) -or $hedef -le $onceki) {
+        $Paket.Durum = 'Atlandı'
+        $Paket.Neden = 'Kurulu sürüm değişti veya yeniden doğrulanamadı.'
+        return
+    }
+    $engel = Get-WinGetSabitlemeNedeni $Yol $Paket.Id $Kaynak
+    if ($engel) {
+        $Paket.Durum = 'Atlandı'
+        $Paket.Neden = $engel
+        return
+    }
+
+    $kurucu = 'msstore'
+    if ($program) {
+        $kullaniciSurumu = Get-KuruluPaketSurumu $Yol $Paket.Id $Kaynak -Etkilesimsiz -KullaniciKapsami
+        if ((ConvertTo-SayisalPaketSurumu $kullaniciSurumu) -ne $onceki) {
+            $Paket.Durum = 'Atlandı'
+            $Paket.Neden = 'Kurulumun bu kullanıcıya ait olduğu doğrulanamadı.'
+            return
+        }
+        $kurucu = Get-SessizProgramKurucu $Yol $Paket
+        if (-not $kurucu) {
+            $Paket.Durum = 'Atlandı'
+            $Paket.Neden = 'Kullanıcı kapsamında HTTPS ve SHA-256 bilgisi olan desteklenen sessiz yükleyici bulunamadı.'
+            return
+        }
+        $Paket.Yukleyici = $kurucu
+    }
+    # Kaynağı, sürümü ve kurucu türünü yeniden seçmeye izin verme veya sözleşmeleri otomatik onaylama.
+    $arguman = @('upgrade', '--id', $Paket.Id, '--exact', '--source', $Kaynak,
+        '--installer-type', $kurucu, '--scope', 'user', '--version', $Paket.HedefSurum,
+        '--silent', '--disable-interactivity', '--authentication-mode', 'silent', '--skip-dependencies')
+    if ($kurucu -in 'msi','wix') { $arguman += @('--custom','REBOOT=ReallySuppress') }
+    $kod = & {
+        $ErrorActionPreference = 'Continue'
+        Invoke-Harici $Yol $arguman -Sessiz
+    }
+    $Paket.WinGetKodu = '0x{0:X8}' -f [int]$kod
+    if ($kod -eq 0) {
+        for ($i = 0; $i -lt 2; $i++) {
+            if ($i) { Start-Sleep -Seconds 2 }
+            $Paket.SonrakiSurum = Get-KuruluPaketSurumu $Yol $Paket.Id $Kaynak -Etkilesimsiz -KullaniciKapsami:$program
+            $sonraki = ConvertTo-SayisalPaketSurumu $Paket.SonrakiSurum
+            if ($sonraki -and $sonraki -ge $hedef -and $sonraki -gt $onceki) {
+                $Paket.Durum = 'Güncellendi'
+                $Paket.Neden = 'Kurulu sürüm güncellemeden sonra doğrulandı.'
+                return
+            }
+        }
+        $Paket.Durum = 'Doğrulanamadı'
+        $Paket.Neden = 'WinGet başarılı döndü ancak yeni kurulu sürüm doğrulanamadı.'
+        return
+    }
+    $Paket.Durum = 'Atlandı'
+    $Paket.Neden = switch ($Paket.WinGetKodu) {
+        '0x8A150010' { 'Bu paket için uyumlu yükleyici bulunamadı.' }
+        '0x8A150019' { 'Paket yönetici izni gerektiriyor.' }
+        { $_ -in '0x8A15001B','0x8A15001C','0x8A15003A' } { 'Kaynak veya paket Windows ilkesiyle engellendi.' }
+        { $_ -in '0x8A150041','0x8A150042','0x8A150046','0x8A150076','0x8A150078' } { 'Kaynak veya paket kullanıcı onayı ya da etkileşimi istiyor.' }
+        '0x8A150068' { 'Paket WinGet üzerinden sabitlendi.' }
+        { $_ -in '0x8A150101','0x8A150103','0x8A150111','0x80073D02' } { 'Uygulama veya bir dosyası kullanımda.' }
+        '0x8A150102' { 'Başka bir uygulama kurulumu sürüyor.' }
+        { $_ -in '0x8A150109','0x8A15010A','0x8A15010B','0x00000BC2','0x00000669' } {
+            $Paket.Durum = 'Doğrulanamadı'
+            'Kurulum yeniden başlatma bildirdi. Yeniden başlattıktan sonra sürümü kontrol edin.'
+        }
+        '0x8A15002B' { 'Kaynak artık uygulanabilir bir güncelleme sunmuyor.' }
+        '0x8A150002' { 'Bu WinGet sürümü sessiz güncelleme seçeneklerini desteklemiyor.' }
+        default {
+            $Paket.Durum = 'Başarısız'
+            'WinGet güncellemeyi tamamlayamadı.'
+        }
+    }
+}
+
+function Invoke-SessizStoreGuncellemeleri {
+    param([Parameter(Mandatory)][string]$RaporKlasoru, [string]$KilitDosyasi)
+    Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $RaporKlasoru -KilitDosyasi $KilitDosyasi
+}
+
+function Invoke-SessizWinGetGuncellemeleri {
+    param(
+        [Parameter(Mandatory)][ValidateSet('msstore','winget')][string]$Kaynak,
+        [Parameter(Mandatory)][string]$RaporKlasoru,
+        [string]$KilitDosyasi,
+        [string[]]$HaricTutulanlar = @()
+    )
+    $program = $Kaynak -eq 'winget'
+    $onek = if ($program) { 'Programlar' } else { 'Store' }
+    $kimlikDeseni = if ($program) { '^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)+$' } else { '^[0-9A-Z]{12}$' }
+    [void][IO.Directory]::CreateDirectory($RaporKlasoru)
+    $simdi = [DateTime]::UtcNow
+    $dosya = Join-Path $RaporKlasoru ($onek + '-' + $simdi.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json')
+    $rapor = [ordered]@{
+        Bicim = 1
+        BaslangicUtc = $simdi.ToString('o')
+        BitisUtc = $null
+        Kapsam = "WinGet tarafından $Kaynak kaynağında gösterilen güncelleme adayları. Eşleştirilemeyen veya WinGet tarafından gizlenen paketler listelenmez."
+        HaricTutulanSayisi = 0
+        Durum = 'Taranıyor'
+        Neden = $null
+        Paketler = @()
+    }
+    Save-SessizGuncellemeRaporu $rapor $dosya
+    $kilit = $null
+    try {
+        if ($KilitDosyasi) {
+            $son = [DateTime]::UtcNow.AddSeconds(60)
+            do {
+                try { $kilit = [IO.File]::Open($KilitDosyasi, 'OpenOrCreate', 'ReadWrite', 'None') }
+                catch [IO.IOException] {
+                    if (($_.Exception.HResult -band 0xffff) -notin 32,33) { throw }
+                    Start-Sleep -Seconds 2
+                }
+            } until ($kilit -or [DateTime]::UtcNow -ge $son)
+            if (-not $kilit) {
+                $rapor.Durum = 'Ertelendi'
+                $rapor.Neden = 'Başka bir sessiz uygulama güncellemesi sürüyor.'
+                return
+            }
+        }
+        $yol = Get-WingetYolu
+        if (-not $yol) { throw 'WinGet (Uygulama Yükleyicisi) bulunamadı.' }
+        Assert-ResmiWinGetKaynagi $yol $Kaynak
+        $adaylar = @(Get-WingetTablosu -Kaynak $Kaynak -Etkilesimsiz)
+        foreach ($aday in $adaylar) {
+            if ($program -and (Test-Eslesme $aday.Id $HaricTutulanlar)) {
+                $rapor.HaricTutulanSayisi++
+                continue
+            }
+            $rapor.Paketler += [ordered]@{
+                Id = $aday.Id
+                Ad = $aday.Ad
+                TaramaSurumu = $aday.Kurulu
+                HedefSurum = $aday.Yeni
+                OncekiSurum = $null
+                SonrakiSurum = $null
+                Durum = 'Bekliyor'
+                Neden = $null
+                WinGetKodu = $null
+            }
+        }
+        $rapor.Durum = if ($rapor.Paketler.Count) { 'İşleniyor' }
+            elseif ($rapor.HaricTutulanSayisi) { 'Bulunan paketler hariç tutuldu' }
+            else { 'Bu kapsamda güncelleme bulunmadı' }
+        $adetler = @{}
+        foreach ($aday in $adaylar) {
+            $kimlik = [string]$aday.Id
+            $adetler[$kimlik] = [int]$adetler[$kimlik] + 1
+        }
+        foreach ($paket in $rapor.Paketler) {
+            $engel = if ($paket.Id -notmatch $kimlikDeseni) { 'Paket kimliği doğrulanamadı.' }
+                elseif ($program -and $paket.Id -match '(?:[._-])(preview|beta|alpha|insiders?|canary|nightly)(?:[._-]|$)') { 'Önizleme veya test kanalı otomatik güncellenmez.' }
+                elseif ($adetler[$paket.Id] -ne 1) { 'Birden fazla kurulu paket aynı kaynak kimliğiyle eşleşti.' }
+                elseif (-not (ConvertTo-SayisalPaketSurumu $paket.TaramaSurumu)) { 'Kurulu sürüm karşılaştırılamadı.' }
+                elseif (-not (ConvertTo-SayisalPaketSurumu $paket.HedefSurum)) { 'Hedef sürüm karşılaştırılamadı.' }
+            if ($engel) {
+                $paket.Durum = 'Atlandı'
+                $paket.Neden = $engel
+                continue
+            }
+
+            $paket.Durum = 'İşleniyor'
+            Save-SessizGuncellemeRaporu $rapor $dosya
+            try { Invoke-TekSessizWinGetGuncellemesi $yol $Kaynak $paket }
+            catch { $paket.Durum = 'Doğrulanamadı'; $paket.Neden = $_.Exception.Message }
+        }
+        if ($rapor.Paketler.Count) {
+            $rapor.Durum = if (@($rapor.Paketler | Where-Object { $_.Durum -ne 'Güncellendi' }).Count) {
+                'Atlanan veya tamamlanamayan paketler var'
+            } else { 'Güncellemeler tamamlandı' }
+        }
+    } catch {
+        $rapor.Durum = 'Tamamlanamadı'
+        $rapor.Neden = $_.Exception.Message
+        throw
+    } finally {
+        if ($kilit) { $kilit.Dispose() }
+        $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
+        Save-SessizGuncellemeRaporu $rapor $dosya
+        $desen = '^' + $onek + '-\d{8}T\d{13}Z-[0-9a-f]{32}\.json$'
+        Get-ChildItem -LiteralPath $RaporKlasoru -Filter "$onek-*.json" -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match $desen } |
+            Sort-Object Name -Descending | Select-Object -Skip 30 |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
+    }
+}

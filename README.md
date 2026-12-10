@@ -55,6 +55,12 @@ Son 30 görev çalışmasının raporu %ProgramData%\Uptoday\WindowsGuncellemele
 
 Son 30 çalışmanın kaydı %LOCALAPPDATA%\Uptoday\StoreGuncellemeleri klasöründedir. Her aday için önceki ve hedef sürüm, doğrulanabilen yeni sürüm ve işlem sonucu kaydedilir. WinGet'in eşleştiremediği veya listesinde göstermediği uygulamalar rapora girmez. Görevi Windows Görev Zamanlayıcı'dan devre dışı bırakabilirsiniz.
 
+### Sessiz program güncellemeleri
+
+**Uptoday Program Guncellemeleri** görevi oturum açıldıktan üç dakika sonra resmi WinGet kataloğunda eşleşen programları kontrol eder. İlk aşamada kullanıcı hesabına kurulduğu doğrulanan, karşılaştırılabilir sürümü olan MSIX, AppX, MSI ve WiX paketleri desteklenir. Sistem genelindeki kurulumlar, uyumsuz yükleyiciler ve etkileşim bekleyen paketler raporda gerekçesiyle gösterilir. WinGet kataloğunda eşleştirilemeyen programlar rapora girmez.
+
+Son 30 çalışma %LOCALAPPDATA%\Uptoday\ProgramGuncellemeleri klasöründe saklanır. Yeni kurulu sürüm yeniden okunur. Hariç tutulan paketlerin yalnızca toplamı gösterilir. Görev, Microsoft Store güncellemeleriyle aynı anda kurulum yapmaz ve Görev Zamanlayıcı üzerinden devre dışı bırakılabilir.
+
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.

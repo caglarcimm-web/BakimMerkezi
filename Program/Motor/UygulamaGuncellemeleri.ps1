@@ -29,18 +29,21 @@ function Get-UygulamaGuncellemeleri {
 
 # Yedek yöntem: "winget upgrade" tablosunu sütun başlıklarının konumuna göre okur
 function Get-WingetTablosu {
-    param([ValidateSet('msstore','winget')][string]$Kaynak, [switch]$StoreGuncelleme)
+    param([ValidateSet('msstore','winget')][string]$Kaynak, [switch]$Etkilesimsiz)
     $yol = Get-WingetYolu
     if (-not $yol) { throw 'WinGet (Uygulama Yükleyicisi) bulunamadı.' }
     # Kimlik veya --all verilmeden upgrade komutu yalnızca adayları listeler.
     $argumanlar = @('upgrade', '--disable-interactivity')
     if ($Kaynak) { $argumanlar += @('--source', $Kaynak) }
     else { $argumanlar += '--accept-source-agreements' }
-    if ($StoreGuncelleme) { $argumanlar += @('--include-unknown', '--authentication-mode', 'silent', '--output-locale', 'en-US') }
+    if ($Etkilesimsiz) {
+        $argumanlar += @('--include-unknown', '--authentication-mode', 'silent', '--output-locale', 'en-US')
+        if ($Kaynak -eq 'winget') { $argumanlar += '--include-pinned' }
+    }
     $satirlar = @(& $yol @argumanlar 2>$null | ForEach-Object { "$_" })
     $kod = $LASTEXITCODE
     if ($kod -eq $script:WingetGuncelYok) { return @() }
-    if ($StoreGuncelleme -and $kod -eq 0x8A150046) { throw 'Microsoft Store kaynak koşulları etkileşimli oturumda onaylanmalı.' }
+    if ($Etkilesimsiz -and $kod -eq 0x8A150046) { throw "WinGet kaynak koşulları etkileşimli oturumda onaylanmalı: $Kaynak." }
     if ($kod -ne 0) { throw [ComponentModel.Win32Exception]::new($kod, "winget taraması başarısız (kod $kod).") }
     # İlerleme göstergesi satırın başına \r ile yazılır; yalnızca son \r'den sonrası gerçek satırdır
     $satirlar = @($satirlar | ForEach-Object { $_.Substring($_.LastIndexOf("`r") + 1) })
@@ -60,7 +63,7 @@ function Get-WingetTablosu {
         if (-not $s.Trim()) { break }   # tablo boş satırda biter; sonrası özet ve "açık hedefleme gerekenler" bölümü
         if ($s.Length -le $pAv -or $s -match '^-+\s*$') { continue }
         $id = $s.Substring($pId, $pVer - $pId).Trim()
-        if (-not $StoreGuncelleme -and (-not $id -or $id.Contains(' ') -or $id.EndsWith([string][char]0x2026))) {
+        if (-not $Etkilesimsiz -and (-not $id -or $id.Contains(' ') -or $id.EndsWith([string][char]0x2026))) {
             if ($Kaynak) { throw 'WinGet çıktısında bazı paket kimlikleri okunamadı.' }
             continue
         }
@@ -94,11 +97,12 @@ function Get-UygulamaTaramaSonucu {
 }
 
 # Güncelleme listesinden kaybolmak, hedef sürümün kurulduğunu kanıtlamaz.
-function Get-KuruluPaketSurumu($Yol, $Id, $Kaynak, [switch]$Etkilesimsiz) {
+function Get-KuruluPaketSurumu($Yol, $Id, $Kaynak, [switch]$Etkilesimsiz, [switch]$KullaniciKapsami) {
     try {
         $argumanlar = @('list', '--id', $Id, '--exact', '--source', $Kaynak, '--disable-interactivity')
         if ($Etkilesimsiz) { $argumanlar += @('--authentication-mode', 'silent', '--output-locale', 'en-US') }
         else { $argumanlar += '--accept-source-agreements' }
+        if ($KullaniciKapsami) { $argumanlar += @('--scope','user') }
         $liste = @(& $Yol @argumanlar 2>$null)
         if ($LASTEXITCODE -ne 0) { return }
         # --source ile sınırlandırılmış listede WinGet kaynak sütununu gizleyebilir.

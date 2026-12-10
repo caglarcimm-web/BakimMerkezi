@@ -186,8 +186,8 @@ function Invoke-Harici {
     }
 }
 
-function Read-Liste([string]$DosyaAdi) {
-    $yol = Join-Path $script:Veri $DosyaAdi
+function Read-Liste([string]$DosyaAdi, [string]$Klasor = $script:Veri) {
+    $yol = Join-Path $Klasor $DosyaAdi
     if (-not (Test-Path $yol)) { return @() }
     @(Get-Content $yol -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
 }

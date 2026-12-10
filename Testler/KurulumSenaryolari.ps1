@@ -55,6 +55,13 @@ function Invoke-TestSetup {
         $store.Triggers[0].Delay -ne 'PT2M' -or $store.Principal.RunLevel -ne 'Limited') {
         throw 'Microsoft Store görevinin eylemi, oturum tetikleyicisi veya yetkisi yanlış.'
     }
+    $program = Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Program Guncellemeleri'
+    if ($program.Actions.Count -ne 1 -or $program.Actions[0].Execute -ine (Join-Path $hedef 'Uptoday.exe') -or
+        $program.Actions[0].Arguments -ne '-SessizProgramlar' -or
+        $program.Triggers.Count -ne 1 -or $program.Triggers[0].CimClass.CimClassName -ne 'MSFT_TaskLogonTrigger' -or
+        $program.Triggers[0].Delay -ne 'PT3M' -or $program.Principal.RunLevel -ne 'Limited') {
+        throw 'Program güncelleme görevinin eylemi, tetikleyicisi veya yetkisi yanlış.'
+    }
     $shell=New-Object -ComObject WScript.Shell
     $exe=Join-Path $hedef 'Uptoday.exe'
     foreach ($folder in 'CommonPrograms','CommonDesktopDirectory') {
@@ -75,6 +82,7 @@ $marker=Join-Path $veri 'CI-settings-preservation.txt'
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi' | Out-Null
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Windows Yamalari' | Out-Null
 Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store' | Out-Null
+Disable-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Program Guncellemeleri' | Out-Null
 Invoke-TestSetup
 if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Guncelleme Taramasi').State -ne 'Disabled') {
     throw 'Yeniden kurulum kullanıcının devre dışı bıraktığı görevi açtı.'
@@ -84,6 +92,9 @@ if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Windows Yamalari').State
 }
 if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Microsoft Store').State -ne 'Disabled') {
     throw 'Yeniden kurulum devre dışı bırakılan Microsoft Store görevini açtı.'
+}
+if ((Get-ScheduledTask -TaskPath '\' -TaskName 'Uptoday Program Guncellemeleri').State -ne 'Disabled') {
+    throw 'Yeniden kurulum devre dışı bırakılan program güncelleme görevini açtı.'
 }
 if ([IO.File]::ReadAllText($marker) -ne 'preserve') { throw 'Reinstall did not preserve data.' }
 Write-Host 'Installer reinstall and data preservation passed.'
