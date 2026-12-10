@@ -42,6 +42,18 @@ try {
             throw 'İç kurulum hata kodu bulunamadı.'
         }
 
+        $test.Acilis = $saat.AddHours(-1)
+        function Get-WindowsAcilisZamani { $test.Acilis }
+        foreach ($tur in 'Store','Programlar') {
+            Invoke-ZamanliGuncelleme -Tur $tur -Simdi $saat -Calistir { param($deneme) $deneme.YenidenBaslat = $true }
+            Invoke-ZamanliGuncelleme -Tur $tur -Simdi $saat.AddMinutes(30) -Calistir { throw 'Aynı oturumda bekleme atlandı.' }
+        }
+        $test.Acilis = $saat.AddHours(1)
+        foreach ($tur in 'Store','Programlar') {
+            Invoke-ZamanliGuncelleme -Tur $tur -Simdi $saat.AddHours(2) -Calistir { $test.Cagri++ }
+        }
+        if ($test.Cagri -ne 9) { throw 'WinGet görevleri yeniden başlatma sonrası normal beklemeyi atlamadı.' }
+
         $taramaKlasoru = Join-Path $klasor 'Tarama'
         $windowsKlasoru = Join-Path $klasor 'Windows'
         $storeKlasoru = Join-Path $klasor 'Store'

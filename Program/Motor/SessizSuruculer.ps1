@@ -1,9 +1,4 @@
-﻿function Get-SurucuAcilisZamani {
-    try { ConvertTo-GuncellemeZamani (Get-CimInstance Win32_OperatingSystem -Property LastBootUpTime -ErrorAction Stop).LastBootUpTime }
-    catch { $null }
-}
-
-function Set-EtkinSurucuSonucu($Paket, $Envanter, [switch]$YenidenBaslatildi) {
+﻿function Set-EtkinSurucuSonucu($Paket, $Envanter, [switch]$YenidenBaslatildi) {
     $aygit = @($Envanter.Aygitlar | Where-Object {
         $_.DeviceID -eq $Paket.AygitId -and $Paket.DonanimId -in $_.HardwareID
     })
@@ -57,7 +52,7 @@ function Invoke-SessizSurucuGuncellemeleri {
         Neden=$null; YenidenBaslatGerekli=$false; SurucuYenidenBaslat=$false; Paketler=@()
     }
     try {
-        $dogrulandi = Complete-BekleyenSurucuDogrulamasi $RaporKlasoru (Get-SurucuAcilisZamani)
+        $dogrulandi = Complete-BekleyenSurucuDogrulamasi $RaporKlasoru (Get-WindowsAcilisZamani)
         if (-not $dogrulandi -or (Test-WindowsYamaYenidenBaslatma)) {
             $rapor.Durum = 'Ertelendi'
             $rapor.Neden = 'Önceki güncellemeler için Windows yeniden başlatılmalı.'
@@ -178,7 +173,7 @@ function Send-BekleyenSurucuBildirimi {
     try {
         $klasor = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday\SurucuGuncellemeleri'
         if (-not (Test-Path -LiteralPath $klasor -PathType Container)) { return }
-        $acilis = Get-SurucuAcilisZamani
+        $acilis = Get-WindowsAcilisZamani
         if (-not $acilis) { return }
         $dosya = Get-GuncellemeKayitDosyalari $klasor 'Suruculer-' |
             Where-Object LastWriteTimeUtc -ge $acilis |

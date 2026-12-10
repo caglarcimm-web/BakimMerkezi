@@ -670,8 +670,9 @@
                                       AutomationProperties.Name="Dört güncelleme kaynağının durumu">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Kaynak" Binding="{Binding Ad}" Width="1.05*" MinWidth="120"/>
-                                    <DataGridTextColumn Header="Son kontrol" Binding="{Binding Tarih}" Width="0.9*" MinWidth="120"/>
-                                    <DataGridTextColumn Header="Durum" Binding="{Binding Durum}" Width="1.45*" MinWidth="160">
+                                    <DataGridTextColumn Header="Son kontrol" Binding="{Binding Tarih}" Width="0.9*" MinWidth="105"/>
+                                    <DataGridTextColumn Header="Son başarılı tarama" Binding="{Binding SonBasarili}" Width="1.1*" MinWidth="130"/>
+                                    <DataGridTextColumn Header="Durum" Binding="{Binding Durum}" Width="1.45*" MinWidth="130">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
@@ -679,7 +680,7 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Son kurulum" Binding="{Binding Kurulum}" Width="1.2*" MinWidth="150"/>
+                                    <DataGridTextColumn Header="Son kurulum" Binding="{Binding Kurulum}" Width="1.2*" MinWidth="125"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                             <TextBlock x:Name="GuncellemeKayitUyarisi" Style="{StaticResource Soluk}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>

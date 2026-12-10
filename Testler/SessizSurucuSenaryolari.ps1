@@ -6,7 +6,7 @@ try {
         param($gecici)
         $acilis = [datetime]::UtcNow.AddHours(-1)
         $test = @{ Acilis=$acilis; Kurulan=[Collections.Generic.List[string]]::new(); Surumler=@{}; Durum=$null }
-        function Get-SurucuAcilisZamani { $test.Acilis }
+        function Get-WindowsAcilisZamani { $test.Acilis }
         function Test-ArkaPlanAgBaglantisi { $true }
         function Test-WindowsYamaYenidenBaslatma { $false }
 

@@ -62,6 +62,52 @@ function Get-SessizProgramKurucu([string]$Yol, $Paket) {
     if ($tur.Count -eq 1 -and $ozet.Count -eq 1 -and $adres.Count -eq 1) { return $tur[0] }
 }
 
+function Test-WinGetKurulumSonrasiYenidenBaslatma([string]$Kod) {
+    $Kod -in '0x8A150109','0x8A15010B','0x00000BC2','0x00000669'
+}
+
+function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [string]$RaporKlasoru, [string]$Onek, [string]$KimlikDeseni) {
+    $acilis = Get-WindowsAcilisZamani
+    if (-not $acilis) { return }
+    foreach ($dosya in Get-GuncellemeKayitDosyalari $RaporKlasoru ($Onek + '-')) {
+        try { $r = Read-GuncellemeKaydi $dosya } catch { continue }
+        $zaman = ConvertTo-GuncellemeZamani $r.BitisUtc
+        if (-not $zaman) { $zaman = ConvertTo-GuncellemeZamani $r.BaslangicUtc }
+        if ($acilis -le $zaman) { continue }
+
+        $degisti = $false
+        foreach ($p in $r.Paketler) {
+            if ($p.Durum -notin 'Sürüm doğrulaması bekliyor','Doğrulanamadı' -or
+                $p.DogrulamaUtc -or $p.Id -notmatch $KimlikDeseni -or
+                -not (Test-WinGetKurulumSonrasiYenidenBaslatma $p.WinGetKodu)) { continue }
+
+            $hedef = ConvertTo-SayisalPaketSurumu $p.HedefSurum
+            $onceki = ConvertTo-SayisalPaketSurumu $p.OncekiSurum
+            if (-not $hedef -or -not $onceki -or $hedef -le $onceki) { continue }
+            $surum = Get-KuruluPaketSurumu $Yol $p.Id $Kaynak -Etkilesimsiz -KullaniciKapsami:($Kaynak -eq 'winget')
+            $etkin = ConvertTo-SayisalPaketSurumu $surum
+            if (-not $etkin) { continue }
+            $p.SonrakiSurum = $surum
+            $p | Add-Member -NotePropertyName DogrulamaUtc -NotePropertyValue ([DateTime]::UtcNow.ToString('o')) -Force
+            if ($etkin -eq $hedef) {
+                $p.Durum = 'Güncellendi'
+                $p.Neden = "Yeniden başlatma sonrasında hedef sürüm ($surum) doğrulandı."
+            } else {
+                $p.Durum = 'Doğrulanamadı'
+                $p.Neden = "Yeniden başlatma sonrasında görünen sürüm $surum. Hedef sürüm $($p.HedefSurum) doğrulanamadı."
+            }
+            $degisti = $true
+        }
+        if ($degisti) {
+            if ($r.Durum -eq 'Atlanan veya tamamlanamayan paketler var' -and
+                -not ($r.Paketler | Where-Object Durum -ne 'Güncellendi')) {
+                $r.Durum = 'Güncellemeler tamamlandı'
+            }
+            Save-SessizGuncellemeRaporu $r $dosya.FullName
+        }
+    }
+}
+
 function Invoke-TekSessizWinGetGuncellemesi([string]$Yol, [string]$Kaynak, $Paket) {
     $program = $Kaynak -eq 'winget'
     $kurulu = Get-KuruluPaketSurumu $Yol $Paket.Id $Kaynak -Etkilesimsiz
@@ -131,9 +177,13 @@ function Invoke-TekSessizWinGetGuncellemesi([string]$Yol, [string]$Kaynak, $Pake
         { $_ -in '0x8A150101','0x8A150103','0x8A150111','0x80073D02' } { 'Uygulama veya bir dosyası kullanımda.' }
         { $_ -in '0x8A150102','0x00000652','0x80070652' } { 'Başka bir uygulama kurulumu sürüyor.' }
         { (Get-ArkaPlanGeciciNedeni $_) -eq 'Baglanti' } { 'WinGet güncelleme kaynağına bağlanamadı.' }
-        { $_ -in '0x8A150109','0x8A15010A','0x8A15010B','0x00000BC2','0x00000669' } {
-            $Paket.Durum = 'Doğrulanamadı'
-            'Kurulum yeniden başlatma bildirdi. Yeniden başlattıktan sonra sürümü kontrol edin.'
+        '0x8A15010A' {
+            $Paket.Durum = 'Ertelendi'
+            'Kurulum başlamadan önce Windows yeniden başlatılmalı.'
+        }
+        { Test-WinGetKurulumSonrasiYenidenBaslatma $_ } {
+            $Paket.Durum = 'Sürüm doğrulaması bekliyor'
+            'Kurulum yeniden başlatma bildirdi. Uptoday sonraki açılışta kurulu sürümü kontrol edecek.'
         }
         '0x8A15002B' { 'Kaynak artık uygulanabilir bir güncelleme sunmuyor.' }
         '0x8A150002' { 'Bu WinGet sürümü sessiz güncelleme seçeneklerini desteklemiyor.' }
@@ -195,6 +245,7 @@ function Invoke-SessizWinGetGuncellemeleri {
         $yol = Get-WingetYolu
         if (-not $yol) { throw 'WinGet (Uygulama Yükleyicisi) bulunamadı.' }
         Assert-ResmiWinGetKaynagi $yol $Kaynak
+        Complete-BekleyenWinGetDogrulamasi $yol $Kaynak $RaporKlasoru $onek $kimlikDeseni
         $adaylar = @(Get-WingetTablosu -Kaynak $Kaynak -Etkilesimsiz)
         foreach ($aday in $adaylar) {
             if ($program -and (Test-Eslesme $aday.Id $HaricTutulanlar)) {
@@ -244,6 +295,10 @@ function Invoke-SessizWinGetGuncellemeleri {
             try {
                 Invoke-TekSessizWinGetGuncellemesi $yol $Kaynak $paket
                 $gecici = Get-ArkaPlanGeciciNedeni $paket.WinGetKodu
+                if ($Deneme -and ((Test-WinGetKurulumSonrasiYenidenBaslatma $paket.WinGetKodu) -or $paket.WinGetKodu -eq '0x8A15010A')) {
+                    $Deneme.YenidenBaslat = $true
+                    Save-SessizGuncellemeRaporu $rapor $dosya
+                }
             } catch {
                 $paket.Durum = 'Doğrulanamadı'
                 $paket.Neden = $_.Exception.Message

@@ -99,7 +99,7 @@ try {
     $UI.MenuGenel.IsChecked = $true
     Assert-Test ($UI.SayfaGenel.Visibility -eq 'Visible' -and $UI.SayfaRapor.Visibility -eq 'Collapsed') 'Menu did not return from a sub page.'
     $ozet = @(foreach ($ad in 'Windows Update','Microsoft Store','Sürücüler','Kurulu programlar') {
-        [pscustomobject]@{ Ad=$ad; Tarih='10.12.2026 11:30'; Durum='Doğrulanamadı'; Kurulum='—' }
+        [pscustomobject]@{ Ad=$ad; Tarih='10.12.2026 11:30'; Durum='Doğrulanamadı'; SonBasarili='10.12.2026 10:00'; Kurulum='—' }
     })
     $paket = [pscustomobject]@{ Ad='Test paketi'; Durum='Atlandı'; Neden='Paket sabitlendi'; Surum='1.0 → Hedef 2.0' }
     $islem = [pscustomobject]@{
@@ -112,6 +112,9 @@ try {
     Assert-Test ($UI.GuncellemeKaynakGrid.Items.Count -eq 4 -and $UI.GuncellemeYenidenBaslat.Text -match 'gerekiyor' -and
         $UI.GuncellemeKayitUyarisi.Visibility -eq 'Visible' -and $UI.GuncellemePaketGrid.Items.Count -eq 1 -and
         $UI.GuncellemePaketGrid.Items[0].Neden -eq 'Paket sabitlendi' -and $UI.GuncellemeGecmisNeden.Text -match '11:45') 'Update overview missed sources, restart, or the package reason.'
+    $basariliTaramaSutunu = $UI.GuncellemeKaynakGrid.Columns | Where-Object Header -eq 'Son başarılı tarama'
+    Assert-Test ($basariliTaramaSutunu.Binding.Path.Path -eq 'SonBasarili' -and
+        $UI.GuncellemeKaynakGrid.Items[0].SonBasarili -eq '10.12.2026 10:00') 'The update overview missed the last successful scan.'
     $UI.GuncellemeGecmisSecim.SelectedIndex = 1
     Show-GuncellemeGecmisAyrintisi
     Assert-Test ($UI.GuncellemeGecmisNeden.Text -eq 'Ağ yok' -and $UI.GuncellemePaketGrid.Visibility -eq 'Collapsed') 'Empty or failed update event did not retain its reason.'
