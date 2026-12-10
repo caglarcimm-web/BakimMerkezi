@@ -67,31 +67,48 @@ function Test-WinGetKurulumSonrasiYenidenBaslatma([string]$Kod) {
 }
 
 function Test-BekleyenWinGetPaketi($Paket) {
-    $Paket.Durum -in 'Sürüm doğrulaması bekliyor','Doğrulanamadı' -and -not $Paket.DogrulamaUtc -and
-        (Test-WinGetKurulumSonrasiYenidenBaslatma $Paket.WinGetKodu)
+    if ($Paket.Durum -notin 'Sürüm doğrulaması bekliyor','Doğrulanamadı' -or
+        -not (Test-WinGetKurulumSonrasiYenidenBaslatma $Paket.WinGetKodu)) { return $false }
+    if (-not $Paket.DogrulamaUtc) { return $true }
+
+    # 5.7.12, ilk eski sürüm okumasını kesin sonuç olarak yazıyordu.
+    if ($Paket.EskiSurumIlkKontrolUtc -or $Paket.Durum -ne 'Doğrulanamadı') { return $false }
+    $etkin = ConvertTo-SayisalPaketSurumu $Paket.SonrakiSurum
+    $hedef = ConvertTo-SayisalPaketSurumu $Paket.HedefSurum
+    return [bool]($etkin -and $hedef -and $etkin -lt $hedef)
 }
 
 function Get-SessizWinGetRaporDosyalari([string]$Klasor, [string]$Onek, [switch]$SinirDisindakiler) {
-    $bekleyenDosyalar = [Collections.Generic.List[IO.FileInfo]]::new()
+    $korunanDosyalar = [Collections.Generic.List[IO.FileInfo]]::new()
+    $simdi = [DateTime]::UtcNow
+    $korumaBaslangici = $simdi.AddHours(-24)
     $tamamlanan = @(foreach ($dosya in Get-GuncellemeKayitDosyalari $Klasor $Onek -Sinir 0) {
         $kayit = try { Read-GuncellemeKaydi $dosya } catch { $null }
         if ($kayit.Paketler | Where-Object { Test-BekleyenWinGetPaketi $_ } | Select-Object -First 1) {
-            $bekleyenDosyalar.Add($dosya)
+            $korunanDosyalar.Add($dosya)
             continue
         }
         $zaman = ConvertTo-GuncellemeZamani $kayit.BaslangicUtc
         if (-not $zaman) { $zaman = $dosya.LastWriteTimeUtc }
         # Geç doğrulanan bir kayıt, özgün kurulum tarihi değişmeden saklama süresi kazanır.
+        $yeniDogrulandi = $false
         foreach ($paket in $kayit.Paketler) {
             $dogrulama = ConvertTo-GuncellemeZamani $paket.DogrulamaUtc
             if ($dogrulama -gt $zaman) { $zaman = $dogrulama }
+            if ($paket.Durum -eq 'Güncellendi' -and $dogrulama -ge $korumaBaslangici -and $dogrulama -le $simdi) {
+                $yeniDogrulandi = $true
+            }
+        }
+        if ($yeniDogrulandi) {
+            $korunanDosyalar.Add($dosya)
+            continue
         }
         [pscustomobject]@{ Dosya=$dosya; Zaman=$zaman }
     })
     $sirali = $tamamlanan | Sort-Object Zaman, @{ Expression = { $_.Dosya.Name } } -Descending
     if ($SinirDisindakiler) { $sirali | Select-Object -Skip 30 | ForEach-Object Dosya }
     else {
-        $bekleyenDosyalar
+        $korunanDosyalar
         $sirali | Select-Object -First 30 | ForEach-Object Dosya
     }
 }
@@ -116,7 +133,18 @@ function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [stri
             $etkin = ConvertTo-SayisalPaketSurumu $surum
             if (-not $etkin) { continue }
             $p.SonrakiSurum = $surum
-            $p | Add-Member -NotePropertyName DogrulamaUtc -NotePropertyValue ([DateTime]::UtcNow.ToString('o')) -Force
+            $degisti = $true
+            $kontrolUtc = [DateTime]::UtcNow.ToString('o')
+            if ($etkin -lt $hedef -and -not ($p.EskiSurumIlkKontrolUtc -or $p.DogrulamaUtc)) {
+                $p | Add-Member -NotePropertyName EskiSurumIlkKontrolUtc -NotePropertyValue $kontrolUtc -Force
+                $p.Durum = 'Sürüm doğrulaması bekliyor'
+                $p.Neden = "Kurulu sürüm hâlâ $surum. Hedef sürüm ($($p.HedefSurum)) sonraki görevde tekrar kontrol edilecek."
+                continue
+            }
+            if ($p.DogrulamaUtc -and -not $p.EskiSurumIlkKontrolUtc) {
+                $p | Add-Member -NotePropertyName EskiSurumIlkKontrolUtc -NotePropertyValue $p.DogrulamaUtc -Force
+            }
+            $p | Add-Member -NotePropertyName DogrulamaUtc -NotePropertyValue $kontrolUtc -Force
             if ($etkin -eq $hedef) {
                 $p.Durum = 'Güncellendi'
                 $p.Neden = "Yeniden başlatma sonrasında hedef sürüm ($surum) doğrulandı."
@@ -124,7 +152,6 @@ function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [stri
                 $p.Durum = 'Doğrulanamadı'
                 $p.Neden = "Yeniden başlatma sonrasında görünen sürüm $surum. Hedef sürüm $($p.HedefSurum) doğrulanamadı."
             }
-            $degisti = $true
         }
         if ($degisti) {
             if ($r.Durum -eq 'Atlanan veya tamamlanamayan paketler var' -and
