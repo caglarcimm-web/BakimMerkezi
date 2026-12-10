@@ -23,9 +23,16 @@ function Invoke-TestSetup {
         if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 25 | Write-Host }
         throw "Setup failed: $($p.ExitCode)"
     }
+    $windowsDili = [Globalization.CultureInfo]::CurrentUICulture.Name
+    $beklenenDil = if ($windowsDili -match '^tr(?:-|$)') { 'tr' } else { 'en' }
+    $dilSatiri = 'Uptoday setup language: ' + $beklenenDil + '$'
+    if (-not (Select-String -LiteralPath $log -Pattern $dilSatiri -Quiet)) {
+        throw "Setup did not automatically choose $beklenenDil on Windows $windowsDili."
+    }
+    Write-Host "Setup automatically selected $beklenenDil on Windows $windowsDili."
     $kayit=Get-ItemProperty -LiteralPath $anahtar
     if ($kayit.DisplayVersion -ne $surum -or $kayit.InstallLocation -ine $hedef) { throw 'Uninstall registration incorrect.' }
-    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\SessizGuncelleme.ps1','Program\SessizWindowsYamalari.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Arayuz.ps1') + @(foreach ($k in 'Arayuz','Motor') { Get-ChildItem -LiteralPath (Join-Path $kok "Program\$k") -Filter '*.ps1' -File | ForEach-Object { "Program\$k\$($_.Name)" } })) {
+    foreach ($ad in @('Uptoday.exe','Program\Kurulum.ps1','Program\Uptoday.ps1','Program\SessizGuncelleme.ps1','Program\SessizWindowsYamalari.ps1','Program\Motor\UptodayMotoru.psm1','Program\Arayuz\AnaPencere.xaml','Program\Arayuz\Xaml.en.json','Program\Arayuz\Arayuz.ps1') + @(foreach ($k in 'Arayuz','Motor') { Get-ChildItem -LiteralPath (Join-Path $kok "Program\$k") -Filter '*.ps1' -File | ForEach-Object { "Program\$k\$($_.Name)" } })) {
         if (-not (Test-Path -LiteralPath (Join-Path $hedef $ad) -PathType Leaf)) { throw "Installed file missing: $ad" }
     }
     $v=[version]$surum

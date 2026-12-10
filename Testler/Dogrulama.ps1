@@ -10,7 +10,7 @@ if ($tamam -match '\b0\b' -or -not $tamam) { throw 'Sifir bakim sayaci gosterili
 $bekleyen = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=0;Uyari=0;BekleyenSayisi=2})
 if ($bekleyen -notmatch '\b2\b' -or $bekleyen -match '\b0\b') { throw 'Bekleyen guncelleme ozeti hatali.' }
 $uyari = Get-SonBakimOzetMetni ([pscustomobject]@{Hata=1;Uyari=2;BekleyenSayisi=0})
-if ($uyari -notmatch '1 hata' -or $uyari -notmatch '\b2\b' -or $uyari -match '\b0\b') { throw 'Bakim hata/uyari ozeti hatali.' }
+if ($uyari -notmatch (Get-UptodayText '1 hata' '1 error') -or $uyari -notmatch '\b2\b' -or $uyari -match '\b0\b') { throw 'Bakim hata/uyari ozeti hatali.' }
 $ornek = [pscustomobject]@{FizikselDisk=@();Diskler=@();DefenderAcik=$true;DefenderImzaGun=0;YenidenBaslat=$false;AcikGun=10;SonBakim=$null;Puan=0;Oneriler=@()}
 Set-SaglikPuani $ornek
 if ($ornek.Puan -ne 100 -or $ornek.Oneriler.Count -ne 0) { throw 'Bakim gecmisi veya calisma suresi saglik puanini hatali etkiliyor.' }
@@ -99,15 +99,15 @@ $oncelik = [pscustomobject]@{
 }
 Set-SaglikPuani $oncelik
 $oneriler = $oncelik.Oneriler
-if ($oneriler[0].Eylem -ne 'Donanim' -or $oneriler[0].Neden -notmatch 'Disk fixture.*yedek' -or
+if ($oneriler[0].Eylem -ne 'Donanim' -or $oneriler[0].Neden -notmatch (Get-UptodayText 'Disk fixture.*yedek' 'Disk fixture.*back up') -or
     $oneriler[1].Eylem -ne 'Temizlik' -or $oneriler[1].Neden -notmatch '3 GB.*6 GB' -or
     @($oneriler | Where-Object Eylem -eq 'Temizlik').Count -ne 1 -or
     @($oneriler | Where-Object Eylem -eq 'Depolama').Count -ne 1) { throw 'Disk warning priority, reason or destination is wrong.' }
 $windows = @($oneriler | Where-Object Eylem -eq 'WindowsUpdate')
-if ($windows.Count -ne 2 -or $windows[0].Baslik -notmatch 'yeniden başlatma' -or $windows[1].Neden -notmatch 'bekleyen yeniden başlatmayı') {
+if ($windows.Count -ne 2 -or $windows[0].Baslik -notmatch (Get-UptodayText 'yeniden başlatma' 'restart') -or $windows[1].Neden -notmatch (Get-UptodayText 'bekleyen yeniden başlatmayı' 'restart your computer')) {
     throw 'Windows Update recommendation did not account for pending restart.'
 }
-if (($oneriler | Where-Object Eylem -eq 'Uygulamalar').Neden -notmatch 'Bağlantı.*doğrulanamadı') {
+if (($oneriler | Where-Object Eylem -eq 'Uygulamalar').Neden -notmatch (Get-UptodayText 'Bağlantı.*doğrulanamadı' 'could not be verified.*connection')) {
     throw 'Failed application scan was presented as a verified result.'
 }
 Write-Host 'Prioritized recommendations, dependencies and incomplete scan passed.'
@@ -226,7 +226,7 @@ $modul = Get-Module UptodayMotoru
         $script:TestMesajlari.Clear()
         $ertelenen = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
         $ertelenenAdim = @($ertelenen.AdimSonuclari | Where-Object Durum -eq 'Ertelendi')
-        if ($ertelenenAdim.Count -ne 1 -or $ertelenenAdim[0].Neden -notmatch 'Pil' -or
+        if ($ertelenenAdim.Count -ne 1 -or $ertelenenAdim[0].Neden -notmatch (Get-UptodayText 'Pil' 'battery') -or
             @($ertelenen.AdimSonuclari | Where-Object Durum -eq 'Atlandı').Count -ne 5) { throw 'Ertelenme nedeni veya seçim dışı adımlar eksik.' }
         if (-not ($sonuc.AdimSonuclari | Where-Object { $_.Durum -eq 'Uyarıyla tamamlandı' -and $_.Neden -eq 'Test uyarisi' }) -or
             -not ($sonuc.AdimSonuclari | Where-Object Durum -eq 'Tamamlandı')) { throw 'Adım sonuçları birbirine karıştı.' }
@@ -250,7 +250,7 @@ $modul = Get-Module UptodayMotoru
             $script:TestWuSonuc = [pscustomobject]@{ ResultCode = 4; Updates = @() }
             $yarim = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
             $wu = $yarim.AdimSonuclari | Where-Object Ad -eq 'Windows Update'
-            if ($wu.Durum -ne 'Tarama tamamlanamadı' -or $wu.Neden -notmatch 'kontrol edilmedi') { throw "Incomplete Windows Update scan reported as: $($wu.Durum)" }
+            if ($wu.Durum -ne 'Tarama tamamlanamadı' -or $wu.Neden -notmatch (Get-UptodayText 'kontrol edilmedi' 'not checked')) { throw "Incomplete Windows Update scan reported as: $($wu.Durum)" }
             $script:TestWuSonuc = [pscustomobject]@{ ResultCode = 2; Updates = @([pscustomobject]@{ BrowseOnly = $true; Type = 2; Title = 'Test sürücü' }) }
             $istege = Invoke-BakimAdimlari -Adimlar @('WindowsUpdate')
             $metinler = @($istege.Ozet | ForEach-Object Metin) -join ' | '
@@ -719,7 +719,7 @@ Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinG
         $r[2].Durum -ne 'Atlandı' -or $r[2].YenidenDenenebilir -or $r[3].Durum -ne 'Güncelleme yok') { throw 'Application outcome or retry classification failed.' }
     foreach ($testVersion in '1','Unknown','2…') {
         $r = Invoke-SeciliUygulamaGuncellemeleri @($secimler[0])
-        if ($r.Durum -ne 'Doğrulanamadı' -or $r.Neden -notmatch 'yeniden tarayın') { throw 'Unverified install reported as updated.' }
+        if ($r.Durum -ne 'Doğrulanamadı' -or $r.Neden -notmatch (Get-UptodayText 'yeniden tarayın' 'scan again')) { throw 'Unverified install reported as updated.' }
     }
     $testVersion = '2'
     $calls.Clear()
@@ -735,7 +735,7 @@ Write-Host 'Application scan statuses passed: offline, DNS failure, missing WinG
     $script:YenidenBaslatGerekli = $false
     $testCodes.Enqueue(0x8A150105)
     $r = Invoke-SeciliUygulamaGuncellemeleri @($secimler[0])
-    if ($r.Neden -notmatch 'boş alan') { throw 'Disk error missed.' }
+    if ($r.Neden -notmatch (Get-UptodayText 'boş alan' 'free disk space')) { throw 'Disk error missed.' }
     $calls.Clear()
     $scanStatus = 'Baglanti'
     $r = @(Invoke-SeciliUygulamaGuncellemeleri $secimler)
@@ -858,7 +858,7 @@ Write-Host 'Selected application update revalidation and outcomes passed.'
     $restore.Clear()
     $condition.YenidenBaslat = $true
     $r = Install-IstegeBagliSuruculer @($selected[0])
-    if (-not $r.YenidenBaslat -or $r.Sonuclar[0].Neden -notmatch 'yeniden başlat' -or $restore.Count) { throw 'A pending restart did not defer driver installation.' }
+    if (-not $r.YenidenBaslat -or $r.Sonuclar[0].Neden -notmatch (Get-UptodayText 'yeniden başlat' 'restart') -or $restore.Count) { throw 'A pending restart did not defer driver installation.' }
     $condition.YenidenBaslat = $false
     $searcher.ResultCode = 3
     $r = Install-IstegeBagliSuruculer @($selected[0])
@@ -922,8 +922,10 @@ Write-Host 'Startup error display and deferred logging passed.'
     $raporlar = Get-RaporKlasoru
     $bag = Join-Path $raporlar 'Rapor_bag.html'
     $klasorBag = Join-Path $testKoku 'Raporlar'
+    $oncekiDil = $script:UptodayLanguage
     try {
         [void][IO.Directory]::CreateDirectory($raporlar)
+        $script:UptodayLanguage = 'tr'
         $ornek = @{
             AdimSonuclari = @(@{ Ad='Windows Update'; Durum='Ertelendi'; Neden='Pil < 20' })
             YenidenBaslat=$true; Hata=0; Uyari=1; Sure='1 dk'; Bekleyen=@(); Atlananlar=@(); Ozet=@()
@@ -943,6 +945,16 @@ Write-Host 'Startup error display and deferred logging passed.'
             throw 'Rapor çakışması veya yarım tarama / isteğe bağlı sürücü önerisi hatalı.'
         }
         [IO.File]::Delete($ilk); [IO.File]::Delete($ikinci)
+        $script:UptodayLanguage = 'en'
+        $ornek.Sure = '1 dk 3 sn'
+        $ingilizce = Write-BakimRaporu $ornek
+        $html = [IO.File]::ReadAllText($ingilizce)
+        if ($html -notmatch '<html lang="en">' -or $html -notmatch 'What to do next' -or
+            $html -notmatch 'Save your work and restart the PC' -or $html -notmatch 'duration: 1m 3s' -or
+            $html -notmatch 'Deferred</td><td>Pil &lt; 20' -or $html -match 'Sırada ne var') {
+            throw 'English report lost its translated labels, recommendation, duration or encoded detail.'
+        }
+        [IO.File]::Delete($ingilizce)
         $iyi = Join-Path $raporlar 'Rapor_test.html'
         $dis = Join-Path $testKoku 'Rapor_dis.html'
         $metin = Join-Path $raporlar 'Rapor_not.txt'
@@ -965,11 +977,12 @@ Write-Host 'Startup error display and deferred logging passed.'
             finally { [IO.Directory]::Delete($klasorBag) }
         }
     } finally {
+        $script:UptodayLanguage = $oncekiDil
         $script:Veri = $onceki
         if (Test-Path -LiteralPath $testKoku) { [IO.Directory]::Delete($testKoku, $true) }
     }
 }
-Write-Host 'Report path containment passed.'
+Write-Host 'Bilingual maintenance report and report path containment passed.'
 # Pil raporu Raporlar listesinde görünmeli ve açılabilmeli
 & (Get-Module UptodayMotoru) {
     $onceki = $script:Veri
@@ -1166,7 +1179,7 @@ foreach ($r in @(@{A='https://github.com/caglarcimm-web/Uptoday/releases/downloa
                  @{A='https://github.com/baskasi/Uptoday/releases/download/v9.9/BakimMerkezi-9.9.zip';K=$false},
                  @{A='https://example.com/caglarcimm-web/Uptoday/releases/download/v9.9/x.zip';K=$false})) {
     $mesaj = try { Get-GuncellemePaketi -Yeni ([pscustomobject]@{ZipAdres=$r.A;ZipOzet='gecersiz';Surum='9.9'}); '' } catch { $_.Exception.Message }
-    $reddedildi = $mesaj -like '*beklenmeyen*'
+    $reddedildi = $mesaj -like (Get-UptodayText '*beklenmeyen*' 'Unexpected update file address:*')
     if ($reddedildi -eq $r.K) { throw "Guncelleme adresi denetimi hatali: $($r.A)" }
 }
 # Eski ad (ProgramData\BakimMerkezi) ayar klasoru bir kez Uptoday'e tasinir; sahte ProgramData ile, sistem degismez
@@ -1279,6 +1292,7 @@ Write-Host 'Update metadata and cache recovery passed.'
 & (Join-Path $PSScriptRoot 'KaldirmaVeriSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'ArkaPlanGorevSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'SessizSurucuSenaryolari.ps1')
+& (Join-Path $PSScriptRoot 'DilSenaryolari.ps1')
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0
 

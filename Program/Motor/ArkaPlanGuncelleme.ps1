@@ -161,8 +161,25 @@ function Send-BekleyenYenidenBaslatmaBildirimi {
                 $kaynak
             })
             if (-not $yeni.Count) { return }
-            $metin = "Yeniden başlatma gerekiyor ($($yeni.Ad -join ', ')). Açık çalışmalarınızı kaydedin ve uygun olduğunda bilgisayarı yeniden başlatın. Ayrıntılar Genel Bakışta."
-            if (Show-WindowsBildirimi -Baslik 'Uptoday · Yeniden başlatma gerekiyor' -Metin $metin -Sonuc) {
+            # Kullanıcı görevi motoru Initialize-Bakim olmadan yükler. Dil bu görevde ayar dosyasından salt okunur.
+            $tercih = $null
+            try {
+                $ayarYolu = Join-Path $MakineKlasoru 'Ayarlar.json'
+                if (Test-Path -LiteralPath $ayarYolu -PathType Leaf) {
+                    $tercih = ([IO.File]::ReadAllText($ayarYolu) | ConvertFrom-Json -ErrorAction Stop).ArayuzDili
+                }
+            } catch {}
+            if ((Resolve-UptodayLanguage -Preference $tercih) -eq 'en') {
+                $adlar = $(foreach ($kaynak in $yeni) {
+                    if ($kaynak.Anahtar -eq 'SurucuBildirimi') { 'Drivers' } else { $kaynak.Ad }
+                }) -join ', '
+                $baslik = 'Uptoday · Restart required'
+                $metin = "Restart required ($adlar). Save your work and restart when convenient. See Overview for details."
+            } else {
+                $baslik = 'Uptoday · Yeniden başlatma gerekiyor'
+                $metin = "Yeniden başlatma gerekiyor ($($yeni.Ad -join ', ')). Açık çalışmalarınızı kaydedin ve uygun olduğunda bilgisayarı yeniden başlatın. Ayrıntılar Genel Bakışta."
+            }
+            if (Show-WindowsBildirimi -Baslik $baslik -Metin $metin -Sonuc) {
                 foreach ($kaynak in $yeni) { $anahtar.SetValue($kaynak.Anahtar,$acilisKimligi) }
             }
         } finally { $anahtar.Dispose() }

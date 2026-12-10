@@ -26,6 +26,7 @@ $script:WingetGuncelYok = -1978335189   # 0x8A15002B: uygulanabilir güncelleme 
 # Bölümler ayrı dosyalarda; sıra korunmalı. Yeni dosya eklerken yalnızca buraya ekleyin,
 # kurulum gerekli dosyaları bu satırlardan bulur. Sürüm satırı ($script:Surum) bu dosyada kalmalı:
 # kurulum ve güncelleme denetimi sürümü buradan okur.
+. (Join-Path $PSScriptRoot 'Dil.ps1')
 . (Join-Path $PSScriptRoot 'Temel.ps1')
 . (Join-Path $PSScriptRoot 'Ayarlar.ps1')
 . (Join-Path $PSScriptRoot 'SistemOzeti.ps1')

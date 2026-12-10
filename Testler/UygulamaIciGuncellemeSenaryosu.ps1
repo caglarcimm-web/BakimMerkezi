@@ -9,6 +9,7 @@ $tls = [Net.ServicePointManager]::SecurityProtocol
 try {
     $script:Veri = Join-Path $gecici 'Indirme'
     [void][IO.Directory]::CreateDirectory($script:Veri)
+    . (Join-Path $kok 'Program\Motor\Dil.ps1')
     . (Join-Path $kok 'Program\Motor\ProgramGuncelleme.ps1')
     function Bilgi($Metin) {}
     function Invoke-WebRequest {
@@ -24,7 +25,7 @@ try {
     foreach ($script:IndirmeKesilsin in @($true, $false)) {
         $hata = $null
         try { Get-GuncellemePaketi $yeni | Out-Null } catch { $hata = $_.Exception.Message }
-        $beklenen = if ($script:IndirmeKesilsin) { 'Test indirme hatası' } else { 'SHA-256 eşleşmedi' }
+        $beklenen = if ($script:IndirmeKesilsin) { 'Test indirme hatası' } else { Get-UptodayText 'SHA-256 eşleşmedi' 'did not match the SHA-256 checksum' }
         if ($hata -notlike "*$beklenen*") { throw "Beklenen indirme/doğrulama hatası alınmadı: $hata" }
         if (Get-ChildItem -LiteralPath $script:Veri -Force) { throw 'Başarısız indirme geçici dosya bıraktı.' }
     }
@@ -68,7 +69,7 @@ $env:ProgramFiles = Join-Path $testKoku 'ProgramFiles'
 $env:ProgramData = Join-Path $testKoku 'ProgramData'
 $kuruluExe = Join-Path $env:ProgramFiles 'Uptoday\Uptoday.exe'
 if (-not (Test-Path -LiteralPath $kuruluExe -PathType Leaf)) { throw 'Test executable missing.' }
-& $env:UPTODAY_TEST_INSTALLER -Sessiz -HataDosyasi (Join-Path $testKoku 'kurulum-hatasi.txt')
+& $env:UPTODAY_TEST_INSTALLER -Sessiz -Dil en -HataDosyasi (Join-Path $testKoku 'kurulum-hatasi.txt')
 exit $LASTEXITCODE
 '@)
     $baslangic = New-Object Diagnostics.ProcessStartInfo
@@ -83,7 +84,7 @@ exit $LASTEXITCODE
     } finally { $islem.Dispose() }
     if (Test-Path -LiteralPath $paket) { throw 'Başarısız sessiz kurulum paket klasörünü bırakmış.' }
     $kurulumHatasi = Get-Content -LiteralPath $hataDosyasi -Raw
-    if ($kurulumHatasi -notlike '*Kurulum dosyası eksik*') { throw "Eksik paket hatası kaydedilmedi: $kurulumHatasi" }
+    if ($kurulumHatasi -notlike '*Setup file is missing*') { throw "Eksik paket hatası İngilizce kaydedilmedi: $kurulumHatasi" }
     if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $eskiHash) { throw 'Önceki EXE değişti.' }
     $isaret = Join-Path $kurulu 'yeniden-acildi.txt'
     for ($i = 0; $i -lt 40 -and -not (Test-Path -LiteralPath $isaret); $i++) { Start-Sleep -Milliseconds 250 }

@@ -23,10 +23,10 @@ function Show-RaporOnizleme([string]$Yol) {
     $UI.RaporCerceve.Visibility = if ($var) { 'Visible' } else { 'Collapsed' }
     $UI.RaporBos.Visibility     = if ($var) { 'Collapsed' } else { 'Visible' }
     $UI.BtnRaporAc.IsEnabled    = [bool]$var
-    if (-not $var) { $UI.RaporBaslik.Text = 'Rapor'; $script:GosterilenRapor = $null; return }
+    if (-not $var) { $UI.RaporBaslik.Text = (Get-UptodayText 'Rapor' 'Report'); $script:GosterilenRapor = $null; return }
     if ($script:GosterilenRapor -eq $Yol) { return }
     $script:GosterilenRapor = $Yol
-    $UI.RaporBaslik.Text = 'Rapor: ' + (Get-Item -LiteralPath $Yol).LastWriteTime.ToString('dd.MM.yyyy HH:mm')
+    $UI.RaporBaslik.Text = (Get-UptodayText 'Rapor: ' 'Report: ') + (Get-Item -LiteralPath $Yol).LastWriteTime.ToString('dd.MM.yyyy HH:mm')
     $html = [IO.File]::ReadAllText($Yol, [Text.Encoding]::UTF8)
     # Eski raporlarda yoksa modern görüntüleme modunu iste (yoksa bileşen IE7 gibi çizer)
     if ($html -notmatch 'X-UA-Compatible') { $html = $html -replace '(?i)<head>', '<head><meta http-equiv="X-UA-Compatible" content="IE=edge">' }
@@ -42,9 +42,9 @@ function Show-RaporIcinde([string]$Yol) {
 
 function Open-SeciliRapor {
     $s = $UI.RaporGrid.SelectedItem
-    if (-not $s) { Show-Kutu 'Henüz rapor yok. Bir bakım yaptığınızda burada listelenir.'; return }
+    if (-not $s) { Show-Kutu (Get-UptodayText 'Henüz rapor yok. Bir bakım yaptığınızda burada listelenir.' 'No reports yet. Reports appear here after a maintenance run.'); return }
     $yol = Resolve-RaporYolu $s.Row['Yol']
-    if (-not $yol) { Show-Kutu 'Bu rapor bulunamadı. Rapor listesini yenileyebilirsiniz.' 'Warning'; return }
+    if (-not $yol) { Show-Kutu (Get-UptodayText 'Bu rapor bulunamadı. Rapor listesini yenileyebilirsiniz.' 'This report could not be found. Try refreshing the report list.') 'Warning'; return }
     Open-Adres $yol
 }
 $UI.RaporGrid.Add_SelectionChanged({ Invoke-Guvenli { $s = $UI.RaporGrid.SelectedItem; if ($s) { Show-RaporOnizleme $s.Row['Yol'] } } })
@@ -52,7 +52,7 @@ $UI.RaporGrid.Add_SelectionChanged({ Invoke-Guvenli { $s = $UI.RaporGrid.Selecte
 function Open-SonRapor {
     $yol = Resolve-RaporYolu $script:SonRapor
     if ($yol) { Show-RaporIcinde $yol; return }
-    if (Confirm-Kutu 'Son rapor bulunamadı. Rapor listesini açmak ister misiniz?') {
+    if (Confirm-Kutu (Get-UptodayText 'Son rapor bulunamadı. Rapor listesini açmak ister misiniz?' 'The latest report could not be found. Open the report list?')) {
         Show-AltSayfa 'Rapor'
     }
 }

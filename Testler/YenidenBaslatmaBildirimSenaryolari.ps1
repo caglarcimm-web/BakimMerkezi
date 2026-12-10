@@ -33,6 +33,9 @@ try {
         }
         function Send-TestBildirim { Send-BekleyenYenidenBaslatmaBildirimi -MakineKlasoru $kok -KullaniciKlasoru $kok }
 
+        [void][IO.Directory]::CreateDirectory($kok)
+        $ayarlar = Join-Path $kok 'Ayarlar.json'
+        [IO.File]::WriteAllText($ayarlar, '{"ArayuzDili":"tr"}')
         $simdi = [DateTime]::UtcNow
         [void](Write-BildirimRaporu 'WindowsGuncellemeleri' Windows $simdi.AddDays(-1) @{ YenidenBaslatGerekli=$true })
         [void](Write-BildirimRaporu 'StoreGuncellemeleri' Store $simdi @{ Paketler=@(@{ WinGetKodu='0x00000652' }) })
@@ -46,7 +49,9 @@ try {
         Send-TestBildirim
         Send-TestBildirim
         if ($test.Bildirimler.Count -ne 2 -or $test.Bildirimler[1] -notmatch 'Windows Update' -or
-            $test.Bildirimler[1] -notmatch 'Microsoft Store') { throw 'Windows ve Store bildirimi gruplanmadı, tekrar denenmedi veya tekrarlandı.' }
+            $test.Bildirimler[1] -notmatch 'Microsoft Store' -or $test.Bildirimler[1] -notmatch '^Yeniden başlatma gerekiyor') {
+            throw 'Windows ve Store bildirimi Türkçe gruplanmadı, tekrar denenmedi veya tekrarlandı.'
+        }
 
         $surucu = Write-BildirimRaporu 'SurucuGuncellemeleri' Suruculer $simdi @{ SurucuYenidenBaslat=$true }
         $test.Degerler['SurucuBildirimi']=$surucu
@@ -59,9 +64,12 @@ try {
         $test.Acilis=$simdi.AddMinutes(1)
         Send-TestBildirim
         if ($test.Bildirimler.Count -ne 3) { throw 'Yeniden başlatma eski bildirimleri temizlemedi.' }
+        [IO.File]::WriteAllText($ayarlar, '{"ArayuzDili":"en"}')
         [void](Write-BildirimRaporu 'SurucuGuncellemeleri' Suruculer $simdi.AddMinutes(2) @{ SurucuYenidenBaslat=$true })
         Send-TestBildirim
-        if ($test.Bildirimler.Count -ne 4 -or $test.Bildirimler[3] -notmatch 'Sürücüler') { throw 'Yeni oturumdaki sürücü bildirimi gösterilmedi.' }
+        if ($test.Bildirimler.Count -ne 4 -or $test.Bildirimler[3] -notmatch '^Restart required \(Drivers\)') {
+            throw 'Yeni oturumdaki sürücü bildirimi İngilizce gösterilmedi.'
+        }
     } $kok
 } finally {
     foreach ($alt in 'WindowsGuncellemeleri','StoreGuncellemeleri','ProgramGuncellemeleri','SurucuGuncellemeleri') {
@@ -70,6 +78,9 @@ try {
         foreach ($f in [IO.Directory]::GetFiles($dizin)) { [IO.File]::Delete($f) }
         [IO.Directory]::Delete($dizin)
     }
-    if ([IO.Directory]::Exists($kok)) { [IO.Directory]::Delete($kok) }
+    if ([IO.Directory]::Exists($kok)) {
+        [IO.File]::Delete((Join-Path $kok 'Ayarlar.json'))
+        [IO.Directory]::Delete($kok)
+    }
 }
 Write-Host 'Yeniden başlatma bildirimi: dört kaynak, birleştirme, yeniden deneme ve yeni oturum doğrulandı.'

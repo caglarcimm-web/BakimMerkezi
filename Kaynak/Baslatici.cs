@@ -7,6 +7,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -31,6 +32,12 @@ static class Baslatici
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr pencere);
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
 
+    // Startup failures can occur before the PowerShell settings and language resources are loaded.
+    static string Metin(string turkce, string english)
+    {
+        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "tr" ? turkce : english;
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -47,9 +54,9 @@ static class Baslatici
         string betik = Path.Combine(kok, @"Program\Uptoday.ps1");
         if (!File.Exists(betik))
         {
-            MessageBox.Show("Program dosyaları bulunamadı:\n" + betik +
-                "\n\nZip içindeki tüm dosya ve klasörleri birlikte kopyaladığınızdan emin olun." +
-                "\nDosyalar oradaysa antivirüs programınız onları karantinaya almış olabilir.",
+            MessageBox.Show(Metin(
+                "Program dosyaları bulunamadı:\n" + betik + "\n\nZIP içindeki tüm dosya ve klasörleri birlikte çıkarın. Antivirüs karantinasını kontrol edin.",
+                "Program files were not found:\n" + betik + "\n\nExtract all files and folders from the ZIP together. Check your antivirus quarantine."),
                 "Uptoday", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
@@ -58,15 +65,16 @@ static class Baslatici
         string ilke = GrupIlkesi();
         if (ilke == "AllSigned" || ilke == "Restricted")
         {
-            MessageBox.Show("Bu bilgisayarda PowerShell betiklerinin çalışması grup ilkesiyle engellenmiş (" + ilke + ").\n" +
-                "Uptoday bu ilke varken çalışamaz. Bilgisayarı yöneten kişiye başvurun.",
+            MessageBox.Show(Metin(
+                "Bu bilgisayarda PowerShell betikleri grup ilkesiyle engelleniyor (" + ilke + "). Uptoday çalıştırılamıyor. Sistem yöneticinize başvurun.",
+                "Group Policy blocks PowerShell scripts on this computer (" + ilke + "). Uptoday cannot run. Contact your system administrator."),
                 "Uptoday", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return 1;
         }
 
         if (!YoneticiMi())
         {
-            if (yonetici) { Hata("Uptoday yönetici hesabıyla çalışmalıdır."); return 1; }   // döngüye girme
+            if (yonetici) { Hata(Metin("Uptoday yönetici hesabıyla çalışmalıdır.", "Uptoday must run with administrator privileges.")); return 1; }   // döngüye girme
             var yukselt = new ProcessStartInfo(Application.ExecutablePath, YoneticiIsareti + (otomatik ? " -Otomatik" : ""));
             yukselt.UseShellExecute = true;
             yukselt.Verb = "runas";
@@ -76,9 +84,9 @@ static class Baslatici
             {
                 var w = h as Win32Exception;
                 if (w != null && w.NativeErrorCode == 1223)   // kullanıcı UAC'de "Hayır" dedi
-                    Hata("Uptoday yönetici izni olmadan çalışamaz. Lütfen izin isteğine \"Evet\" deyin.");
+                    Hata(Metin("Uptoday yönetici izni olmadan çalışamaz. Lütfen izin isteğine \"Evet\" deyin.", "Uptoday needs administrator permission. Select Yes at the Windows prompt."));
                 else
-                    Hata("Uptoday başlatılamadı:\n" + h.Message);
+                    Hata(Metin("Uptoday başlatılamadı:\n" + h.Message, "Could not start Uptoday:\n" + h.Message));
                 return 1;
             }
         }
@@ -97,7 +105,7 @@ static class Baslatici
             AllowSetForegroundWindow(islem.Id);   // yeni pencere arka planda açılmasın
             return 0;
         }
-        catch (Exception hata) { Hata("Uptoday başlatılamadı:\n" + hata.Message); return 1; }
+        catch (Exception hata) { Hata(Metin("Uptoday başlatılamadı:\n" + hata.Message, "Could not start Uptoday:\n" + hata.Message)); return 1; }
     }
 
     static int SessizGuncelleme(string mod)

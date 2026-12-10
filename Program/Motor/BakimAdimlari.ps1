@@ -2,16 +2,16 @@
 #  Bakım adımları
 # =====================================================================================
 function Invoke-GeriYuklemeNoktasi {
-    Yaz 'ADIM' 'Sistem geri yükleme noktası'
+    Yaz 'ADIM' (Get-UptodayText 'Sistem geri yükleme noktası' 'System restore point')
     $engel = Get-BakimAdimiEngeli 'GeriYukleme' (Get-BakimDurumu)
-    if ($engel) { Uyari "Geri yükleme noktası ertelendi: $engel"; return }
+    if ($engel) { Uyari (Get-UptodayText "Geri yükleme noktası ertelendi: $engel" "Restore point deferred: $engel"); return }
     try {
         Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue
         Checkpoint-Computer -Description "Uptoday $(Get-Date -Format 'yyyy-MM-dd HH:mm')" -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable uyarilar
-        if ($uyarilar) { Bilgi 'Son 24 saat içinde zaten bir geri yükleme noktası var; yenisi oluşturulmadı.'; Tamam 'Geri yükleme noktası mevcut (son 24 saat).' }
-        else { Tamam 'Geri yükleme noktası oluşturuldu.' }
+        if ($uyarilar) { Bilgi 'Son 24 saat içinde zaten bir geri yükleme noktası var; yenisi oluşturulmadı.'; Tamam (Get-UptodayText 'Geri yükleme noktası mevcut (son 24 saat).' 'A restore point from the last 24 hours already exists.') }
+        else { Tamam (Get-UptodayText 'Geri yükleme noktası oluşturuldu.' 'Restore point created.') }
     } catch {
-        Uyari "Geri yükleme noktası oluşturulamadı: $($_.Exception.Message)"
+        Uyari (Get-UptodayText "Geri yükleme noktası oluşturulamadı: $($_.Exception.Message)" "Could not create a restore point: $($_.Exception.Message)")
     }
 }
 
@@ -31,14 +31,14 @@ function Invoke-WindowsUpdate {
             $sm.AddService2('7971f918-a847-4430-9279-4a52d1efe18d', 7, '') | Out-Null
         } catch {}
 
-        Bilgi 'Güncellemeler aranıyor (birkaç dakika sürebilir)...'
+        Bilgi (Get-UptodayText 'Güncellemeler aranıyor (birkaç dakika sürebilir)...' 'Checking for updates. This can take a few minutes…')
         $sonuc = $oturum.CreateUpdateSearcher().Search("IsInstalled=0 and IsHidden=0")
         if ($sonuc.ResultCode -ne 2) {
             # Sonuç listesi eksik olabilir; "güncel" denmez, adım ayrı bir durumla raporlanır
             $script:AdimDurumu = 'Tarama tamamlanamadı'
             $gecmisDurum = $script:AdimDurumu
             $gecmisNeden = "Windows Update taraması eksik kaldı (kod $($sonuc.ResultCode))."
-            Uyari "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode)); güncellemeler kontrol edilmedi. Bakımı daha sonra yeniden çalıştırın veya Ayarlar > Windows Update'ten denetleyin."
+            Uyari (Get-UptodayText "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode)); güncellemeler kontrol edilmedi. Bakımı daha sonra yeniden çalıştırın veya Ayarlar > Windows Update'ten denetleyin." "The Windows Update scan could not finish (code $($sonuc.ResultCode)). Updates were not checked. Run maintenance later or check Settings > Windows Update.")
             return
         }
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl
@@ -74,12 +74,12 @@ function Invoke-WindowsUpdate {
             $gecmisDurum = if ($gecmisPaketleri.Count) { 'Bu kapsamda kurulacak paket bulunmadı' } else { 'Bu kapsamda güncelleme bulunmadı' }
             if ($istegeBagliSurucu) { Tamam "Zorunlu Windows güncellemeleri tamam. İsteğe bağlı $istegeBagliSurucu sürücü güncellemesini Uygulamalar > Sürücüler sekmesinden inceleyebilirsiniz." }
             elseif ($ayriSurucu) { Tamam "Kurulacak Windows yazılım güncellemesi yok. $ayriSurucu sürücü ayrı güncelleme görevine bırakıldı." }
-            else { Tamam 'Windows güncel, yüklenecek güncelleme yok.' }
+            else { Tamam (Get-UptodayText 'Windows güncel, yüklenecek güncelleme yok.' 'Windows is up to date. There are no updates to install.') }
             return
         }
         if ($istegeBagliSurucu) { Bildir "$istegeBagliSurucu isteğe bağlı sürücü güncellemesi otomatik kurulmadı; Uygulamalar > Sürücüler sekmesinden inceleyebilirsiniz." }
 
-        Bilgi "$($liste.Count) güncelleme indiriliyor..."
+        Bilgi (Get-UptodayText "$($liste.Count) güncelleme indiriliyor..." "Downloading $($liste.Count) updates…")
         $indirici = $oturum.CreateUpdateDownloader()
         $indirici.Updates = $liste
         [void]$indirici.Download()
@@ -96,7 +96,7 @@ function Invoke-WindowsUpdate {
         }
         if ($kurulacak.Count -eq 0) { $gecmisDurum = 'Tamamlanamadı'; Hata 'Güncellemeler indirilemedi. İnternet bağlantısını kontrol edin.'; return }
 
-        Bilgi "$($kurulacak.Count) güncelleme kuruluyor..."
+        Bilgi (Get-UptodayText "$($kurulacak.Count) güncelleme kuruluyor..." "Installing $($kurulacak.Count) updates…")
         $kurucu = $oturum.CreateUpdateInstaller()
         $kurucu.Updates = $kurulacak
         $kurSonuc = $kurucu.Install()
@@ -114,17 +114,17 @@ function Invoke-WindowsUpdate {
             if ($kod -eq 2) { $basarili++ } elseif ($kod -eq 3) { $basarili++; Uyari "Uyarılarla kuruldu: $($kurulacak.Item($i).Title)" } else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title)" }
         }
         $script:BakimKurulanWindows = $basarili
-        if ($basarili -eq $liste.Count) { Tamam "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
-        else { Uyari "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
+        if ($basarili -eq $liste.Count) { Tamam (Get-UptodayText "$basarili / $($liste.Count) Windows güncellemesi kuruldu." "Installed Windows updates: $basarili of $($liste.Count).") }
+        else { Uyari (Get-UptodayText "$basarili / $($liste.Count) Windows güncellemesi kuruldu." "Installed Windows updates: $basarili of $($liste.Count).") }
         if ($kurSonuc.RebootRequired) {
             $gecmisYeniden = $true
             $script:YenidenBaslatGerekli = $true
-            Uyari 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.'
+            Uyari (Get-UptodayText 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.' 'Restart your computer to finish installing updates.')
         }
     } catch {
         $gecmisDurum = 'Tamamlanamadı'
         $gecmisNeden = $_.Exception.Message
-        Hata "Windows Update hatası: $($_.Exception.Message)"
+        Hata (Get-UptodayText "Windows Update hatası: $($_.Exception.Message)" "Windows Update error: $($_.Exception.Message)")
     } finally {
         foreach ($paket in $gecmisPaketleri.Values | Where-Object Durum -eq 'Bekliyor') {
             $paket.Durum = 'Doğrulanamadı'
@@ -140,7 +140,7 @@ function Invoke-WindowsUpdate {
 }
 
 function Invoke-SurucuKontrolu {
-    Yaz 'ADIM' 'Sürücü kontrolü'
+    Yaz 'ADIM' (Get-UptodayText 'Sürücü kontrolü' 'Driver check')
 
     $uretici = Get-SurucuUreticisi
     try {
