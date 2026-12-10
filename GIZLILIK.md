@@ -1,25 +1,37 @@
 # Gizlilik / Privacy
 
-Uptoday ayarları, kayıtları ve HTML bakım raporlarını yalnızca bilgisayarınızda (`C:\ProgramData\Uptoday`) tutar.
+## Türkçe
 
-Programın kendisinin yaptığı ağ bağlantıları:
+Uptoday ayarları, sistem tanılama sonuçlarını ve bakım raporlarını bilgisayarınızda tutar. Bu veriler için `%ProgramData%\Uptoday` ve kullanıcıya ait `%LocalAppData%\Uptoday` kullanılır. Uygulamayı kaldırırken verileri silmeyi veya korumayı seçebilirsiniz.
 
-| Bağlantı | Ne zaman | Gönderilen |
-|---|---|---|
-| `api.github.com` (sürüm denetimi) | Günde en fazla bir kez, ve Ayarlar > Uptoday hakkında > Güncellemeleri denetle | Yalnızca standart HTTP isteği; kişisel veri yok |
-| `github.com` (güncelleme indirme) | Yalnızca kullanıcı "Şimdi güncelle"ye bastığında | Yalnızca indirme isteği |
-| `sentry.io` (bakım özeti) | Her bakım bittiğinde. **Varsayılan: açık**; kurulum sihirbazında bildirilir, Ayarlar > Geri bildirim bölümünden kapatılabilir (hata raporlarıyla aynı seçenek) | Bilgisayar adı, Windows ve program sürümü, seçilen adımlar, adım sonuçlarının metni (ör. güncellenen uygulama adları), süre, sistem diskinin doluluğu. Metinlerde dosya yolları ve kullanıcı adı geçebilir. Dosya içerikleri gönderilmez; e-posta adresleri gönderilmeden önce çıkarılır; rapora IP adresi eklenmez |
-| `sentry.io` (hata raporu) | Programda bir hata oluştuğunda. **Varsayılan: açık**; kurulum sihirbazında bildirilir, Ayarlar > Geri bildirim bölümünden kapatılabilir (bakım özetiyle aynı seçenek) | Hatanın oluştuğu bölüm, hata kodu ve türü, kısa hata mesajı, hatanın Uptoday dosyalarındaki satırı, Windows ve program sürümü. Hata mesajında dosya yolu ve kullanıcı adı geçebilir; e-posta adresleri gönderilmeden önce çıkarılır; bilgisayar adı gönderilmez; rapora IP adresi eklenmez |
+Uptoday kendi sürümünü kontrol etmek için GitHub API’sine bağlanır. Elle denetim dışında bu kontrol günde en fazla bir kez yapılır. GitHub sürümü, kullanıcı güncellemeyi onayladığında paketi GitHub’dan indirir. Store sürümü, yeni bir Store paketi hazır olduğunda imzalı kurucunun bulunduğu sürüm sayfasını açmayı önerir. Windows Update, Microsoft Store, Microsoft Defender ve WinGet kendi güncelleme ve arama hizmetlerine bağlanır.
 
-Bakım özetleri yalnızca geliştiricinin bakım sonuçlarını izleyip programı iyileştirmesi için kullanılır, üçüncü kişilerle paylaşılmaz.
-Bakım sırasında Windows'un kendi bileşenleri (Windows Update, Microsoft Defender, `winget`) kendi hizmetlerine bağlanır;
-bu bağlantılar ilgili Microsoft hizmetlerinin gizlilik koşullarına tabidir.
+Microsoft Store sürümünde geri bildirim kapalı başlar. Paylaşmak istiyorsanız **Ayarlar → Geri bildirim gönder → Ayarları kaydet** yolunu kullanın. Aynı seçeneği kapatıp kaydederek ilerideki gönderimleri durdurabilirsiniz. GitHub sürümünde geri bildirim varsayılan olarak açıktır ve aynı ayarla kapatılabilir.
 
----
+Uptoday, ürünü iyileştirmek amacıyla şu raporları geliştiriciye Sentry üzerinden iletebilir.
 
-**English:** Uptoday keeps settings and HTML reports on the computer. The program contacts the GitHub API to check for
-new releases (at most once a day) and downloads an update from GitHub when the user clicks "Update now".
-After each maintenance run it sends a short summary to Sentry (computer name, Windows and program version, selected steps,
-step result texts, duration, system disk usage) — **on by default**.
-Error reports (failing section, error code and type, short error message, line in Uptoday's own scripts, versions) are sent when an error occurs — **on by default**. Both are controlled by a single "Geri bildirim" (feedback) option in Settings and can be turned off there.
-Texts may contain file paths and the Windows user name; file contents are never sent, e-mail addresses are removed before sending, and no IP address is added.
+| Rapor | Gönderilebilen bilgiler |
+|---|---|
+| Bakım özeti | Bilgisayar adı, Windows ve Uptoday sürümü, seçilen adımlar, sonuç metinleri, çalışma süresi ve sistem diskinin doluluk oranı |
+| Hata raporu | Hatanın oluştuğu bölüm, kod, tür, kısa hata metni, Uptoday betiğindeki satır ve sürüm bilgisi |
+| Donanım eşleştirmesi | Eşleştirilemeyen veya sürücüsü eksik aygıtın model kimliği, bulgu nedeni ve Uptoday sürümü |
+
+Bakım ve hata metinlerinde Windows kullanıcı adı veya dosya yolu bulunabilir. Dosya içerikleri gönderilmez, e-posta adresleri metinlerden çıkarılır ve rapor gövdesine IP adresi eklenmez. Donanım raporunda seri numarası veya aygıt örneğinin benzersiz kimliği yer almaz.
+
+## English
+
+Uptoday keeps settings, diagnostics and maintenance reports on your computer in `%ProgramData%\Uptoday` and `%LocalAppData%\Uptoday`. You can choose whether to keep or delete this data during uninstall.
+
+Uptoday contacts the GitHub API to check its own version. Automatic checks happen at most once a day. The GitHub edition downloads a package from GitHub when you confirm an update. The Store edition offers to open the release page for the signed installer once a new Store package is available. Windows Update, Microsoft Store, Microsoft Defender and WinGet contact their own update and search services.
+
+Feedback starts off in the Microsoft Store edition. To opt in, select **Settings → Send feedback → Save settings**. Clear the option and save to stop future reports. The GitHub edition enables feedback by default and uses the same setting to turn it off.
+
+Uptoday may send these reports to the developer through Sentry to improve the product.
+
+| Report | Information that may be sent |
+|---|---|
+| Maintenance summary | Computer name, Windows and Uptoday versions, selected steps, result text, duration and system disk usage |
+| Error report | Failing section, error code and type, short message, line in Uptoday’s script and version information |
+| Hardware matching | Device model ID, finding reason for unmatched hardware or a missing driver, and Uptoday version |
+
+Maintenance and error text may contain the Windows user name or file paths. Reports omit file contents and remove email addresses from report text. Uptoday does not add IP addresses to the report body. Hardware reports omit serial numbers and unique device instance identifiers.

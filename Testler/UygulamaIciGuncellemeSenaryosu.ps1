@@ -11,6 +11,7 @@ try {
     [void][IO.Directory]::CreateDirectory($script:Veri)
     . (Join-Path $kok 'Program\Motor\Dil.ps1')
     . (Join-Path $kok 'Program\Motor\ProgramGuncelleme.ps1')
+    function Test-UptodayMagazaKurulumu { $false }
     function Bilgi($Metin) {}
     function Invoke-WebRequest {
         param($Uri, $OutFile, $UserAgent, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction)

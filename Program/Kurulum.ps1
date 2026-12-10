@@ -11,7 +11,7 @@
 # -Sessiz: program içinden otomatik güncelleme (soru sormaz, bitince programı yeniden açar)
 # -BekleId: güncellemeyi başlatan programın kapanması beklenir
 # -Sihirbaz: kurulum sihirbazından (Setup.exe) çağrılır; soru sormaz, hatayı -HataDosyasi'na yazar, programı açmaz
-param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0, [switch]$Sihirbaz, [string]$HataDosyasi,
+param([switch]$Kaldir, [switch]$Yukseltildi, [switch]$Sessiz, [int]$BekleId = 0, [switch]$Sihirbaz, [switch]$Magaza, [string]$HataDosyasi,
       [ValidateSet('auto', 'tr', 'en')][string]$Dil = 'auto')
 # Modüller yalnızca yöneticinin yazabildiği sistem klasörlerinden yüklensin: kullanıcı klasörüne
 # (Belgeler\WindowsPowerShell\Modules) konan sahte bir modül yükseltilmiş oturumda çalışmasın.
@@ -297,7 +297,10 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
 
     $surum = '?'
     if ((Get-Content (Join-Path $kaynak 'Program\Motor\UptodayMotoru.psm1') -Raw -Encoding UTF8) -match "\`$script:Surum\s*=\s*'([^']+)'") { $surum = $Matches[1] }
-    $eski = (Get-ItemProperty -Path $Anahtar -ErrorAction SilentlyContinue).DisplayVersion
+    $kurulu = Get-ItemProperty -LiteralPath $Anahtar -ErrorAction SilentlyContinue
+    $eski = $kurulu.DisplayVersion
+    $magazaKurulumu = $Magaza -or $kurulu.DagitimKanali -ceq 'Store'
+    $ilkMagazaKurulumu = $magazaKurulumu -and $kurulu.DagitimKanali -cne 'Store'
     if (-not $eski) { $eski = (Get-ItemProperty -Path $EskiAnahtar -ErrorAction SilentlyContinue).DisplayVersion }
     $eskiV = $eski -as [version]; $yeniV = $surum -as [version]
     if ($eskiV) { $eskiV = [version]::new($eskiV.Major,$eskiV.Minor,[math]::Max(0,$eskiV.Build),[math]::Max(0,$eskiV.Revision)) }
@@ -306,6 +309,9 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
     $beklenen = '{0}.{1}.{2}.0' -f $yeniV.Major,$yeniV.Minor,[math]::Max(0,$yeniV.Build)
     if ((Get-Item -LiteralPath (Join-Path $kaynak 'Uptoday.exe') -ErrorAction Stop).VersionInfo.FileVersion -ne $beklenen) {
         throw (Get-KurulumMetni 'Kurulum paketinin EXE sürümü uyuşmuyor.' 'The executable version does not match the setup package.')
+    }
+    if ($magazaKurulumu -and -not $Magaza) {
+        throw (Get-KurulumMetni 'Microsoft Store kurulumu için Store sürümüne ait imzalı kurucuyu kullanın.' 'Use the signed Microsoft Store installer to update this installation.')
     }
     if (($Sessiz -or $Sihirbaz) -and $eskiV -and $eskiV -gt $yeniV) {
         throw (Get-KurulumMetni 'Daha yeni bir sürüm kurulu. Eski sürüm otomatik olarak kurulmadı.' 'A newer version is already installed. Setup skipped the automatic downgrade.')
@@ -356,6 +362,7 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
     $degerler = [ordered]@{
         DisplayName = $UrunAdi; DisplayVersion = $surum; Publisher = $KisaAd; DisplayIcon = "$exe,0"
         InstallLocation = $Hedef; InstallDate = (Get-Date -Format 'yyyyMMdd')
+        DagitimKanali = $(if ($magazaKurulumu) { 'Store' } else { 'GitHub' })
         UninstallString = "`"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Hedef\Program\Kurulum.ps1`" -Kaldir"
     }
     foreach ($a in $degerler.Keys) { Set-ItemProperty -Path $Anahtar -Name $a -Value $degerler[$a] }
@@ -373,7 +380,7 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
         # Tetikleyici okunamazsa görev silinmiş eski betiği göstermeye devam etmesin: programın varsayılanıyla (Pazar 20:00) yeniden kur
         $gun = if ($null -ne $h.Gun) { $h.Gun } else { [System.DayOfWeek]::Sunday }
         $saat = if ($h.Saat) { $h.Saat } else { '20:00' }
-        Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1') -DevreDisi:($h.Kurulu -and -not $h.Etkin)
+        Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1') -DevreDisi:($ilkMagazaKurulumu -or ($h.Kurulu -and -not $h.Etkin))
         if ($eskiGorev) { Unregister-ScheduledTask -TaskName $EskiGorevAdi -Confirm:$false -ErrorAction SilentlyContinue }
     }
 
@@ -388,7 +395,7 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
     }
     Import-Module (Join-Path $Hedef 'Program\Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
     $eskiTaramaGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $TaramaGoreviAdi -ErrorAction SilentlyContinue
-    Set-SessizGuncellemeGorevi -GorevAdi $TaramaGoreviAdi -DevreDisi:($eskiTaramaGorevi.State -eq 'Disabled')
+    Set-SessizGuncellemeGorevi -GorevAdi $TaramaGoreviAdi -DevreDisi:(Test-ArkaPlanGoreviDevreDisi $eskiTaramaGorevi $magazaKurulumu $ilkMagazaKurulumu)
     $eskiYamaGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $YamaGoreviAdi -ErrorAction SilentlyContinue
     $eskiStoreGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $StoreGoreviAdi -ErrorAction SilentlyContinue
     $eskiProgramGorevi = Get-ScheduledTask -TaskPath '\' -TaskName $ProgramGoreviAdi -ErrorAction SilentlyContinue
@@ -397,13 +404,13 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
     $storeGoreviKaydedildi = $false
     $programGoreviKaydedildi = $false
     try {
-        Set-SessizGuncellemeGorevi -GorevAdi $StoreGoreviAdi -Tur Store -DevreDisi:($eskiStoreGorevi.State -eq 'Disabled')
+        Set-SessizGuncellemeGorevi -GorevAdi $StoreGoreviAdi -Tur Store -DevreDisi:(Test-ArkaPlanGoreviDevreDisi $eskiStoreGorevi $magazaKurulumu $ilkMagazaKurulumu)
         $storeGoreviKaydedildi = $true
-        Set-SessizGuncellemeGorevi -GorevAdi $ProgramGoreviAdi -Tur Programlar -DevreDisi:($eskiProgramGorevi.State -eq 'Disabled')
+        Set-SessizGuncellemeGorevi -GorevAdi $ProgramGoreviAdi -Tur Programlar -DevreDisi:(Test-ArkaPlanGoreviDevreDisi $eskiProgramGorevi $magazaKurulumu $ilkMagazaKurulumu)
         $programGoreviKaydedildi = $true
-        Set-SessizWindowsYamaGorevi -GorevAdi $SurucuGoreviAdi -Suruculer -DevreDisi:($eskiSurucuGorevi.State -eq 'Disabled')
+        Set-SessizWindowsYamaGorevi -GorevAdi $SurucuGoreviAdi -Suruculer -DevreDisi:(Test-ArkaPlanGoreviDevreDisi $eskiSurucuGorevi $magazaKurulumu $ilkMagazaKurulumu)
         $surucuGoreviKaydedildi = $true
-        Set-SessizWindowsYamaGorevi -GorevAdi $YamaGoreviAdi -DevreDisi:($eskiYamaGorevi.State -eq 'Disabled')
+        Set-SessizWindowsYamaGorevi -GorevAdi $YamaGoreviAdi -DevreDisi:(Test-ArkaPlanGoreviDevreDisi $eskiYamaGorevi $magazaKurulumu $ilkMagazaKurulumu)
     } catch {
         if ($surucuGoreviKaydedildi -and -not $eskiSurucuGorevi) {
             Unregister-ScheduledTask -TaskPath '\' -TaskName $SurucuGoreviAdi -Confirm:$false -ErrorAction SilentlyContinue
@@ -437,7 +444,11 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
             if (-not $anahtarVardi) {
                 Remove-Item -Path $Anahtar -Recurse -Force -ErrorAction SilentlyContinue
                 if (-not $eski) { foreach ($k in $Kisayollar) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue } }
-            } elseif ($eski) { Set-ItemProperty -Path $Anahtar -Name DisplayVersion -Value $eski -ErrorAction SilentlyContinue }
+            } elseif ($eski) {
+                Set-ItemProperty -Path $Anahtar -Name DisplayVersion -Value $eski -ErrorAction SilentlyContinue
+                if ($kurulu.DagitimKanali) { Set-ItemProperty -Path $Anahtar -Name DagitimKanali -Value $kurulu.DagitimKanali -ErrorAction SilentlyContinue }
+                else { Remove-ItemProperty -Path $Anahtar -Name DagitimKanali -ErrorAction SilentlyContinue }
+            }
             $hataMetni += Get-KurulumMetni "`n`nÖnceki sürüm geri yüklendi." "`n`nThe previous version was restored."
         } else {
             $script:OncekiSurumKullanilabilir = $false

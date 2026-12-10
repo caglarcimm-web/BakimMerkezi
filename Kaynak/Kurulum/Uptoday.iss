@@ -9,6 +9,12 @@
 #endif
 #define Kok "..\.."
 #define UrunAdi "Uptoday"
+#ifndef Baslatici
+  #define Baslatici Kok + "\Uptoday.exe"
+#endif
+#ifndef CiktiAdi
+  #define CiktiAdi "Uptoday-Kurulum-" + Surum
+#endif
 
 [Setup]
 AppId={{6F1C2B7E-4D3A-4E8B-9A51-BAC1E5A0B2D4}
@@ -32,7 +38,7 @@ WizardStyle=modern
 WizardSizePercent=110
 SetupIconFile={#Kok}\Program\Uptoday.ico
 OutputDir={#Kok}\cikti
-OutputBaseFilename=Uptoday-Kurulum-{#Surum}
+OutputBaseFilename={#CiktiAdi}
 Compression=lzma2/max
 SolidCompression=yes
 ShowLanguageDialog=no
@@ -65,8 +71,13 @@ en.Preserved=(kept)
 tr.Preserved=(korunur)
 en.Feedback=Feedback:
 tr.Feedback=Geri bildirim:
+#ifdef Magaza
+en.FeedbackDetails=Feedback and background updates are off until you enable them in Settings. See Settings for the data shared with Sentry.
+tr.FeedbackDetails=Geri bildirim ve arka plan güncellemeleri siz Ayarlar'dan açana kadar kapalıdır. Sentry ile paylaşılan bilgileri Ayarlar'da görebilirsiniz.
+#else
 en.FeedbackDetails=Uptoday sends a short report about errors and maintenance results to the developer. It includes the computer name, versions, step results, and disk usage. Your files are not sent. You can turn this off in Settings.
 tr.FeedbackDetails=Uptoday hatalar ve bakım sonuçlarıyla ilgili kısa bir raporu geliştiriciye gönderir. Raporda bilgisayar adı, sürümler, adım sonuçları ve disk doluluğu yer alır. Dosyalarınız gönderilmez. Bu özelliği Ayarlar'dan kapatabilirsiniz.
+#endif
 en.AppRunning=Uptoday is currently open. Close it, then click "Back" and "Next" to try again.
 tr.AppRunning=Uptoday şu anda açık. Programı kapatıp "Geri", ardından "İleri" düğmesine basarak yeniden deneyin.
 en.UnpackFailed=Could not extract the setup files. Your antivirus may have blocked Setup.
@@ -80,7 +91,7 @@ tr.InstallFailedCode=Kurulum tamamlanamadı (kod %1).
 
 [Files]
 ; dontcopy: yalnızca PrepareToInstall'da geçici klasöre açılır
-Source: "{#Kok}\Uptoday.exe"; DestDir: "{tmp}\paket"; Flags: dontcopy
+Source: "{#Baslatici}"; DestDir: "{tmp}\paket"; Flags: dontcopy
 Source: "{#Kok}\OKUBENI.txt"; DestDir: "{tmp}\paket"; Flags: dontcopy
 Source: "{#Kok}\Program\*"; DestDir: "{tmp}\paket\Program"; Flags: dontcopy recursesubdirs
 
@@ -127,7 +138,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Kod, I: Integer;
-  Betik, HataDosyasi: String;
+  Betik, HataDosyasi, Secenekler: String;
   Satirlar: TArrayOfString;
 begin
   Result := '';
@@ -146,8 +157,12 @@ begin
   end;
 
   HataDosyasi := ExpandConstant('{tmp}\hata.txt');
+  Secenekler := '';
+#ifdef Magaza
+  Secenekler := ' -Magaza';
+#endif
   if not Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
-              '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + Betik + '" -Sihirbaz -Dil ' + ActiveLanguage + ' -HataDosyasi "' + HataDosyasi + '"',
+              '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + Betik + '" -Sihirbaz -Dil ' + ActiveLanguage + Secenekler + ' -HataDosyasi "' + HataDosyasi + '"',
               ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Kod) then
     Result := CustomMessage('PowerShellFailed') + ' ' + SysErrorMessage(Kod)
   else if Kod <> 0 then

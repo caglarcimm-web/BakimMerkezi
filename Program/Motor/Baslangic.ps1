@@ -155,6 +155,7 @@ function Get-YolDenetimi([string]$Komut) {
 }
 
 function Get-BaslangicKalintilari {
+    $magaza = Test-UptodayMagazaKurulumu
     foreach ($s in $script:BaslangicKaynaklari) {
         $kayitlar = @()
         if ($s.Yol -and (Test-Path -LiteralPath $s.Yol -ErrorAction Stop)) {
@@ -181,7 +182,7 @@ function Get-BaslangicKalintilari {
                 }
             }
         }
-        if (Test-Path -LiteralPath $s.Onay -ErrorAction Stop) {
+        if (-not $magaza -and (Test-Path -LiteralPath $s.Onay -ErrorAction Stop)) {
             $onay = Get-Item -LiteralPath $s.Onay -ErrorAction Stop
             foreach ($ad in @($onay.GetValueNames() | Where-Object { $_ -and $_ -notin $kayitlar })) {
                 $silinebilir = $s.Yol -and ($ad -notmatch '[*?\[\]]') -and ($onay.GetValueKind($ad) -eq [Microsoft.Win32.RegistryValueKind]::Binary)
@@ -194,6 +195,7 @@ function Get-BaslangicKalintilari {
 
 function Remove-BaslangicOnayKalintisi {
     param([Parameter(Mandatory)][string]$Onay,[Parameter(Mandatory)][string]$Ad)
+    if (Test-UptodayMagazaKurulumu) { throw (Get-UptodayText 'Başlangıç onayını Windows Ayarları üzerinden yönetin.' 'Manage startup approval in Windows Settings.') }
     if ([string]::IsNullOrWhiteSpace($Ad) -or $Ad -match '[*?\[\]]' -or -not ($script:BaslangicKaynaklari | Where-Object { $_.Onay -eq $Onay })) { throw 'Geçersiz başlangıç onay kaydı.' }
     # Kaynak yeniden okunur; yalnızca gerçekten karşılığı olmayan Binary onay değeri kaldırılabilir.
     $aday = @(Get-BaslangicKalintilari | Where-Object { $_.Silinebilir -and $_.Ad -ieq $Ad -and $_.Konum -ieq $Onay })
@@ -312,6 +314,9 @@ function Get-BaslangicProgramlari {
 
 function Set-BaslangicDurumu {
     param([Parameter(Mandatory)][string]$Onay, [Parameter(Mandatory)][string]$Kayit, [Parameter(Mandatory)][bool]$Acik)
+    if (Test-UptodayMagazaKurulumu) {
+        throw (Get-UptodayText 'Microsoft Store sürümünde başlangıç uygulamalarını Windows Ayarları üzerinden değiştirin.' 'Use Windows Settings to change startup apps in the Microsoft Store edition.')
+    }
     # Yalnızca bilinen StartupApproved anahtarlarına yazılır
     if (-not ($script:BaslangicKaynaklari | Where-Object { $_.Onay -eq $Onay })) { throw "Geçersiz başlangıç anahtarı: $Onay" }
     if (-not (Test-Path -LiteralPath $Onay)) { New-Item -Path $Onay -Force | Out-Null }

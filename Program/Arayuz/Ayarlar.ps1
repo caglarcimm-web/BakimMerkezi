@@ -108,6 +108,7 @@ function Save-Secenekler {
     $a.RaporuOtomatikAc = [bool]$UI.AyarRaporAc.IsChecked
     $a.RaporSaklamaGun = $gun
     $a.GeriBildirimIzni = [bool]$UI.AyarGeriBildirim.IsChecked
+    if (Test-UptodayMagazaKurulumu) { $a.MagazaGeriBildirimOnayi = $a.GeriBildirimIzni }
     $istek = @{
         ArayuzDili = $a.ArayuzDili
         RaporuOtomatikAc = $a.RaporuOtomatikAc

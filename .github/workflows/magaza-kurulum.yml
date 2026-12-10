@@ -1,0 +1,42 @@
+name: Microsoft Store kurulum testi
+on:
+  push:
+    branches: [codex/microsoft-store-hazirlik]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Kaynak/**'
+      - 'Program/**'
+      - 'Testler/MagazaKurulumSenaryosu.ps1'
+      - '.github/workflows/magaza-kurulum.yml'
+permissions:
+  contents: read
+jobs:
+  kurulum:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Turkce Windows goruntu dili
+        shell: powershell
+        run: |
+          try {
+            Install-Language tr-TR -ExcludeFeatures -ErrorAction Stop
+            Set-WinUILanguageOverride tr-TR
+            Set-WinUserLanguageList tr-TR -Force
+          } catch {
+            Write-Warning "Turkish Windows display language unavailable: $($_.Exception.Message)"
+          }
+      - name: Deneme kurucusunu olustur
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install innosetup --version 6.7.1 -y --no-progress --allow-downgrade
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup could not be installed.' }
+          .\Kaynak\Derle.ps1
+          .\Kaynak\KurulumDerle.ps1 -MagazaDogrulama
+      - name: Temiz kurulum, mevcut surumden gecis ve kaldirma
+        shell: powershell
+        run: .\Testler\MagazaKurulumSenaryosu.ps1

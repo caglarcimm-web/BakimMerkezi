@@ -1191,7 +1191,7 @@ $zamanlamaGovde = (Get-Command Get-HaftalikBakim).Definition
 if (([regex]::Matches($zamanlamaGovde, 'Etkin =')).Count -lt 4) { throw 'Haftalik gorev etkinlik durumu okunmuyor.' }
 if ((Get-Command Set-HaftalikBakim).Definition -notmatch '-Disable:\$DevreDisi') { throw 'Haftalik gorev devre disi kaydedilemiyor.' }
 $kurulumMetni = [IO.File]::ReadAllText((Join-Path $kok 'Program\Kurulum.ps1'))
-if ($kurulumMetni -notmatch 'Set-HaftalikBakim [^\r\n]*-DevreDisi:\(\$h\.Kurulu -and -not \$h\.Etkin\)') { throw 'Yukseltme devre disi gorevi yeniden aciyor.' }
+if ($kurulumMetni -notmatch 'Set-HaftalikBakim [^\r\n]*-DevreDisi:\(\$ilkMagazaKurulumu -or \(\$h\.Kurulu -and -not \$h\.Etkin\)\)') { throw 'Yukseltme devre disi gorevi yeniden aciyor.' }
 $anaBetik = [IO.File]::ReadAllText((Join-Path $kok 'Program\Uptoday.ps1'))
 if ($anaBetik -notmatch 'Invoke-BakimAdimlari -Adimlar \(Get-VarsayilanAdimlar\)' -or $anaBetik -match 'Adimlar \$ayar\.SeciliAdimlar') { throw 'Haftalik bakim elle secilen adimlara bagli.' }
 Write-Host 'Weekly task state and scope passed.'
@@ -1457,6 +1457,7 @@ Write-Host 'Update metadata and cache recovery passed.'
 . (Join-Path $PSScriptRoot 'SessizSurucuSenaryolari.ps1')
 & (Join-Path $PSScriptRoot 'DilSenaryolari.ps1')
 & (Join-Path $PSScriptRoot 'YoneticiOnayiSenaryolari.ps1')
+& (Join-Path $PSScriptRoot 'MagazaDagitimSenaryolari.ps1')
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0
 

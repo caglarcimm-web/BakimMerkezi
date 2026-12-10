@@ -1,6 +1,6 @@
 {
   "Windows açılışında güncellemeler": "Updates at Windows startup",
-  "Uptoday, Windows, Microsoft Store, sürücü ve uygulama güncellemelerini arka planda denetler. Ana pencere açılmaz.": "Uptoday checks for Windows, Microsoft Store, driver, and application updates in the background without opening its main window.",
+  "Bu ayar açıldığında Uptoday, Windows, Microsoft Store, sürücü ve uygulama güncellemelerini arka planda denetler ve desteklenen güncellemeleri kurar.": "When enabled, Uptoday checks Windows, Microsoft Store, driver, and app updates in the background and installs supported updates.",
   "Arka planı aç": "Turn on background updates",
   "Arka planı kapat": "Turn off background updates",
   "Açıklama": "Description",
@@ -82,7 +82,7 @@
   "Haftalık bakım her zaman tam bakımdır. Bilgisayar o saatte kapalıysa ilk açılışta yapılır; yalnızca yönetici hesabı oturum açıkken çalışır.": "Weekly maintenance always runs every step. If your PC is off at the scheduled time, it runs at the next startup when an administrator is signed in.",
   "Haftalık bakım saati (SS:DD)": "Weekly maintenance time (HH:MM)",
   "Haftalık otomatik bakım": "Automatic weekly maintenance",
-  "Kısa hata ve bakım özetleri ile eşleşmeyen aygıtların model kimlikleri gönderilir. Donanım geri bildirimi seri numarası veya dosya içeriği içermez.": "Uptoday sends brief error and maintenance summaries and model IDs for unmatched devices. Hardware feedback contains no serial numbers or file contents.",
+  "Hata ve bakım özetleri ile eşleşmeyen aygıtların model kimlikleri Sentry üzerinden geliştiriciye gönderilir. Bakım özetinde bilgisayar adı, hata metninde kullanıcı adı veya dosya yolu yer alabilir. Tercihinizi buradan değiştirebilirsiniz.": "Error and maintenance summaries and unmatched device model IDs go to the developer through Sentry. Maintenance summaries may include the computer name, and errors may include your Windows username or a file path. You can change your choice here.",
   "Hatalı aygıtları ve eski ekran kartı sürücülerini bildirir (bir şey kurmaz).": "Reports devices with errors and outdated graphics drivers without installing anything.",
   "Henüz bakım başlatılmadı.": "Maintenance has not started yet.",
   "Henüz çözümlenmedi. Büyük bir sürücü bir iki dakika sürebilir.": "This drive has not been analyzed yet. Larger drives may take a minute or two.",

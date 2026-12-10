@@ -3,7 +3,22 @@
 # =====================================================================================
 function Get-VarsayilanAdimlar { @('GeriYukleme', 'WindowsUpdate', 'Surucu', 'Uygulama', 'Saglik', 'Temizlik') }
 
+function Test-UptodayMagazaKurulumu {
+    $hklm = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+    try {
+        $kurulum = $hklm.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Uptoday')
+        if (-not $kurulum) { return $false }
+        try { return $kurulum.GetValue('DagitimKanali') -ceq 'Store' }
+        finally { $kurulum.Dispose() }
+    } finally { $hklm.Dispose() }
+}
+
+function Test-ArkaPlanGoreviDevreDisi($Gorev, [bool]$MagazaKurulumu, [bool]$IlkMagazaKurulumu) {
+    $IlkMagazaKurulumu -or ($MagazaKurulumu -and -not $Gorev) -or $Gorev.State -eq 'Disabled'
+}
+
 function Get-BakimAyarlari {
+    $magaza = Test-UptodayMagazaKurulumu
     $varsayilan = [pscustomobject]@{
         ArayuzDili      = 'auto'
         RaporuOtomatikAc = $true
@@ -11,7 +26,8 @@ function Get-BakimAyarlari {
         SeciliAdimlar    = Get-VarsayilanAdimlar
         # Tek izin: hata raporları ve bakım özeti geliştiriciye gider; varsayılan açık, Ayarlar'dan kapatılabilir.
         # GitHub Actions'taki test kurulumları gerçek rapor göndermesin.
-        GeriBildirimIzni = ($env:GITHUB_ACTIONS -ne 'true')
+        GeriBildirimIzni = (-not $magaza -and $env:GITHUB_ACTIONS -ne 'true')
+        MagazaGeriBildirimOnayi = $false
     }
     $yol = Join-Path $script:Veri 'Ayarlar.json'
     if (Test-Path $yol) {
@@ -24,7 +40,9 @@ function Get-BakimAyarlari {
             $gun = 0
             if ([int]::TryParse("$($okunan.RaporSaklamaGun)", [ref]$gun)) { $varsayilan.RaporSaklamaGun = [math]::Max(0, [math]::Min(3650, $gun)) }
             if ($okunan.ArayuzDili -in 'auto','tr','en') { $varsayilan.ArayuzDili = $okunan.ArayuzDili.ToLowerInvariant() }
-            if ($okunan.GeriBildirimIzni -is [bool]) { $varsayilan.GeriBildirimIzni = $okunan.GeriBildirimIzni }
+            if ($okunan.MagazaGeriBildirimOnayi -is [bool]) { $varsayilan.MagazaGeriBildirimOnayi = $okunan.MagazaGeriBildirimOnayi }
+            if ($magaza) { $varsayilan.GeriBildirimIzni = $varsayilan.MagazaGeriBildirimOnayi -and $okunan.GeriBildirimIzni -is [bool] -and $okunan.GeriBildirimIzni }
+            elseif ($okunan.GeriBildirimIzni -is [bool]) { $varsayilan.GeriBildirimIzni = $okunan.GeriBildirimIzni }
             # 5.6.15 ve öncesi: bakım özetini kapatmış kullanıcının tercihi yeni tek izne taşınır
             elseif ($okunan.BakimOzetiIzni -is [bool]) { $varsayilan.GeriBildirimIzni = $okunan.BakimOzetiIzni }
         } catch {

@@ -260,6 +260,7 @@ function Invoke-UptodayAdminAction {
                 $ayar.RaporuOtomatikAc = $Veri.RaporuOtomatikAc
                 $ayar.RaporSaklamaGun = $Veri.RaporSaklamaGun
                 $ayar.GeriBildirimIzni = $Veri.GeriBildirimIzni
+                if (Test-UptodayMagazaKurulumu) { $ayar.MagazaGeriBildirimOnayi = $ayar.GeriBildirimIzni }
                 Save-BakimAyarlari $ayar
                 return $true
             }

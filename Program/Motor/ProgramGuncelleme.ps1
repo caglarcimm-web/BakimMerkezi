@@ -15,7 +15,9 @@ function ConvertTo-UcParcaliSurum([string]$Metin) {
 function Get-YeniSurum {
     param([switch]$Zorla)
     if (-not $script:GuncellemeKaynagi) { return $null }
-    $kayit = Join-Path $script:Veri 'GuncellemeDenetimi.json'
+    $magaza = Test-UptodayMagazaKurulumu
+    $dosyaAdi = if ($magaza) { 'MagazaGuncellemeDenetimi.json' } else { 'GuncellemeDenetimi.json' }
+    $kayit = Join-Path $script:Veri $dosyaAdi
     if (-not $Zorla -and (Test-Path $kayit)) {
         $eski = try { Get-Content $kayit -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
         $eskiTarih = if ($eski) { "$($eski.Tarih)" -as [datetime] } else { $null }
@@ -31,11 +33,18 @@ function Get-YeniSurum {
     $sonuc = $null
     if ($yeni -and $yeni -gt (ConvertTo-UcParcaliSurum $script:Surum)) {
         $etiketSurumu = "$($r.tag_name)".TrimStart('v','V')
-        $zipler = @($r.assets | Where-Object { $_.name -eq "Uptoday-$etiketSurumu.zip" })
-        if ($zipler.Count -ne 1 -or "$($zipler[0].digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw (Get-UptodayText 'Yeni sürümün doğrulanabilir güncelleme paketi henüz hazır değil.' 'A verifiable update package for the new version is not available yet.') }
-        $zip = $zipler[0]
-        $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
+        if ($magaza) {
+            $magazaUrl = "https://github.com/$script:GuncellemeKaynagi/releases/download/v$etiketSurumu/Uptoday-Store-$etiketSurumu.exe"
+            if ($etiketSurumu -match '\A\d+\.\d+\.\d+\z' -and ($r.assets | Where-Object { $_.browser_download_url -ceq $magazaUrl -and $_.name -ceq "Uptoday-Store-$etiketSurumu.exe" })) {
+                $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "https://github.com/$script:GuncellemeKaynagi/releases/tag/v$etiketSurumu"; Magaza = $true }
+            }
+        } else {
+            $zipler = @($r.assets | Where-Object { $_.name -eq "Uptoday-$etiketSurumu.zip" })
+            if ($zipler.Count -ne 1 -or "$($zipler[0].digest)" -notmatch '^sha256:[0-9a-fA-F]{64}$') { throw (Get-UptodayText 'Yeni sürümün doğrulanabilir güncelleme paketi henüz hazır değil.' 'A verifiable update package for the new version is not available yet.') }
+            $zip = $zipler[0]
+            $sonuc = [pscustomobject]@{ Surum = "$yeni"; Adres = "$($r.html_url)"; Notlar = "$($r.body)"
                                     ZipAdres = "$($zip.browser_download_url)"; ZipOzet = "$($zip.digest)" -replace '^sha256:', '' }
+        }
     }
     if (-not $script:SaltOkunur) {
         try { @{ Tarih = (Get-Date).ToString('s'); Sonuc = $sonuc } | ConvertTo-Json -Depth 3 | Set-Content $kayit -Encoding UTF8 } catch {}
@@ -46,6 +55,7 @@ function Get-YeniSurum {
 # Kurulumu ayrı bir işlem yapar (Kurulum.ps1 -Sessiz): bu program kapanınca dosyaları değiştirir ve yeniden açar.
 function Get-GuncellemePaketi {
     param([Parameter(Mandatory)]$Yeni)
+    if (Test-UptodayMagazaKurulumu) { throw (Get-UptodayText 'Bu kurulum için imzalı Microsoft Store kurucusunu kullanın.' 'Use the signed Microsoft Store installer for this installation.') }
     $adres = [uri]"$($Yeni.ZipAdres)"
     # Yalnızca GitHub'dan, bu programın kendi deposundan indir
     if ($adres.Scheme -ne 'https' -or $adres.Host -ne 'github.com' -or

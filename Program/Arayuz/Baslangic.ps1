@@ -51,6 +51,10 @@ function Set-BaslangicKalintilari($Liste) {
 }
 function Set-SeciliBaslangic([bool]$Acik) {
     if ($script:Is -or $script:FarkliHesap -or -not $script:BaslangicTablosu) { return }
+    if (Test-UptodayMagazaKurulumu) {
+        Open-Adres 'ms-settings:startupapps'
+        return
+    }
     [void]$UI.BaslangicGrid.CommitEdit(); [void]$UI.BaslangicGrid.CommitEdit()
     $secili = @($script:BaslangicTablosu.Rows | Where-Object { $_['Sec'] -eq $true })
     if (-not $secili.Count) { Show-Kutu (Get-UptodayText 'Önce listeden program seçin (soldaki kutuyu işaretleyin).' 'Select an app by checking the box on the left.') 'Warning'; return }

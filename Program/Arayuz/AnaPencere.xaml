@@ -1443,7 +1443,7 @@
                             </StackPanel>
                             <TextBlock Text="Geri bildirim" Style="{StaticResource KartBaslik}" Margin="0,18,0,6"/>
                             <CheckBox x:Name="AyarGeriBildirim" Content="Geri bildirim gönder"/>
-                            <TextBlock Text="Kısa hata ve bakım özetleri ile eşleşmeyen aygıtların model kimlikleri gönderilir. Donanım geri bildirimi seri numarası veya dosya içeriği içermez." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <TextBlock Text="Hata ve bakım özetleri ile eşleşmeyen aygıtların model kimlikleri Sentry üzerinden geliştiriciye gönderilir. Bakım özetinde bilgisayar adı, hata metninde kullanıcı adı veya dosya yolu yer alabilir. Tercihinizi buradan değiştirebilirsiniz." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <Button x:Name="BtnAyarKaydet" Content="Ayarları kaydet" Style="{StaticResource AnaDugme}" HorizontalAlignment="Left" Margin="0,16,0,0"/>
                         </StackPanel>
                     </Border>
@@ -1452,7 +1452,7 @@
                         <StackPanel>
                             <TextBlock Text="Windows açılışında güncellemeler" Style="{StaticResource KartBaslik}"/>
                             <TextBlock x:Name="ArkaPlanBaslangicDurum" Style="{StaticResource Soluk}" Margin="0,-6,0,8"/>
-                            <TextBlock Text="Uptoday, Windows, Microsoft Store, sürücü ve uygulama güncellemelerini arka planda denetler. Ana pencere açılmaz."
+                            <TextBlock Text="Bu ayar açıldığında Uptoday, Windows, Microsoft Store, sürücü ve uygulama güncellemelerini arka planda denetler ve desteklenen güncellemeleri kurar."
                                        Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                             <WrapPanel>
                                 <Button x:Name="BtnArkaPlanBaslangicAc" Content="Arka planı aç" Style="{StaticResource AnaDugme}" Margin="0,0,8,0"/>
