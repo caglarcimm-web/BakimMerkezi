@@ -66,10 +66,40 @@ function Test-WinGetKurulumSonrasiYenidenBaslatma([string]$Kod) {
     $Kod -in '0x8A150109','0x8A15010B','0x00000BC2','0x00000669'
 }
 
+function Test-BekleyenWinGetPaketi($Paket) {
+    $Paket.Durum -in 'Sürüm doğrulaması bekliyor','Doğrulanamadı' -and -not $Paket.DogrulamaUtc -and
+        (Test-WinGetKurulumSonrasiYenidenBaslatma $Paket.WinGetKodu)
+}
+
+function Get-SessizWinGetRaporDosyalari([string]$Klasor, [string]$Onek, [switch]$SinirDisindakiler) {
+    $bekleyenDosyalar = [Collections.Generic.List[IO.FileInfo]]::new()
+    $tamamlanan = @(foreach ($dosya in Get-GuncellemeKayitDosyalari $Klasor $Onek -Sinir 0) {
+        $kayit = try { Read-GuncellemeKaydi $dosya } catch { $null }
+        if ($kayit.Paketler | Where-Object { Test-BekleyenWinGetPaketi $_ } | Select-Object -First 1) {
+            $bekleyenDosyalar.Add($dosya)
+            continue
+        }
+        $zaman = ConvertTo-GuncellemeZamani $kayit.BaslangicUtc
+        if (-not $zaman) { $zaman = $dosya.LastWriteTimeUtc }
+        # Geç doğrulanan bir kayıt, özgün kurulum tarihi değişmeden saklama süresi kazanır.
+        foreach ($paket in $kayit.Paketler) {
+            $dogrulama = ConvertTo-GuncellemeZamani $paket.DogrulamaUtc
+            if ($dogrulama -gt $zaman) { $zaman = $dogrulama }
+        }
+        [pscustomobject]@{ Dosya=$dosya; Zaman=$zaman }
+    })
+    $sirali = $tamamlanan | Sort-Object Zaman, @{ Expression = { $_.Dosya.Name } } -Descending
+    if ($SinirDisindakiler) { $sirali | Select-Object -Skip 30 | ForEach-Object Dosya }
+    else {
+        $bekleyenDosyalar
+        $sirali | Select-Object -First 30 | ForEach-Object Dosya
+    }
+}
+
 function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [string]$RaporKlasoru, [string]$Onek, [string]$KimlikDeseni) {
     $acilis = Get-WindowsAcilisZamani
     if (-not $acilis) { return }
-    foreach ($dosya in Get-GuncellemeKayitDosyalari $RaporKlasoru ($Onek + '-')) {
+    foreach ($dosya in Get-GuncellemeKayitDosyalari $RaporKlasoru ($Onek + '-') -Sinir 0) {
         try { $r = Read-GuncellemeKaydi $dosya } catch { continue }
         $zaman = ConvertTo-GuncellemeZamani $r.BitisUtc
         if (-not $zaman) { $zaman = ConvertTo-GuncellemeZamani $r.BaslangicUtc }
@@ -77,9 +107,7 @@ function Complete-BekleyenWinGetDogrulamasi([string]$Yol, [string]$Kaynak, [stri
 
         $degisti = $false
         foreach ($p in $r.Paketler) {
-            if ($p.Durum -notin 'Sürüm doğrulaması bekliyor','Doğrulanamadı' -or
-                $p.DogrulamaUtc -or $p.Id -notmatch $KimlikDeseni -or
-                -not (Test-WinGetKurulumSonrasiYenidenBaslatma $p.WinGetKodu)) { continue }
+            if ($p.Id -cnotmatch $KimlikDeseni -or -not (Test-BekleyenWinGetPaketi $p)) { continue }
 
             $hedef = ConvertTo-SayisalPaketSurumu $p.HedefSurum
             $onceki = ConvertTo-SayisalPaketSurumu $p.OncekiSurum
@@ -209,7 +237,7 @@ function Invoke-SessizWinGetGuncellemeleri {
     )
     $program = $Kaynak -eq 'winget'
     $onek = if ($program) { 'Programlar' } else { 'Store' }
-    $kimlikDeseni = if ($program) { '^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)+$' } else { '^[0-9A-Z]{12}$' }
+    $kimlikDeseni = if ($program) { '^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)+$' } else { '^[0-9A-Za-z]{12}$' }
     [void][IO.Directory]::CreateDirectory($RaporKlasoru)
     $simdi = [DateTime]::UtcNow
     $dosya = Join-Path $RaporKlasoru ($onek + '-' + $simdi.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -273,7 +301,7 @@ function Invoke-SessizWinGetGuncellemeleri {
             $adetler[$kimlik] = [int]$adetler[$kimlik] + 1
         }
         foreach ($paket in $rapor.Paketler) {
-            $engel = if ($paket.Id -notmatch $kimlikDeseni) { 'Paket kimliği doğrulanamadı.' }
+            $engel = if ($paket.Id -cnotmatch $kimlikDeseni) { 'Paket kimliği doğrulanamadı.' }
                 elseif ($program -and $paket.Id -match '(?:[._-])(preview|beta|alpha|insiders?|canary|nightly)(?:[._-]|$)') { 'Önizleme veya test kanalı otomatik güncellenmez.' }
                 elseif ($adetler[$paket.Id] -ne 1) { 'Birden fazla kurulu paket aynı kaynak kimliğiyle eşleşti.' }
                 elseif (-not (ConvertTo-SayisalPaketSurumu $paket.TaramaSurumu)) { 'Kurulu sürüm karşılaştırılamadı.' }
@@ -330,10 +358,7 @@ function Invoke-SessizWinGetGuncellemeleri {
         if ($kilit) { $kilit.Dispose() }
         $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
         Save-SessizGuncellemeRaporu $rapor $dosya
-        $desen = '^' + $onek + '-\d{8}T\d{13}Z-[0-9a-f]{32}\.json$'
-        Get-ChildItem -LiteralPath $RaporKlasoru -Filter "$onek-*.json" -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match $desen } |
-            Sort-Object Name -Descending | Select-Object -Skip 30 |
+        Get-SessizWinGetRaporDosyalari $RaporKlasoru ($onek + '-') -SinirDisindakiler |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
     }
 }
