@@ -18,7 +18,7 @@
 }
 
 function Save-SessizGuncellemeRaporu($Rapor, [string]$Dosya) {
-    $gecici = $Dosya + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    $gecici = Join-Path ([IO.Path]::GetDirectoryName($Dosya)) ([guid]::NewGuid().ToString('N') + '.tmp')
     try {
         [IO.File]::WriteAllText($gecici, ($Rapor | ConvertTo-Json -Depth 7), [Text.UTF8Encoding]::new($false))
         if ([IO.File]::Exists($Dosya)) { [IO.File]::Replace($gecici, $Dosya, [NullString]::Value) }

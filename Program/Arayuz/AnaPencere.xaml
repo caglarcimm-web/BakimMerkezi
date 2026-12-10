@@ -657,6 +657,57 @@
                             <TextBlock x:Name="GuncellemeMetni" Text="" VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </DockPanel>
                     </Border>
+                    <Border Style="{StaticResource Kart}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="BtnGuncellemeGecmisiYenile" DockPanel.Dock="Right" Content="Yenile"
+                                        Style="{StaticResource IkincilDugme}" AutomationProperties.Name="Güncelleme kayıtlarını yenile" Margin="8,0,0,4"/>
+                                <TextBlock Text="Güncellemeler" Style="{StaticResource KartBaslik}"/>
+                            </DockPanel>
+                            <TextBlock x:Name="GuncellemeYenidenBaslat" Text="Yeniden başlatma durumu okunuyor…"
+                                       FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <DataGrid x:Name="GuncellemeKaynakGrid" IsReadOnly="True" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                      AutomationProperties.Name="Dört güncelleme kaynağının durumu">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Kaynak" Binding="{Binding Ad}" Width="1.05*" MinWidth="120"/>
+                                    <DataGridTextColumn Header="Son kontrol" Binding="{Binding Tarih}" Width="0.9*" MinWidth="120"/>
+                                    <DataGridTextColumn Header="Durum" Binding="{Binding Durum}" Width="1.45*" MinWidth="160">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                                <Setter Property="ToolTip" Value="{Binding Durum}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Son kurulum" Binding="{Binding Kurulum}" Width="1.2*" MinWidth="150"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock x:Name="GuncellemeKayitUyarisi" Style="{StaticResource Soluk}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                            <Expander Header="Güncelleme geçmişi" Margin="0,8,0,0">
+                                <StackPanel Margin="0,6,0,0">
+                                    <ComboBox x:Name="GuncellemeGecmisSecim" DisplayMemberPath="Etiket"
+                                              AutomationProperties.Name="Güncelleme geçmişinden bir işlem seçin" Margin="0,0,0,8"/>
+                                    <TextBlock x:Name="GuncellemeGecmisOzet" Text="Henüz güncelleme kaydı yok." TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="GuncellemeGecmisNeden" TextWrapping="Wrap" Style="{StaticResource Soluk}" Margin="0,3,0,6"/>
+                                    <DataGrid x:Name="GuncellemePaketGrid" IsReadOnly="True" MaxHeight="240" RowHeight="NaN" MinRowHeight="30"
+                                              AutomationProperties.Name="Seçilen işlemdeki güncelleme paketleri" Visibility="Collapsed">
+                                        <DataGrid.Resources>
+                                            <Style x:Key="GuncellemePaketMetni" TargetType="TextBlock">
+                                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                            </Style>
+                                        </DataGrid.Resources>
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Paket" Binding="{Binding Ad}" Width="1.3*" MinWidth="115" ElementStyle="{StaticResource GuncellemePaketMetni}"/>
+                                            <DataGridTextColumn Header="Durum" Binding="{Binding Durum}" Width="0.85*" MinWidth="95" ElementStyle="{StaticResource GuncellemePaketMetni}"/>
+                                            <DataGridTextColumn Header="Sürüm / KB" Binding="{Binding Surum}" Width="0.9*" MinWidth="90" ElementStyle="{StaticResource GuncellemePaketMetni}"/>
+                                            <DataGridTextColumn Header="Açıklama" Binding="{Binding Neden}" Width="1.6*" MinWidth="150" ElementStyle="{StaticResource GuncellemePaketMetni}"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

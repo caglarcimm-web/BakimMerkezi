@@ -338,7 +338,7 @@ function Complete-Is {
 }
 
 $script:IslemDugmeleri = @('BtnTamBakim', 'BtnSurucuTara', 'BtnSurucuKur', 'BtnBakimBaslat', 'BtnUygulamaTara', 'BtnUygulamaGuncelle', 'BtnAra', 'BtnGelismisKalinti', 'BtnBaslangicAc', 'BtnBaslangicKapat', 'BtnGuncellemeIndir', 'BtnDonanimTara',
-                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnSaglikTara', 'BtnTemizlikTara', 'BtnYenidenBaslat', 'BtnDiskCozumle')
+                           'BtnGereksizTara', 'BtnGereksizKaldir', 'BtnBaslangicTara', 'BtnGuncellemeDenetle', 'BtnOzetYenile', 'BtnGuncellemeGecmisiYenile', 'BtnSaglikTara', 'BtnTemizlikTara', 'BtnYenidenBaslat', 'BtnDiskCozumle')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     $UI.BakimAdimSecim.IsEnabled = -not ($Mesgul -and $script:Is -and $script:Is.Baslik -eq 'Bakım')
@@ -506,6 +506,8 @@ function Show-Sayfa([string]$Ad) {
 . (Join-Path $PSScriptRoot 'Ayarlar.ps1')
 
 # ------------------------------------------------------------ Olaylar -----------
+$UI.BtnGuncellemeGecmisiYenile.Add_Click({ Invoke-Guvenli { Start-GuncellemeGecmisi } })
+$UI.GuncellemeGecmisSecim.Add_SelectionChanged({ Invoke-Guvenli { Show-GuncellemeGecmisAyrintisi } })
 $UI.MenuGenel.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Genel' } })
 $UI.MenuBakim.Add_Checked({    Invoke-Guvenli { Show-Sayfa 'Bakim' } })
 $UI.MenuUygulama.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Uygulama' } })

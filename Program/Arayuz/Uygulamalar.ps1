@@ -100,7 +100,9 @@ function Start-SeciliGuncelleme {
     $UI.UygulamaSonucPanel.Visibility = 'Collapsed'
     $UI.UygulamaOzet.Text = 'Seçilen uygulamalar güncelleniyor...'
     [void](Start-Is -Baslik 'Uygulamalar güncelleniyor' -Parametre $secili -Kod {
+        $baslangic = [DateTime]::UtcNow
         $sonuclar = @(Invoke-SeciliUygulamaGuncellemeleri -Secilenler $P)
+        Save-UptodayUygulamaSonuclari -Baslangic $baslangic -Sonuclar $sonuclar
         $tarama = try { Get-UygulamaTaramaSonucu } catch { [pscustomobject]@{ Durum='Denetlenemedi'; Liste=@() } }
         $Sync.Sonuc = [pscustomobject]@{ Sonuclar=$sonuclar; Tarama=$tarama }
     } -Bitince {
@@ -183,7 +185,14 @@ function Start-SurucuTarama {
     $UI.SurucuOzet.Text = 'Windows Update taranıyor (birkaç dakika sürebilir)...'
     [void](Start-Is -Baslik 'Sürücüler taranıyor' -Kod {
         $Sync.SurucuHatasi = $null; $Sync.SurucuListesi = $null
+        $baslangic = [DateTime]::UtcNow
         try { $Sync.SurucuListesi = @(Get-IstegeBagliSuruculer) } catch { $Sync.SurucuHatasi = $_.Exception.Message }
+        $paketler = @(foreach ($s in $Sync.SurucuListesi) {
+            [pscustomobject]@{ Ad=$s.Ad; Kurulu=$s.Kurulu; Yeni=$s.Yeni; Durum='Güncelleme adayı'; Neden=$s.Karsilastirma }
+        })
+        $durum = if ($Sync.SurucuHatasi) { 'Doğrulanamadı' }
+            elseif ($paketler.Count) { 'Güncelleme bulundu' } else { 'Bu kapsamda güncelleme bulunmadı' }
+        Save-UptodayGuncellemeKaydi -Kaynak Suruculer -Tarama -Baslangic $baslangic -Paketler $paketler -Durum $durum -Neden $Sync.SurucuHatasi -Kapsam 'Windows Update sürücü kataloğu'
     } -Bitince {
         if ($null -ne $Sync.SurucuListesi) { Set-SurucuTablosu $Sync.SurucuListesi }
         else { $UI.SurucuOzet.Text = "Sürücüler denetlenemedi: $($Sync.SurucuHatasi) İnternet bağlantınızı kontrol edip yeniden tarayın." }
@@ -225,7 +234,9 @@ function Start-SurucuKurulumu {
     $UI.SurucuSonucPanel.Visibility = 'Collapsed'
     $UI.SurucuOzet.Text = 'Seçilen sürücüler doğrulanıyor ve kuruluyor...'
     [void](Start-Is -Baslik 'Sürücüler kuruluyor' -Parametre $secili -Kod {
+        $baslangic = [DateTime]::UtcNow
         $kurulum = Install-IstegeBagliSuruculer -Secilenler $P
+        Save-UptodayGuncellemeKaydi -Kaynak Suruculer -Baslangic $baslangic -Paketler @($kurulum.Sonuclar) -YenidenBaslat:([bool]$kurulum.YenidenBaslat)
         $tarama = $null
         # Yeniden başlatma bekleniyorsa veya durum belirsizse listeyi bir sonraki taramada yenile.
         if ($null -ne $kurulum.YenidenBaslat -and -not $kurulum.YenidenBaslat) {

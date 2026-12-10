@@ -17,6 +17,11 @@ function Invoke-GeriYuklemeNoktasi {
 
 function Invoke-WindowsUpdate {
     Yaz 'ADIM' 'Windows Update'
+    $gecmisBaslangic = [DateTime]::UtcNow
+    $gecmisPaketleri = @{}
+    $gecmisDurum = 'İşlem tamamlandı'
+    $gecmisNeden = $null
+    $gecmisYeniden = $false
     try {
         $oturum = New-Object -ComObject Microsoft.Update.Session
         $oturum.ClientApplicationID = 'Uptoday'
@@ -31,13 +36,26 @@ function Invoke-WindowsUpdate {
         if ($sonuc.ResultCode -ne 2) {
             # Sonuç listesi eksik olabilir; "güncel" denmez, adım ayrı bir durumla raporlanır
             $script:AdimDurumu = 'Tarama tamamlanamadı'
+            $gecmisDurum = $script:AdimDurumu
+            $gecmisNeden = "Windows Update taraması eksik kaldı (kod $($sonuc.ResultCode))."
             Uyari "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode)); güncellemeler kontrol edilmedi. Bakımı daha sonra yeniden çalıştırın veya Ayarlar > Windows Update'ten denetleyin."
             return
         }
         $liste = New-Object -ComObject Microsoft.Update.UpdateColl
         $istegeBagliSurucu = 0
         foreach ($g in $sonuc.Updates) {
-            if ($g.BrowseOnly) { if ($g.Type -eq 2) { $istegeBagliSurucu++ }; Bildir "Atlandı (isteğe bağlı/önizleme): $($g.Title)"; continue }
+            $kayit = [pscustomobject]@{
+                Ad=$g.Title; KB=@($g.KBArticleIDs | ForEach-Object { [string]$_ })
+                Surucu=$g.Type -eq 2; Durum='Bekliyor'; Neden=$null; KurulumKodu=$null; KurulumHResult=$null; YenidenBaslat=$false
+            }
+            $gecmisPaketleri["$($g.Identity.UpdateID)"] = $kayit
+            if ($g.BrowseOnly) {
+                $kayit.Durum = 'Atlandı'
+                $kayit.Neden = 'İsteğe bağlı veya önizleme paketi.'
+                if ($g.Type -eq 2) { $istegeBagliSurucu++ }
+                Bildir "Atlandı (isteğe bağlı/önizleme): $($g.Title)"
+                continue
+            }
             if (-not $g.EulaAccepted) { try { $g.AcceptEula() } catch {} }
             $tur = if ($g.Type -eq 2) { 'Sürücü' } else { 'Güncelleme' }
             Bilgi "[$tur] $($g.Title)"
@@ -46,6 +64,7 @@ function Invoke-WindowsUpdate {
         # Üretici sürücüleri çoğu zaman isteğe bağlı gelir; mevcut sürücünün yerine geçebileceği için sormadan kurulmaz
         $script:BakimIstegeBagliSurucu = $istegeBagliSurucu
         if ($liste.Count -eq 0) {
+            $gecmisDurum = if ($gecmisPaketleri.Count) { 'İsteğe bağlı paketler atlandı' } else { 'Bu kapsamda güncelleme bulunmadı' }
             if ($istegeBagliSurucu) { Tamam "Zorunlu Windows güncellemeleri tamam. İsteğe bağlı $istegeBagliSurucu sürücü güncellemesini Uygulamalar > Sürücüler sekmesinden inceleyebilirsiniz." }
             else { Tamam 'Windows güncel, yüklenecek güncelleme yok.' }
             return
@@ -58,8 +77,16 @@ function Invoke-WindowsUpdate {
         [void]$indirici.Download()
 
         $kurulacak = New-Object -ComObject Microsoft.Update.UpdateColl
-        foreach ($g in $liste) { if ($g.IsDownloaded) { [void]$kurulacak.Add($g) } else { Uyari "İndirilemedi: $($g.Title)" } }
-        if ($kurulacak.Count -eq 0) { Hata 'Güncellemeler indirilemedi. İnternet bağlantısını kontrol edin.'; return }
+        foreach ($g in $liste) {
+            if ($g.IsDownloaded) { [void]$kurulacak.Add($g) }
+            else {
+                $kayit = $gecmisPaketleri["$($g.Identity.UpdateID)"]
+                $kayit.Durum = 'İndirilemedi'
+                $kayit.Neden = 'Windows Update indirmeyi tamamlamadı.'
+                Uyari "İndirilemedi: $($g.Title)"
+            }
+        }
+        if ($kurulacak.Count -eq 0) { $gecmisDurum = 'Tamamlanamadı'; Hata 'Güncellemeler indirilemedi. İnternet bağlantısını kontrol edin.'; return }
 
         Bilgi "$($kurulacak.Count) güncelleme kuruluyor..."
         $kurucu = $oturum.CreateUpdateInstaller()
@@ -68,15 +95,39 @@ function Invoke-WindowsUpdate {
 
         $basarili = 0
         for ($i = 0; $i -lt $kurulacak.Count; $i++) {
-            $kod = $kurSonuc.GetUpdateResult($i).ResultCode   # 2 = başarılı, 3 = uyarılarla başarılı
+            $sonPaket = $kurSonuc.GetUpdateResult($i)
+            $kod = $sonPaket.ResultCode   # 2 = başarılı, 3 = uyarılarla başarılı
+            $kayit = $gecmisPaketleri["$($kurulacak.Item($i).Identity.UpdateID)"]
+            $kayit.KurulumKodu = [int]$kod
+            $kayit.KurulumHResult = '0x{0:X8}' -f [int]$sonPaket.HResult
+            $kayit.YenidenBaslat = [bool]$sonPaket.RebootRequired
+            $kayit.Durum = if ($kod -eq 2) { 'Kuruldu' } elseif ($kod -eq 3) { 'Kurulum uyarılı' } else { 'Kurulamadı' }
+            if ($kod -ne 2) { $kayit.Neden = "Windows Update kurulum sonucu $kod." }
             if ($kod -eq 2) { $basarili++ } elseif ($kod -eq 3) { $basarili++; Uyari "Uyarılarla kuruldu: $($kurulacak.Item($i).Title)" } else { Uyari "Kurulamadı: $($kurulacak.Item($i).Title)" }
         }
         $script:BakimKurulanWindows = $basarili
         if ($basarili -eq $liste.Count) { Tamam "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
         else { Uyari "$basarili / $($liste.Count) Windows güncellemesi kuruldu." }
-        if ($kurSonuc.RebootRequired) { $script:YenidenBaslatGerekli = $true; Uyari 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.' }
+        if ($kurSonuc.RebootRequired) {
+            $gecmisYeniden = $true
+            $script:YenidenBaslatGerekli = $true
+            Uyari 'Güncellemelerin tamamlanması için yeniden başlatma gerekiyor.'
+        }
     } catch {
+        $gecmisDurum = 'Tamamlanamadı'
+        $gecmisNeden = $_.Exception.Message
         Hata "Windows Update hatası: $($_.Exception.Message)"
+    } finally {
+        foreach ($paket in $gecmisPaketleri.Values | Where-Object Durum -eq 'Bekliyor') {
+            $paket.Durum = 'Doğrulanamadı'
+            $paket.Neden = 'Bu paket için tamamlanan kurulum kaydı yok.'
+        }
+        $windowsPaketleri = @($gecmisPaketleri.Values | Where-Object { -not $_.Surucu })
+        $surucuPaketleri = @($gecmisPaketleri.Values | Where-Object Surucu)
+        Save-UptodayGuncellemeKaydi -Kaynak Windows -Baslangic $gecmisBaslangic -Paketler $windowsPaketleri -Durum $gecmisDurum -Neden $gecmisNeden -YenidenBaslat:$gecmisYeniden
+        if ($surucuPaketleri.Count) {
+            Save-UptodayGuncellemeKaydi -Kaynak Suruculer -Baslangic $gecmisBaslangic -Paketler $surucuPaketleri -Durum $gecmisDurum -Neden $gecmisNeden
+        }
     }
 }
 

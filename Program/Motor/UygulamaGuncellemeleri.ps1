@@ -138,7 +138,7 @@ function Invoke-UygulamaGuncelleme {
         $script:YenidenBaslatGerekli = $true
         $neden = 'Kuruluma başlamadan önce Windows sistemini yeniden başlatıp tekrar tarayın.'
         Uyari "$Ad — $neden"
-        return [pscustomobject]@{ Durum='Atlandı'; Neden=$neden; YenidenDenenebilir=$false }
+        return [pscustomobject]@{ Durum='Atlandı'; Neden=$neden; YenidenDenenebilir=$false; YenidenBaslat=$true }
     }
     if ($kod -in 0,3010,1641,0x8A150109,0x8A15010B) {
         $yeniden = $kod -ne 0
@@ -152,12 +152,12 @@ function Invoke-UygulamaGuncelleme {
             $neden = "Kurulu sürüm doğrulandı: $kurulu."
             if ($yeniden) { $neden += ' Windows yeniden başlatılmalı.' }
             Tamam "$Ad — $neden"
-            return [pscustomobject]@{ Durum='Güncellendi'; Neden=$neden; YenidenDenenebilir=$false }
+            return [pscustomobject]@{ Durum='Güncellendi'; Neden=$neden; YenidenDenenebilir=$false; YenidenBaslat=$yeniden; SonrakiSurum=$kurulu }
         }
         $neden = if ($kurulu) { "Hedef sürüm $Surum, görünen sürüm $kurulu." } else { "Hedef sürüm $Surum kurulu paketler arasında doğrulanamadı." }
         $neden += if ($yeniden) { ' Windows sistemini yeniden başlatıp tarayın.' } else { ' Uygulamayı kapatıp yeniden tarayın.' }
         Uyari "$Ad — $neden"
-        return [pscustomobject]@{ Durum='Doğrulanamadı'; Neden=$neden; YenidenDenenebilir=(-not $yeniden) }
+        return [pscustomobject]@{ Durum='Doğrulanamadı'; Neden=$neden; YenidenDenenebilir=(-not $yeniden); YenidenBaslat=$yeniden; SonrakiSurum=$kurulu }
     }
     if ($kod -eq $script:WingetGuncelYok) {
         Bilgi "Uygulanabilir güncelleme kalmadı: $Ad"
@@ -221,12 +221,15 @@ function Invoke-SeciliUygulamaGuncellemeleri {
         [pscustomobject]@{
             Id=$aday.Id; Ad=$aday.Ad; Kaynak=$aday.Kaynak; Kurulu=$aday.Kurulu; Yeni=$aday.Yeni
             Durum=$islem.Durum; Neden=$islem.Neden; YenidenDenenebilir=$islem.YenidenDenenebilir
+            YenidenBaslat=$islem.YenidenBaslat; SonrakiSurum=$islem.SonrakiSurum
         }
     }
 }
 
 function Invoke-UygulamaBakimi {
     Yaz 'ADIM' 'Uygulama güncellemeleri'
+    $gecmisBaslangic = [DateTime]::UtcNow
+    $gecmisSonuclari = @()
     # Store'un kendi taraması (Fotoğraflar, Hesap Makinesi gibi Windows uygulamaları)
     try {
         Get-CimInstance -Namespace 'root\cimv2\mdm\dmmap' -ClassName 'MDM_EnterpriseModernAppManagement_AppManagement01' -ErrorAction Stop |
@@ -249,14 +252,23 @@ function Invoke-UygulamaBakimi {
     else {
         Bilgi "$($temel.Count) Windows temel bileşeni güncelleniyor."
         foreach ($sonuc in Invoke-SeciliUygulamaGuncellemeleri -Secilenler $temel) {
+            $gecmisSonuclari += $sonuc
             if ($sonuc.Durum -eq 'Atlandı') { Uyari "$($sonuc.Ad) — $($sonuc.Neden)" }
         }
     }
 
     if ($diger.Count -eq 0) { Tamam 'Dışarıdan kurduğunuz uygulamaların hepsi güncel.' }
     else {
-        foreach ($p in $diger) { Bilgi "Güncellemesi var: $($p.Ad)  $($p.Kurulu) → $($p.Yeni)"; $script:BekleyenUygulamalar.Add($p) }
+        foreach ($p in $diger) {
+            Bilgi "Güncellemesi var: $($p.Ad)  $($p.Kurulu) → $($p.Yeni)"
+            $script:BekleyenUygulamalar.Add($p)
+            $gecmisSonuclari += [pscustomobject]@{
+                Id=$p.Id; Ad=$p.Ad; Kaynak=$p.Kaynak; Kurulu=$p.Kurulu; Yeni=$p.Yeni
+                Durum='Atlandı'; Neden='Tam bakımda yalnızca temel bileşenler otomatik kurulur.'
+            }
+        }
         Bildir "$($diger.Count) uygulamanın yeni sürümü var (otomatik güncellenmedi; Uygulamalar sayfasından seçip güncelleyebilirsiniz)."
     }
+    Save-UptodayUygulamaSonuclari -Baslangic $gecmisBaslangic -Sonuclar $gecmisSonuclari -Bakim
 }
 

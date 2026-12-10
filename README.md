@@ -61,6 +61,10 @@ Son 30 çalışmanın kaydı %LOCALAPPDATA%\Uptoday\StoreGuncellemeleri klasör�
 
 Son 30 çalışma %LOCALAPPDATA%\Uptoday\ProgramGuncellemeleri klasöründe saklanır. Yeni kurulu sürüm yeniden okunur. Hariç tutulan paketlerin yalnızca toplamı gösterilir. Görev, Microsoft Store güncellemeleriyle aynı anda kurulum yapmaz ve Görev Zamanlayıcı üzerinden devre dışı bırakılabilir.
 
+### Genel Bakış ve güncelleme geçmişi
+
+Genel Bakış, dört kaynağın son kontrolünü, en son doğrulanan kurulumu ve bekleyen yeniden başlatma durumunu gösterir. **Güncelleme geçmişi** içinden bir işlem seçerek paketleri, kurulum sonuçlarını ve atlama nedenlerini inceleyebilirsiniz. Önceki sürümlerdeki kayıtlı arka plan sonuçları da görünür. Elle yapılan sürücü ve program işlemleri ile bakımda kaydedilen Windows Update ve uygulama sonuçları bu sürümden itibaren geçmişe yazılır.
+
 ## Gereksinimler
 
 Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.
