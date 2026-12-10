@@ -168,29 +168,3 @@ function Invoke-SessizSurucuGuncellemeleri {
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
     }
 }
-
-function Send-BekleyenSurucuBildirimi {
-    try {
-        $klasor = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday\SurucuGuncellemeleri'
-        if (-not (Test-Path -LiteralPath $klasor -PathType Container)) { return }
-        $acilis = Get-WindowsAcilisZamani
-        if (-not $acilis) { return }
-        $dosya = Get-GuncellemeKayitDosyalari $klasor 'Suruculer-' |
-            Where-Object LastWriteTimeUtc -ge $acilis |
-            Where-Object {
-                try {
-                    $r = Read-GuncellemeKaydi $_
-                    $zaman = if ($r.BitisUtc) { $r.BitisUtc } else { $r.BaslangicUtc }
-                    $r.SurucuYenidenBaslat -eq $true -and (ConvertTo-GuncellemeZamani $zaman) -ge $acilis
-                } catch { $false }
-            } | Select-Object -First 1
-        if (-not $dosya) { return }
-        $anahtar = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Uptoday\ArkaPlanGuncelleme')
-        try {
-            if ($anahtar.GetValue('SurucuBildirimi') -eq $dosya.Name) { return }
-            if (Show-WindowsBildirimi -Baslik 'Uptoday · Sürücü güncellemesi' -Metin 'Sürücü güncellemesini tamamlamak için uygun olduğunda bilgisayarı yeniden başlat. Ayrıntılar Genel Bakışta.' -Sonuc) {
-                $anahtar.SetValue('SurucuBildirimi',$dosya.Name)
-            }
-        } finally { $anahtar.Dispose() }
-    } catch {}
-}

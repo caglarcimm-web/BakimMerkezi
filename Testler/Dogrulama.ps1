@@ -1276,6 +1276,7 @@ Write-Host 'Update metadata and cache recovery passed.'
 . (Join-Path $PSScriptRoot 'WinGetYenidenBaslatmaSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'WinGetKayitSaklamaSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'WinGetOrtakKimlikSenaryolari.ps1')
+. (Join-Path $PSScriptRoot 'YenidenBaslatmaBildirimSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'ArkaPlanGorevSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'SessizSurucuSenaryolari.ps1')
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
