@@ -1016,7 +1016,6 @@ if (([regex]::Matches($zamanlamaGovde, 'Etkin =')).Count -lt 4) { throw 'Haftali
 if ((Get-Command Set-HaftalikBakim).Definition -notmatch '-Disable:\$DevreDisi') { throw 'Haftalik gorev devre disi kaydedilemiyor.' }
 $kurulumMetni = [IO.File]::ReadAllText((Join-Path $kok 'Program\Kurulum.ps1'))
 if ($kurulumMetni -notmatch 'Set-HaftalikBakim [^\r\n]*-DevreDisi:\(\$h\.Kurulu -and -not \$h\.Etkin\)') { throw 'Yukseltme devre disi gorevi yeniden aciyor.' }
-if ($kurulumMetni -notmatch "Show-Mesaj ""Ayarlar ve bakım raporları da silinsin mi\?[^\r\n]*'YesNo' 'No'\)") { throw 'Veri silme sorusunda Hayir varsayilan degil.' }
 $anaBetik = [IO.File]::ReadAllText((Join-Path $kok 'Program\Uptoday.ps1'))
 if ($anaBetik -notmatch 'Invoke-BakimAdimlari -Adimlar \(Get-VarsayilanAdimlar\)' -or $anaBetik -match 'Adimlar \$ayar\.SeciliAdimlar') { throw 'Haftalik bakim elle secilen adimlara bagli.' }
 Write-Host 'Weekly task state and scope passed.'
@@ -1277,6 +1276,7 @@ Write-Host 'Update metadata and cache recovery passed.'
 . (Join-Path $PSScriptRoot 'WinGetKayitSaklamaSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'WinGetOrtakKimlikSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'YenidenBaslatmaBildirimSenaryolari.ps1')
+& (Join-Path $PSScriptRoot 'KaldirmaVeriSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'ArkaPlanGorevSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'SessizSurucuSenaryolari.ps1')
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
