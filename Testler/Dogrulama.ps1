@@ -1266,6 +1266,7 @@ Write-Host 'Update metadata and cache recovery passed.'
 . (Join-Path $PSScriptRoot 'SessizGuncellemeSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'WindowsYamaSenaryolari.ps1')
 . (Join-Path $PSScriptRoot 'StoreGuncellemeSenaryolari.ps1')
+. (Join-Path $PSScriptRoot 'ProgramGuncellemeSenaryolari.ps1')
 Write-Host 'Dogrulamalar basarili. Sistem bakimi veya dosya temizligi yapilmadi.'
 $global:LASTEXITCODE = 0
 

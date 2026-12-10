@@ -57,15 +57,19 @@ function Remove-HaftalikBakim {
 }
 
 function Set-SessizGuncellemeGorevi {
-    param([string]$GorevAdi = 'Uptoday Guncelleme Taramasi', [switch]$DevreDisi, [switch]$Store)
+    param([string]$GorevAdi = 'Uptoday Guncelleme Taramasi', [switch]$DevreDisi, [ValidateSet('Tarama','Store','Programlar')][string]$Tur = 'Tarama')
     $kurulum = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Uptoday'
     $exe = Join-Path $kurulum 'Uptoday.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Uptoday başlatıcısı bulunamadı.' }
 
-    $arguman = if ($Store) { '-SessizStore' } else { '-SessizGuncelleme' }
-    $eylem = New-ScheduledTaskAction -Execute $exe -Argument $arguman -WorkingDirectory $kurulum
+    $tanim = @{
+        Tarama = @{ Arguman = '-SessizGuncelleme'; Gecikme = 'PT1M'; Aciklama = 'Uptoday - güncelleme taraması' }
+        Store = @{ Arguman = '-SessizStore'; Gecikme = 'PT2M'; Aciklama = 'Uptoday - sessiz Microsoft Store güncellemeleri' }
+        Programlar = @{ Arguman = '-SessizProgramlar'; Gecikme = 'PT3M'; Aciklama = 'Uptoday - sessiz program güncellemeleri' }
+    }[$Tur]
+    $eylem = New-ScheduledTaskAction -Execute $exe -Argument $tanim.Arguman -WorkingDirectory $kurulum
     $tetik = New-ScheduledTaskTrigger -AtLogOn
-    $tetik.Delay = if ($Store) { 'PT2M' } else { 'PT1M' }
+    $tetik.Delay = $tanim.Gecikme
     $ayarlar = @{
         AllowStartIfOnBatteries = $true
         DontStopIfGoingOnBatteries = $true
@@ -83,7 +87,7 @@ function Set-SessizGuncellemeGorevi {
         Trigger = $tetik
         Settings = $ayar
         Principal = $kim
-        Description = if ($Store) { 'Uptoday - sessiz Microsoft Store güncellemeleri' } else { 'Uptoday - oturum açıldığında yalnızca güncelleme taraması' }
+        Description = $tanim.Aciklama
     }
     Register-ScheduledTask @gorev -Force -ErrorAction Stop | Out-Null
 }
