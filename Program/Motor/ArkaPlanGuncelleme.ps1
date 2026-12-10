@@ -100,3 +100,73 @@ function Invoke-ZamanliGuncelleme {
         Save-ArkaPlanDurumu $Tur $kayit
     }
 }
+
+function Open-YenidenBaslatmaBildirimDurumu {
+    [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Uptoday\ArkaPlanGuncelleme')
+}
+
+function Send-BekleyenYenidenBaslatmaBildirimi {
+    param(
+        [string]$MakineKlasoru = (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday'),
+        [string]$KullaniciKlasoru = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Uptoday')
+    )
+    try {
+        $acilis = Get-WindowsAcilisZamani
+        if (-not $acilis) { return }
+        $acilisKimligi = $acilis.ToString('o')
+        $kaynaklar = @(
+            @{ Ad='Windows Update'; Kok=$MakineKlasoru; Dizin='WindowsGuncellemeleri'; Onek='Windows-'; Anahtar='WindowsBildirimi' }
+            @{ Ad='Microsoft Store'; Kok=$KullaniciKlasoru; Dizin='StoreGuncellemeleri'; Onek='Store-'; Anahtar='StoreBildirimi' }
+            @{ Ad='WinGet'; Kok=$KullaniciKlasoru; Dizin='ProgramGuncellemeleri'; Onek='Programlar-'; Anahtar='WinGetBildirimi' }
+            @{ Ad='Sürücüler'; Kok=$MakineKlasoru; Dizin='SurucuGuncellemeleri'; Onek='Suruculer-'; Anahtar='SurucuBildirimi' }
+        )
+        $bekleyen = @(foreach ($kaynak in $kaynaklar) {
+            try {
+                $dizin = Join-Path $kaynak.Kok $kaynak.Dizin
+                foreach ($dosya in Get-GuncellemeKayitDosyalari $dizin $kaynak.Onek -Sinir 0) {
+                    if ($dosya.LastWriteTimeUtc -lt $acilis) { continue }
+                    try { $rapor = Read-GuncellemeKaydi $dosya } catch { continue }
+                    $zaman = ConvertTo-GuncellemeZamani $rapor.BitisUtc
+                    if (-not $zaman) { $zaman = ConvertTo-GuncellemeZamani $rapor.BaslangicUtc }
+                    if ($zaman -lt $acilis) { continue }
+
+                    $gerekli = switch ($kaynak.Onek) {
+                        'Windows-' { $rapor.YenidenBaslatGerekli -eq $true }
+                        'Suruculer-' { $rapor.SurucuYenidenBaslat -eq $true }
+                        default {
+                            [bool]($rapor.Paketler | Where-Object {
+                                $_.WinGetKodu -eq '0x8A15010A' -or (Test-WinGetKurulumSonrasiYenidenBaslatma $_.WinGetKodu)
+                            } | Select-Object -First 1)
+                        }
+                    }
+                    if ($gerekli) {
+                        [pscustomobject]@{ Ad=$kaynak.Ad; Anahtar=$kaynak.Anahtar; Dosya=$dosya.Name }
+                        break
+                    }
+                }
+            } catch { continue }
+        })
+        if (-not $bekleyen.Count) { return }
+
+        $anahtar = Open-YenidenBaslatmaBildirimDurumu
+        try {
+            $yeni = @(foreach ($kaynak in $bekleyen) {
+                $onceki = $anahtar.GetValue($kaynak.Anahtar)
+                if ($onceki -eq $acilisKimligi) { continue }
+                # Eski sürümde sürücü bildirimi oturum yerine dosya adıyla saklanıyordu.
+                if ($kaynak.Anahtar -eq 'SurucuBildirimi' -and $onceki -eq $kaynak.Dosya) {
+                    $anahtar.SetValue($kaynak.Anahtar,$acilisKimligi)
+                    continue
+                }
+                $kaynak
+            })
+            if (-not $yeni.Count) { return }
+            $metin = "Yeniden başlatma gerekiyor ($($yeni.Ad -join ', ')). Açık çalışmalarınızı kaydedin ve uygun olduğunda bilgisayarı yeniden başlatın. Ayrıntılar Genel Bakışta."
+            if (Show-WindowsBildirimi -Baslik 'Uptoday · Yeniden başlatma gerekiyor' -Metin $metin -Sonuc) {
+                foreach ($kaynak in $yeni) { $anahtar.SetValue($kaynak.Anahtar,$acilisKimligi) }
+            }
+        } finally { $anahtar.Dispose() }
+    } catch {
+        # Bir bildirim hatası güncelleme taramasını durdurmamalı.
+    }
+}
