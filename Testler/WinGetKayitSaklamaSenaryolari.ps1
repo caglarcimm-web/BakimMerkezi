@@ -48,8 +48,32 @@ try {
         $gecmis = Get-GuncellemeGecmisi -MakineKlasoru $kok -KullaniciKlasoru $kok
         $kurulan = $gecmis.Gecmis | Where-Object Kurulan -gt 0 | Select-Object -First 1
         if (-not [IO.File]::Exists($bekleyen) -or $kurulan.Anahtar -ne [IO.Path]::GetFileName($bekleyen) -or
-            $kurulan.Paketler[0].Durum -ne 'Güncellendi' -or $gecmis.Gecmis.Count -ne 30) {
+            $kurulan.Paketler[0].Durum -ne 'Güncellendi' -or $gecmis.Gecmis.Count -lt 30) {
             throw 'Eski bekleyen kayıt doğrulanıp özgün geçmiş kaydında görünür kalmalı.'
+        }
+
+        $toplu = @(foreach ($i in 1..33) {
+            Write-SaklamaKaydi $eski.AddMinutes(-$i) @(@{
+                Durum='Sürüm doğrulaması bekliyor'; Ad='Toplu doğrulama'; Id='Test.Toplu'
+                OncekiSurum='1.0'; HedefSurum='2.0'; SonrakiSurum=$null; Neden=$null; WinGetKodu='0x00000BC2'
+            })
+        })
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        $gecmis = Get-GuncellemeGecmisi -MakineKlasoru $kok -KullaniciKlasoru $kok
+        $topluOlaylar = @($gecmis.Gecmis | Where-Object { $_.Kurulan -eq 1 -and $_.Paketler[0].Ad -eq 'Toplu doğrulama' })
+        if ($topluOlaylar.Count -ne 33 -or @($toplu | Where-Object { [IO.File]::Exists($_) }).Count -ne 33) {
+            throw 'Toplu doğrulanan kayıtların bir kısmı görünümden veya diskten erken silindi.'
+        }
+        foreach ($dosya in $toplu + $bekleyen) {
+            $kayit = Read-GuncellemeKaydi (Get-Item -LiteralPath $dosya)
+            $kayit.Paketler[0].DogrulamaUtc = $eski.ToString('o')
+            Save-SessizGuncellemeRaporu $kayit $dosya
+        }
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        $gecmis = Get-GuncellemeGecmisi -MakineKlasoru $kok -KullaniciKlasoru $kok
+        if ($gecmis.Gecmis.Count -ne 30 -or @(Get-ChildItem -LiteralPath $program -Filter '*.json').Count -ne 30) {
+            throw 'Koruma süresi dolunca tamamlanmış geçmişin 30 rapor sınırı geri gelmeli.'
         }
     } $kok
 } finally {

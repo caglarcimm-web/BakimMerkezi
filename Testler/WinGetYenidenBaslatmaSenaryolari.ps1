@@ -59,10 +59,12 @@ try {
         # Önceki Uptoday sürümünün yazdığı kaydın da uzlaştırıldığını kontrol et.
         $eskiStore = Read-GuncellemeKaydi $storeDosyasi
         $eskiStore.Paketler[0].Durum = 'Doğrulanamadı'
+        $eskiStore.Paketler[0].SonrakiSurum = '1.0'
+        $eskiStore.Paketler[0] | Add-Member -NotePropertyName DogrulamaUtc -NotePropertyValue ([DateTime]::UtcNow.ToString('o'))
         Save-SessizGuncellemeRaporu $eskiStore $storeDosyasi.FullName
 
         $test.Tara = $false
-        $surumler['Microsoft.AppInstaller'] = '2.0.0.0'
+        $surumler['Microsoft.AppInstaller'] = '1.0'
         $surumler['Test.Yanlis'] = '3.0'
         $surumler['Test.Ertelendi'] = '2.0'
         $surumler['Test.Erisilemedi'] = $null
@@ -74,11 +76,18 @@ try {
         $test.Acilis = [DateTime]::UtcNow.AddMilliseconds(1)
         Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
         Invoke-SessizWinGetGuncellemeleri -Kaynak msstore -RaporKlasoru $store
+        $ilkKontrol = Read-GuncellemeKaydi $programDosyasi
+        $eskiSurum = $ilkKontrol.Paketler | Where-Object Id -ceq 'Microsoft.AppInstaller'
+        if ($eskiSurum.Durum -ne 'Sürüm doğrulaması bekliyor' -or $eskiSurum.SonrakiSurum -ne '1.0') {
+            throw 'Yeniden başlatma sonrası eski sürüm görüldüğünde kayıt sonraki göreve bırakılmalı.'
+        }
+        $surumler['Microsoft.AppInstaller'] = '2.0.0.0'
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
         $son = Read-GuncellemeKaydi $programDosyasi
         $storeSon = Read-GuncellemeKaydi $storeDosyasi
         $paketler = @{}
         foreach ($p in $son.Paketler) { $paketler[$p.Id] = $p }
-        if ($test.Kurulum -ne 5 -or $test.Dogrulama -ne 4 -or $son.BitisUtc -ne $ilk.BitisUtc -or
+        if ($test.Kurulum -ne 5 -or $test.Dogrulama -ne 6 -or $son.BitisUtc -ne $ilk.BitisUtc -or
             $paketler['Microsoft.AppInstaller'].Durum -ne 'Güncellendi' -or $paketler['Microsoft.AppInstaller'].SonrakiSurum -ne '2.0.0.0' -or
             $paketler['Test.Yanlis'].Durum -ne 'Doğrulanamadı' -or $paketler['Test.Ertelendi'].Durum -ne 'Ertelendi' -or
             $paketler['Test.Erisilemedi'].Durum -ne 'Sürüm doğrulaması bekliyor' -or $storeSon.Paketler[0].Durum -ne 'Güncellendi') {
@@ -90,6 +99,16 @@ try {
         if ($kurulan.Count -ne 2 -or ($kurulan.Paketler | Where-Object Kuruldu).Ad -notcontains 'Microsoft.AppInstaller') {
             throw 'Doğrulanan paketler geçmişte güncellenmiş olarak görünmüyor.'
         }
+
+        $surumler['Test.Erisilemedi'] = '1.0'
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        $sonDeneme = (Read-GuncellemeKaydi $programDosyasi).Paketler | Where-Object Id -eq 'Test.Erisilemedi'
+        if ($sonDeneme.Durum -ne 'Doğrulanamadı' -or $test.Dogrulama -ne 8) {
+            throw 'İki kontrolde de eski sürüm görüldüğünde doğrulama sonuçlanmalı.'
+        }
+        Invoke-SessizWinGetGuncellemeleri -Kaynak winget -RaporKlasoru $program
+        if ($test.Dogrulama -ne 8) { throw 'Sonuçlanmış doğrulama tekrar çalıştırıldı.' }
     } $klasor
 } finally {
     [Threading.Thread]::CurrentThread.CurrentCulture = $oncekiKultur
