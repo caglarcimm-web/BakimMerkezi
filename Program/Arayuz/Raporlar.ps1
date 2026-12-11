@@ -32,14 +32,6 @@ function Show-RaporOnizleme([string]$Yol) {
     if ($html -notmatch 'X-UA-Compatible') { $html = $html -replace '(?i)<head>', '<head><meta http-equiv="X-UA-Compatible" content="IE=edge">' }
     $UI.RaporGorunum.NavigateToString($html)
 }
-function Show-RaporIcinde([string]$Yol) {
-    Show-AltSayfa 'Rapor'
-    foreach ($satir in @($UI.RaporGrid.Items)) {
-        if ($satir.Row['Yol'] -eq $Yol) { $UI.RaporGrid.SelectedItem = $satir; $UI.RaporGrid.ScrollIntoView($satir); break }
-    }
-    Show-RaporOnizleme $Yol
-}
-
 function Open-SeciliRapor {
     $s = $UI.RaporGrid.SelectedItem
     if (-not $s) { Show-Kutu (Get-UptodayText 'Henüz rapor yok. Bir bakım yaptığınızda burada listelenir.' 'No reports yet. Reports appear here after a maintenance run.'); return }
@@ -49,15 +41,6 @@ function Open-SeciliRapor {
 }
 $UI.RaporGrid.Add_SelectionChanged({ Invoke-Guvenli { $s = $UI.RaporGrid.SelectedItem; if ($s) { Show-RaporOnizleme $s.Row['Yol'] } } })
 
-function Open-SonRapor {
-    $yol = Resolve-RaporYolu $script:SonRapor
-    if ($yol) { Show-RaporIcinde $yol; return }
-    if (Confirm-Kutu (Get-UptodayText 'Son rapor bulunamadı. Rapor listesini açmak ister misiniz?' 'The latest report could not be found. Open the report list?')) {
-        Show-AltSayfa 'Rapor'
-    }
-}
-
-$UI.BtnSonRaporGenel.Add_Click({ Invoke-Guvenli { Open-SonRapor } })
 $UI.BtnRaporAc.Add_Click({      Invoke-Guvenli { Open-SeciliRapor } })
 $UI.RaporGrid.Add_MouseDoubleClick({ Invoke-Guvenli { Open-SeciliRapor } })
 $UI.BtnRaporKlasoru.Add_Click({ Invoke-Guvenli { Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$(Get-RaporKlasoru)`"" } })

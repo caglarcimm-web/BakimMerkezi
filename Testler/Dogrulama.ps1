@@ -1191,9 +1191,9 @@ $zamanlamaGovde = (Get-Command Get-HaftalikBakim).Definition
 if (([regex]::Matches($zamanlamaGovde, 'Etkin =')).Count -lt 4) { throw 'Haftalik gorev etkinlik durumu okunmuyor.' }
 if ((Get-Command Set-HaftalikBakim).Definition -notmatch '-Disable:\$DevreDisi') { throw 'Haftalik gorev devre disi kaydedilemiyor.' }
 $kurulumMetni = [IO.File]::ReadAllText((Join-Path $kok 'Program\Kurulum.ps1'))
-if ($kurulumMetni -notmatch 'Set-HaftalikBakim [^\r\n]*-DevreDisi:\(\$h\.Kurulu -and -not \$h\.Etkin\)') { throw 'Yukseltme devre disi gorevi yeniden aciyor.' }
+if ($kurulumMetni -match 'Set-HaftalikBakim ' -or $kurulumMetni -notmatch 'Unregister-ScheduledTask -TaskName \$ad ' -or $kurulumMetni -notmatch 'eskiTaramaGorevi.State -eq ''Disabled''') { throw 'Legacy task migration or startup preference missing.' }
 $anaBetik = [IO.File]::ReadAllText((Join-Path $kok 'Program\Uptoday.ps1'))
-if ($anaBetik -notmatch 'Invoke-BakimAdimlari -Adimlar \(Get-VarsayilanAdimlar\)' -or $anaBetik -match 'Adimlar \$ayar\.SeciliAdimlar') { throw 'Haftalik bakim elle secilen adimlara bagli.' }
+if ($anaBetik -match 'Invoke-BakimAdimlari' -or $anaBetik -notmatch 'SessizGuncelleme.ps1.*-YalnizTara') { throw 'Legacy invocation must only scan.' }
 Write-Host 'Weekly task state and scope passed.'
 # Sürücü adımı işlemci üreticisini okumalı; SFC çıktısı UTF-16 olarak çözülmeli ve kodlama geri alınmalı
 if ((Get-Command Invoke-SurucuKontrolu).Definition -notmatch 'Win32_Processor -Property Name, Manufacturer') { throw 'Islemci ureticisi okunmuyor.' }
@@ -1279,6 +1279,7 @@ foreach ($ref in [regex]::Matches($arayuz,'\$UI\.([A-Za-z0-9_]+)')) {
 }
 if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop') {
     & (Join-Path $PSScriptRoot 'ArayuzSenaryolari.ps1')
+    & (Join-Path $PSScriptRoot 'TepsiSenaryolari.ps1')
     $donanimGercek = @(Get-DonanimAyrintilari)
     if ($donanimGercek.Count -ne 10) { throw 'Gercek Windows donanim taramasi tamamlanmadi.' }
     if (-not ($donanimGercek | Where-Object { $_.Kayitlar.Count -gt 0 })) { throw 'Windows donanim sorgularinin hicbiri sonuc vermedi.' }
@@ -1329,7 +1330,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
         if (-not $izin.AreAccessRulesProtected) { throw 'Veri klasoru erisim kurallari korunmuyor.' }
     }
 }
-foreach ($ad in 'KalintiBaslangicGrid','BaslangicKalintiBolum','BtnGelismisKalinti','BtnDonanimAc','BtnBakimRaporlar','UygulamaSekmeWindows') {
+foreach ($ad in 'MenuRapor','BtnTumunuTara','BtnKaynakTara','GuncellemeKaynakGrid','GuncellemePaketGrid','TemizlikGrid','AyarDil','BtnArkaPlanBaslangicAc','BtnSurucuKur','BtnUygulamaGuncelle') {
     if (-not ($xaml.SelectNodes('//*') | Where-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') -eq $ad })) { throw "Arayuz eksik: $ad" }
 }
 $ozet = Get-KalintiKlasorOzeti -Yol (Join-Path $kok 'Program')
@@ -1411,7 +1412,7 @@ Write-Host 'Installer staging and rollback passed.'
 $parcaFn = $kurulumAst.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-YuklenenParcalar'},$true)
 if (-not $parcaFn) { throw 'Installer file discovery missing.' }
 . ([scriptblock]::Create($parcaFn.Extent.Text))
-foreach ($k in @(@('Program\Arayuz','Arayuz.ps1',10), @('Program\Motor','UptodayMotoru.psm1',14))) {
+foreach ($k in @(@('Program\Arayuz','Arayuz.ps1',6), @('Program\Motor','UptodayMotoru.psm1',14))) {
     $klasor = Join-Path $kok $k[0]
     $yuklenen = Get-YuklenenParcalar $klasor
     $mevcut = @(Get-ChildItem -LiteralPath $klasor -Filter '*.ps1' -File | Where-Object Name -ne $k[1] | ForEach-Object Name | Sort-Object)

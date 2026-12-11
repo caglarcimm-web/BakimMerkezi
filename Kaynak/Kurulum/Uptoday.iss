@@ -45,8 +45,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [Messages]
-en.WelcomeLabel2=This wizard will install [name/ver] on your computer.%n%nUptoday installs Windows updates, checks system health, removes unnecessary files, and keeps your apps up to date.%n%nIf Uptoday is already installed, Setup will upgrade it and keep your settings and reports.
-tr.WelcomeLabel2=Bu sihirbaz [name/ver] sürümünü bilgisayarınıza kuracak.%n%nUptoday Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler ve uygulamalarınızı güncel tutar.%n%nDaha önce kurduysanız yeni sürüme yükseltilir; ayarlarınız ve raporlarınız korunur.
+en.WelcomeLabel2=This wizard will install [name/ver] on your computer.%n%nUptoday checks Windows Update, Microsoft Store, drivers and installed programs in the background.%n%nIf Uptoday is already installed, Setup will upgrade it and keep your settings and reports.
+tr.WelcomeLabel2=Bu sihirbaz [name/ver] sürümünü bilgisayarınıza kuracak.%n%nUptoday, Windows Update, Microsoft Store, sürücüler ve kurulu programları arka planda denetler.%n%nDaha önce kurduysanız yeni sürüme yükseltilir; ayarlarınız ve raporlarınız korunur.
 
 [CustomMessages]
 en.LaunchUptoday=Launch Uptoday now

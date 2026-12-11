@@ -1,6 +1,6 @@
 ﻿// Uptoday başlatıcısı: Program\Uptoday.ps1'i konsol penceresi göstermeden çalıştırır.
 // 1) Program zaten açıksa yeni kopya açmaz, açık pencereyi öne getirir (yönetici izni sormadan).
-// 2) Ana pencere mevcut yetkiyle açılır. Yalnızca tam otomatik bakım yönetici yetkisi ister.
+// 2) Arka plan taraması ve tepsi simgesi yönetici izni istemez.
 // Derlemek için: Kaynak\Derle.ps1
 using System;
 using System.ComponentModel;
@@ -16,13 +16,12 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("Uptoday")]
 [assembly: AssemblyDescription("Uptoday")]
 [assembly: AssemblyCompany("Uptoday")]
-[assembly: AssemblyVersion("5.7.24.0")]
-[assembly: AssemblyFileVersion("5.7.24.0")]
+[assembly: AssemblyVersion("6.0.0.0")]
+[assembly: AssemblyFileVersion("6.0.0.0")]
 
 static class Baslatici
 {
     const string PencereBasligi = "Uptoday";   // AnaPencere.xaml'daki Title ile aynı olmalı
-    const string YoneticiIsareti = "--yonetici";
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string sinif, string baslik);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr pencere, out uint pid);
@@ -40,14 +39,14 @@ static class Baslatici
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "-SessizGuncelleme") return SessizGuncelleme("");
+        if (args.Length == 1 && args[0] == "-SessizGuncelleme") { TepsiBaslat(true); return SessizGuncelleme(""); }
         if (args.Length == 1 && args[0] == "-SessizStore") return SessizGuncelleme(" -StoreGuncelle");
         if (args.Length == 1 && args[0] == "-SessizProgramlar") return SessizGuncelleme(" -ProgramlariGuncelle");
-        bool otomatik = Array.Exists(args, a => string.Equals(a, "-Otomatik", StringComparison.OrdinalIgnoreCase));
-        bool yonetici = Array.Exists(args, a => a == YoneticiIsareti);
+        if (Array.Exists(args, a => string.Equals(a, "-Otomatik", StringComparison.OrdinalIgnoreCase))) return SessizGuncelleme(" -YalnizTara");
 
         // Açık pencere varsa yalnızca onu öne getir
-        if (!otomatik && AcikPencereyiGoster()) return 0;
+        TepsiBaslat(false);
+        if (AcikPencereyiGoster()) return 0;
 
         string kok = AppDomain.CurrentDomain.BaseDirectory;
         string betik = Path.Combine(kok, @"Program\Uptoday.ps1");
@@ -71,32 +70,13 @@ static class Baslatici
             return 1;
         }
 
-        if (otomatik && !YoneticiMi())
-        {
-            if (yonetici) { Hata(Metin("Uptoday yönetici hesabıyla çalışmalıdır.", "Uptoday must run with administrator privileges.")); return 1; }   // döngüye girme
-            var yukselt = new ProcessStartInfo(Application.ExecutablePath, YoneticiIsareti + " -Otomatik");
-            yukselt.UseShellExecute = true;
-            yukselt.Verb = "runas";
-            yukselt.WorkingDirectory = kok;
-            try { Process.Start(yukselt); return 0; }
-            catch (Exception h)
-            {
-                var w = h as Win32Exception;
-                if (w != null && w.NativeErrorCode == 1223)   // kullanıcı UAC'de "Hayır" dedi
-                    Hata(Metin("Uptoday yönetici izni olmadan çalışamaz. Lütfen izin isteğine \"Evet\" deyin.", "Uptoday needs administrator permission. Select Yes at the Windows prompt."));
-                else
-                    Hata(Metin("Uptoday başlatılamadı:\n" + h.Message, "Could not start Uptoday:\n" + h.Message));
-                return 1;
-            }
-        }
-
         string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         string arguman = "-NoProfile -ExecutionPolicy Bypass " +
-                         "-File \"" + betik + "\"" + (otomatik ? " -Otomatik" : "");
+                         "-File \"" + betik + "\"";
 
         var bilgi = new ProcessStartInfo(powershell, arguman);
         bilgi.UseShellExecute = false;
-        bilgi.CreateNoWindow = !otomatik;   // otomatik bakımda ilerleme konsolda görünür
+        bilgi.CreateNoWindow = true;
         bilgi.WorkingDirectory = kok;
         try
         {
@@ -105,6 +85,33 @@ static class Baslatici
             return 0;
         }
         catch (Exception hata) { Hata(Metin("Uptoday başlatılamadı:\n" + hata.Message, "Could not start Uptoday:\n" + hata.Message)); return 1; }
+    }
+
+    // The tray must not keep the launcher or a scheduled scan running.
+    static void TepsiBaslat(bool oturum)
+    {
+        try
+        {
+            if (!Environment.UserInteractive || YoneticiMi()) return;
+            using (var id = WindowsIdentity.GetCurrent())
+            {
+                System.Threading.Mutex mevcut;
+                if (System.Threading.Mutex.TryOpenExisting(@"Local\Uptoday.Tepsi." + id.User.Value, out mevcut))
+                {
+                    mevcut.Dispose();
+                    return;
+                }
+            }
+            string dosya = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"Program\Tepsi.ps1");
+            if (!File.Exists(dosya)) return;
+            var bilgi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                "-NoProfile -STA -NonInteractive -ExecutionPolicy Bypass -File \"" + dosya + "\"" + (oturum ? " -Oturum" : ""));
+            bilgi.WorkingDirectory = Environment.SystemDirectory;
+            bilgi.UseShellExecute = false;
+            bilgi.CreateNoWindow = true;
+            using (Process.Start(bilgi)) { }
+        }
+        catch (Exception hata) { Debug.WriteLine(hata); } // Tray errors must never block updates.
     }
 
     static int SessizGuncelleme(string mod)
