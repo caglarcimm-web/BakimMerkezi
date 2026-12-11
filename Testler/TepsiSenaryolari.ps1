@@ -25,7 +25,11 @@ try {
     }
     $data | ConvertTo-Json -Depth 6 | Set-Content $rapor -Encoding UTF8
     Update-Tepsi
-    if ($simge.Text -notlike '*4 güncelleme bulundu' -or $tara.Text -ne 'Tümünü denetle') { throw $simge.Text }
+    if ($simge.Text -notlike '*4 aday, 0 atlandı' -or $tara.Text -ne 'Tümünü denetle') { throw $simge.Text }
+    $data.Kaynaklar.Windows.Adaylar = @(@{Engel='skip'})
+    $data | ConvertTo-Json -Depth 6 | Set-Content $rapor -Encoding UTF8
+    Update-Tepsi
+    if ($simge.Text -notlike '*3 aday, 1 atlandı') { throw $simge.Text }
     $data.Kaynaklar.Store.Durum = 'Ertelendi'
     $data | ConvertTo-Json -Depth 6 | Set-Content $rapor -Encoding UTF8
     Set-Content $ayar '{"ArayuzDili":"en"}' -Encoding UTF8

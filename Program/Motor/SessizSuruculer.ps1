@@ -46,8 +46,10 @@ function Invoke-SessizSurucuGuncellemeleri {
     [void][IO.Directory]::CreateDirectory($RaporKlasoru)
     $baslangic = [DateTime]::UtcNow
     $dosya = Join-Path $RaporKlasoru ('Suruculer-' + $baslangic.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json')
+    if ($Deneme.Elle) { $Deneme.Dosya = [IO.Path]::GetFileName($dosya) }
     $rapor = [ordered]@{
-        Bicim=1; BaslangicUtc=$baslangic.ToString('o'); BitisUtc=$null; Durum='Taranıyor'
+        Toplu = [bool]$Deneme.Elle
+        Bicim = 1; BaslangicUtc=$baslangic.ToString('o'); BitisUtc=$null; Durum='Taranıyor'
         Kapsam='Windows Update tarafından otomatik dağıtıma sunulan uyumlu sürücüler'
         Neden=$null; YenidenBaslatGerekli=$false; SurucuYenidenBaslat=$false; Paketler=@()
     }
@@ -72,7 +74,7 @@ function Invoke-SessizSurucuGuncellemeleri {
         # İsteğe bağlı paketler ayrıntıda görünür ve kurulum listesine girmez.
         try {
             foreach ($g in Find-WuSurucuPaketleri $oturum IstegeBagli) {
-                $rapor.Paketler += [pscustomobject]@{ Ad=[string]$g.Title; Durum='Onay bekliyor'; Neden='İsteğe bağlı sürücü. Uygulamalar > Sürücüler bölümünde seçip onaylayabilirsiniz.' }
+                $rapor.Paketler += [pscustomobject]@{ Ad=[string]$g.Title; Durum='Onay bekliyor'; Neden='İsteğe bağlı sürücü. Güncellemeler > Sürücüler bölümünde seçip onaylayabilirsiniz.' }
             }
         } catch { $rapor.Neden = 'İsteğe bağlı sürücü listesi doğrulanamadı.' }
 

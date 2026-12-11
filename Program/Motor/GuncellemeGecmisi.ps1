@@ -51,6 +51,8 @@ function ConvertTo-GuncellemeOlayi([string]$Anahtar, [string]$Kaynak, [string]$I
         $neden = [string]$p.Neden
         if ($kod) { $neden = "$neden ($kod)".Trim() }
         [pscustomobject]@{
+            Id = [string]$p.Id
+            Revizyon = $p.Revizyon
             Ad = [string]$p.Ad
             Durum = [string]$p.Durum
             Surum = (@($once, $sonra | Where-Object { $_ }) -join ' → ')
@@ -187,7 +189,7 @@ function Get-GuncellemeGecmisi {
                     $r = Read-GuncellemeKaydi $dosya
                     if ($k.Sid -and $r.KullaniciSid -ne $k.Sid) { throw 'Kullanıcı kaydı doğrulanamadı.' }
                     if (-not $r.PSObject.Properties['Paketler']) { throw 'Paket bilgisi eksik.' }
-                    $islem = if ($r.Tarama) { 'Tarama' } elseif ($r.Bakim) { 'Bakım' } else { $k.Islem }
+                    $islem = if ($r.Toplu) { 'Tümünü güncelle' } elseif ($r.Tarama) { 'Tarama' } elseif ($r.Bakim) { 'Bakım' } else { $k.Islem }
                     $kayitlar.Add((ConvertTo-GuncellemeOlayi $dosya.Name $k.Id $islem $r))
                 } catch { $okunamayan++ }
             }
@@ -220,11 +222,15 @@ function Get-GuncellemeGecmisi {
                             if ($p.Ad) {
                                 [pscustomobject]@{
                                     Ad=$p.Ad; Kurulu=$p.Kurulu; Yeni=$p.Yeni
-                                    Durum=if ($p.IstekUzerine) { 'İsteğe bağlı' } else { 'Güncelleme adayı' }
+                                    Neden=$p.Engel
+                                    Durum=if ($p.IstekUzerine) { 'İsteğe bağlı' } elseif ($p.Engel) { 'Atlandı' } else { 'Güncelleme adayı' }
                                 }
                             }
                         })
                         $kayit = [pscustomobject]@{ BaslangicUtc=$baslangic; BitisUtc=$r.BitisUtc; Durum=$r.Durum; Neden=$r.Neden; Kapsam=$r.Kapsam; SonrakiDenemeUtc=$r.SonrakiDenemeUtc; Paketler=$paketler }
+                        if ($r.Durum -eq 'Güncelleme bulundu' -and $paketler.Count -and -not @($paketler | Where-Object Durum -eq 'Güncelleme adayı').Count) {
+                            $kayit.Durum = 'Otomatik kuruluma uygun paket yok'
+                        }
                         $anahtar = "Tarama-$id-" + (ConvertTo-GuncellemeZamani $baslangic).Ticks
                         $olay = ConvertTo-GuncellemeOlayi $anahtar $id 'Otomatik tarama' $kayit
                         $olay.Anahtar += "-$($olay.ZamanUtc.Ticks)"

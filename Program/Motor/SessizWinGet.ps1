@@ -83,6 +83,32 @@ function Get-SessizWinGetKimlikDeseni([string]$Kaynak) {
     else { '^[0-9A-Za-z]{12}$' }
 }
 
+function Get-WinGetAdayEngeli([string]$Kaynak, [string]$Id, [string]$Kurulu, [string]$Yeni, [int]$Adet) {
+    $kimlikDeseni = Get-SessizWinGetKimlikDeseni $Kaynak
+    $program = $Kaynak -eq 'winget'
+    if ($Id -cnotmatch $kimlikDeseni) { 'Paket kimliği doğrulanamadı.' }
+    elseif ($program -and $Id -match '(?:[._-])(preview|beta|alpha|insiders?|canary|nightly)(?:[._-]|$)') { 'Önizleme veya test kanalı otomatik güncellenmez.' }
+    elseif ($Adet -ne 1) { 'Birden fazla kurulu paket aynı kaynak kimliğiyle eşleşti.' }
+    elseif (-not (ConvertTo-SayisalPaketSurumu $Kurulu)) { 'Kurulu sürüm karşılaştırılamadı.' }
+    elseif (-not (ConvertTo-SayisalPaketSurumu $Yeni)) { 'Hedef sürüm karşılaştırılamadı.' }
+}
+
+function Get-WinGetTaramaAdaylari([string]$Kaynak) {
+    $liste = @(Get-WingetTablosu -Kaynak $Kaynak)
+    $adetler = @{}
+    foreach ($p in $liste) { $adetler[[string]$p.Id]++ }
+    $haric = @()
+    if ($Kaynak -eq 'winget' -and $liste.Count) {
+        $kok = if ($script:Veri) { $script:Veri } else { Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday' }
+        $haric = @(Read-Liste 'HaricTutulanlar.txt' -Klasor $kok)
+    }
+    foreach ($p in $liste) {
+        $engel = if (Test-Eslesme $p.Id $haric) { 'Hariç tutma listesinde.' }
+            else { Get-WinGetAdayEngeli $Kaynak $p.Id $p.Kurulu $p.Yeni $adetler[[string]$p.Id] }
+        $p | Add-Member -NotePropertyName Engel -NotePropertyValue $engel -Force -PassThru
+    }
+}
+
 function Get-SessizWinGetYerelKimligi([string]$Yol, [string]$Kaynak, [string]$Id) {
     $argumanlar = @('list','--id',$Id,'--exact','--source',$Kaynak,'--details',
         '--disable-interactivity','--authentication-mode','silent','--output-locale','en-US')
@@ -320,7 +346,9 @@ function Invoke-SessizWinGetGuncellemeleri {
     [void][IO.Directory]::CreateDirectory($RaporKlasoru)
     $simdi = [DateTime]::UtcNow
     $dosya = Join-Path $RaporKlasoru ($onek + '-' + $simdi.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json')
+    if ($Deneme.Elle) { $Deneme.Dosya = [IO.Path]::GetFileName($dosya) }
     $rapor = [ordered]@{
+        Toplu = [bool]$Deneme.Elle
         Bicim = 1
         BaslangicUtc = $simdi.ToString('o')
         BitisUtc = $null
@@ -407,11 +435,7 @@ function Invoke-SessizWinGetGuncellemeleri {
             $adetler[$kimlik] = [int]$adetler[$kimlik] + 1
         }
         foreach ($paket in $rapor.Paketler) {
-            $engel = if ($paket.Id -cnotmatch $kimlikDeseni) { 'Paket kimliği doğrulanamadı.' }
-                elseif ($program -and $paket.Id -match '(?:[._-])(preview|beta|alpha|insiders?|canary|nightly)(?:[._-]|$)') { 'Önizleme veya test kanalı otomatik güncellenmez.' }
-                elseif ($adetler[$paket.Id] -ne 1) { 'Birden fazla kurulu paket aynı kaynak kimliğiyle eşleşti.' }
-                elseif (-not (ConvertTo-SayisalPaketSurumu $paket.TaramaSurumu)) { 'Kurulu sürüm karşılaştırılamadı.' }
-                elseif (-not (ConvertTo-SayisalPaketSurumu $paket.HedefSurum)) { 'Hedef sürüm karşılaştırılamadı.' }
+            $engel = Get-WinGetAdayEngeli $Kaynak $paket.Id $paket.TaramaSurumu $paket.HedefSurum $adetler[$paket.Id]
             if ($engel) {
                 $paket.Durum = 'Atlandı'
                 $paket.Neden = $engel

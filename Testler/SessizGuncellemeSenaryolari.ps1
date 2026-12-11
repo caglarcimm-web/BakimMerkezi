@@ -43,7 +43,9 @@ try {
                 if ($sorgu -ne "IsInstalled=0 and IsHidden=0 and Type='Software'") { throw 'Hatalı WUA sorgusu.' }
                 [pscustomobject]@{ ResultCode = 2; Updates = @([pscustomobject]@{
                     Identity = [pscustomobject]@{ UpdateID = 'KB-test'; RevisionNumber = 4 }
-                    Title = 'Windows güvenlik güncellemesi'
+                    Title = 'Dinamik Güncelleştirme Kurulumu (KB5143579)'
+                    Type = 1
+                    Categories = @([pscustomobject]@{Type='UpdateClassification';CategoryID='0fa1201d-4330-4fa8-8ae9-b877473b6441'})
                     BrowseOnly = $false
                 }) }
             }
@@ -82,6 +84,8 @@ try {
             throw 'Dört kaynak birbirinden bağımsız raporlanmadı.'
         }
         $gecmis = Get-GuncellemeGecmisi -MakineKlasoru $profil -KullaniciKlasoru $profil
+        $windows = $gecmis.Gecmis | Where-Object Kaynak -eq 'Windows' | Select-Object -First 1
+        if ($windows.Durum -ne 'Otomatik kuruluma uygun paket yok' -or $windows.Paketler[0].Neden -notlike '*dinamik paket*' -or $windows.Atlanan -ne 1) { throw 'Blocked Windows patch displayed as eligible' }
         $storeOzeti = $gecmis.Kaynaklar | Where-Object Ad -eq 'Microsoft Store'
         $storeBasarili = $gecmis.Gecmis | Where-Object { $_.Kaynak -eq 'Store' -and $_.BasariliTarama }
         if ($gecmis.Okunamayan -ne 0 -or $storeOzeti.Durum -ne 'Doğrulanamadı' -or

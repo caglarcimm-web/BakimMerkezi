@@ -654,7 +654,8 @@
                     <Border Style="{StaticResource Kart}" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel>
-                                <Button x:Name="BtnTumunuTara" DockPanel.Dock="Right" Content="Tümünü denetle" Style="{StaticResource AnaDugme}" Margin="8,0,0,4"/>
+                                <Button x:Name="BtnTumunuGuncelle" DockPanel.Dock="Right" Content="Tümünü güncelle" Style="{StaticResource AnaDugme}" Margin="8,0,0,4"/>
+                                <Button x:Name="BtnTumunuTara" DockPanel.Dock="Right" Content="Tümünü denetle" Style="{StaticResource IkincilDugme}" Margin="8,0,0,4"/>
                                 <Button x:Name="BtnGecmisiAc" DockPanel.Dock="Right" Content="Geçmiş" Style="{StaticResource IkincilDugme}" Margin="8,0,0,4"/>
                                 <TextBlock Text="Güncellemeler" Style="{StaticResource KartBaslik}"/>
                             </DockPanel>
@@ -678,6 +679,7 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                             <TextBlock x:Name="GuncellemeKayitUyarisi" Style="{StaticResource Soluk}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                            <ScrollViewer MaxHeight="155" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="TopluSonuc" TextWrapping="Wrap" Foreground="#334155" Margin="0,6,0,0"/></ScrollViewer>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Kart}" Margin="0,12,0,0">
@@ -720,9 +722,10 @@
                         <Border Style="{StaticResource Kart}" Margin="6">
                             <StackPanel>
                                 <TextBlock Text="Güncellemeler" Style="{StaticResource KartBaslik}"/>
-                                <TextBlock Text="Denetleme yalnızca tarama yapar. Otomatik güncellemeleri Ayarlar’dan yönetebilirsiniz." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <TextBlock Text="Denetleme yalnızca tarar. Tümünü güncelle, uygun paketleri sessizce kurar ve yeniden tarar." Style="{StaticResource Soluk}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                                 <WrapPanel Margin="0,0,0,12">
-                                    <Button x:Name="BtnKaynakTara" Content="Tümünü denetle" Style="{StaticResource AnaDugme}" Margin="0,0,8,4"/>
+                                    <Button x:Name="BtnKaynakGuncelle" Content="Tümünü güncelle" Style="{StaticResource AnaDugme}" Margin="0,0,8,4"/>
+                                    <Button x:Name="BtnKaynakTara" Content="Tümünü denetle" Style="{StaticResource IkincilDugme}" Margin="0,0,8,4"/>
                                     <Button x:Name="BtnWindowsAc" Content="Windows Update" Style="{StaticResource IkincilDugme}" Margin="0,0,8,4"/>
                                     <Button x:Name="BtnStoreAc" Content="Microsoft Store" Style="{StaticResource IkincilDugme}" Margin="0,0,8,4"/>
                                 </WrapPanel>
@@ -745,6 +748,7 @@
                                 </DataGrid.Columns>
                             </DataGrid>
                             <TextBlock Text="{Binding Text, ElementName=GuncellemeKayitUyarisi}" Style="{StaticResource Soluk}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="{Binding Visibility, ElementName=GuncellemeKayitUyarisi}"/>
+                            <ScrollViewer MaxHeight="155" VerticalScrollBarVisibility="Auto"><TextBlock Text="{Binding Text, ElementName=TopluSonuc}" TextWrapping="Wrap" Foreground="#334155" Margin="0,6,0,0"/></ScrollViewer>
                             </StackPanel>
                         </Border>
                     </ScrollViewer>

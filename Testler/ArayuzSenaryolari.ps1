@@ -20,7 +20,7 @@ $asts = foreach ($file in $uiScripts) {
     if ($errors.Count) { throw "UI parser failed: $($file.Name)" }
     $ast
 }
-$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','Update-GenelBakis','Set-GuncellemeGecmisPaneli','Show-GuncellemeGecmisAyrintisi','Start-GuncellemeGecmisi','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-Mesgul','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Get-UptodayUiStatus','Start-SaglikTaramasi','Start-TumKaynaklar'
+$functions = 'Set-SurucuUreticisi','Set-SurucuTablosu','Start-SurucuKurulumu','Get-Firca','Get-GuvenliPencereKonumu','Set-YuvarlakPencere','Invoke-GecisAnimasyonu','New-UptodayDialog','New-Metin','New-Ikon','Update-GenelBakis','Set-GuncellemeGecmisPaneli','Show-GuncellemeGecmisAyrintisi','Start-GuncellemeGecmisi','Show-MesajNesnesi','Show-Sayfa','Test-AyarDegisti','Confirm-AyarKaydi','Update-GecerliSayfa','Set-UygulamaTablosu','Complete-UygulamaTarama','Start-UygulamaTarama','Start-SeciliGuncelleme','Get-UygulamaTekrarSatirlari','Update-UygulamaTekrar','Select-UygulamaTekrar','Set-Mesgul','Update-TemizlikSecim','Set-TemizlikKategoriSecimi','Set-TemizlikTablosu','Start-TemizlikTarama','Start-SeciliTemizlik','Get-TemizlikOnayMetni','Set-AtlananAyrintilari','Get-UptodayUiStatus','Start-SaglikTaramasi','Start-TumKaynaklar','Start-TumGuncellemeler','Get-TopluSonucMetni'
 foreach ($name in $functions) {
     $definition = $asts | ForEach-Object { $_.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true) } | Where-Object { $_ } | Select-Object -First 1
     if (-not $definition) { throw "Function missing: $name" }
@@ -104,7 +104,7 @@ $source = Get-Content -LiteralPath $uiScripts.FullName -Encoding UTF8
 foreach ($line in $source | Where-Object { $_ -match '^\$UI\.Menu(Genel|Bakim|Uygulama|Baslangic|Arac|Donanim|Rapor|Ayar)\.Add_Checked\(' }) {
     . ([scriptblock]::Create($line))
 }
-foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnTumunuTara|BtnKaynakTara|BtnGecmisiAc|BtnSaglikTara|BtnBaslangicKalintiSil|BtnBaslangicKalintiTumu|BtnDonanimAc|BtnBakimRaporlar|BtnTemizlikTara|BtnTemizlikTum|BtnUygulamaTekrar|BtnTemizlikTekrar|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnUygulamaTara|BtnUygulamaGuncelle)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid)\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
+foreach ($line in $source | Where-Object { $_ -match '^\$UI\.(BtnTumunuTara|BtnKaynakTara|BtnTumunuGuncelle|BtnKaynakGuncelle|BtnGecmisiAc|BtnSaglikTara|BtnBaslangicKalintiSil|BtnBaslangicKalintiTumu|BtnDonanimAc|BtnBakimRaporlar|BtnTemizlikTara|BtnTemizlikTum|BtnUygulamaTekrar|BtnTemizlikTekrar|BtnTemizlikSecimYok|BtnTemizlikUygula|BtnUygulamaTara|BtnUygulamaGuncelle)\.Add_Click\(' -or $_ -match '^\$UI\.(KalintiBaslangicGrid|TemizlikGrid)\.Add_SelectionChanged\(' }) { . ([scriptblock]::Create($line)) }
 function Assert-Test($condition,[string]$message) { if (-not $condition) { throw $message } }
 try {
     Assert-Test (-not $UI.MenuBakim -and -not $UI.MenuBaslangic -and -not $UI.PuanMetin -and -not $UI.GereksizGrid -and -not $UI.DiskKlasorGrid -and -not $UI.AramaGrid) 'Retired tools are still present.'
@@ -129,7 +129,21 @@ try {
         $button.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
     }
     Assert-Test ($script:ScanCount -eq 2 -and -not $script:TestYoneticiIslem) 'Manual checks must use the read-only scan'
+    function Invoke-TumGuncellemeler {
+        $script:InstallCount++
+        [pscustomobject]@{Gecmis=$gecmis; Secilen=1; Olaylar=@($islem); Uyarilar=@('Son tarama tamamlanamadı.')}
+    }
+    $script:InstallCount = 0
+    foreach ($btn in $UI.BtnTumunuGuncelle,$UI.BtnKaynakGuncelle) {
+        $script:TestConfirm = $false
+        $btn.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+        $script:TestConfirm = $true
+        $btn.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+    }
+    $script:TestConfirm = $false
+    Assert-Test ($script:InstallCount -eq 2 -and $UI.TopluSonuc.Text -match 'Paket sabitlendi' -and $UI.TopluSonuc.Text -match 'Son tarama tamamlanamadı') 'Update All consent or result missing'
     Set-Mesgul $true
+    Assert-Test (-not $UI.BtnTumunuGuncelle.IsEnabled -and -not $UI.BtnKaynakGuncelle.IsEnabled) 'Concurrent installation allowed'
     Assert-Test (-not $UI.BtnTumunuTara.IsEnabled -and -not $UI.BtnKaynakTara.IsEnabled) 'Concurrent scan allowed'
     Set-Mesgul $false
     Assert-Test ($UI.GuncellemeKaynakGrid.Items.Count -eq 4 -and $UI.GuncellemeYenidenBaslat.Text -match 'gerekiyor' -and

@@ -1,6 +1,6 @@
 ﻿# Only named operations with bounded data cross the elevation boundary.
 $script:YoneticiIslemleri = @(
-    'SurucuKur','TemizlikUygula','ArkaPlanBaslangic',
+    'TopluKur','SurucuKur','TemizlikUygula','ArkaPlanBaslangic',
     'AyarlariKaydet','ListeDuzenle','UptodayGuncelle'
 )
 
@@ -192,6 +192,11 @@ function Invoke-UptodayAdminAction {
         if (-not $sahip) { throw (Get-UptodayText 'Başka bir Uptoday bakım işlemi sürüyor. Bitince tekrar deneyin.' 'Another Uptoday maintenance operation is running. Try again when it finishes.') }
         Initialize-Bakim -Kok $Kok -ArayuzDili $ArayuzDili -Cikis $Cikis -ErrorAction Stop
         switch -CaseSensitive ($Islem) {
+            'TopluKur' {
+                if ($Veri -isnot [string] -or $Veri -cnotin 'Windows','Suruculer','Windows,Suruculer') { throw 'Invalid update sources.' }
+                # Only source names cross the boundary. Re-query Windows Update with the elevated token.
+                return @(foreach ($tur in $Veri.Split(',')) { Invoke-TopluKaynak -Tur $tur })
+            }
             'SurucuKur' {
                 $secimler = @($Veri)
                 if (-not $secimler.Count -or $secimler.Count -gt 100) { throw 'Invalid driver selection.' }

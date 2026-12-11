@@ -1,4 +1,4 @@
-﻿UPTODAY - Sürüm 6.0.0
+﻿UPTODAY - Sürüm 6.0.1
 ====================================
 
 KURULUM (önerilir)
@@ -20,6 +20,7 @@ KALDIRMA
 
 KULLANIM
   Genel Bakış > Tümünü denetle ile dört kaynağı kurulum yapmadan tarayın.
+  Tümünü güncelle onaydan sonra uygun paketleri kurar, atlama nedenlerini gösterir ve yeniden tarar.
   Güncellemeler bölümünde Windows Update ve Store bağlantıları, kurulu programlar ve sürücüler bulunur.
   Temizlik yalnızca iki günden eski kullanıcı ve Windows geçici dosyalarını onayınızla siler.
   Geçmiş bölümünde kurulan ve atlanan paketleri, nedenlerini ve eski bakım raporlarını inceleyin.
@@ -35,6 +36,7 @@ ARKA PLAN
 
 QUICK GUIDE
   Open Overview > Check all to scan Windows Update, Microsoft Store, drivers and installed programs.
+  Update all installs eligible packages after confirmation, shows skip reasons and checks again.
   Updates has Windows and Store shortcuts, app updates and driver options. Cleanup only removes
   selected temporary files older than two days after confirmation. History includes skipped packages,
   reasons and previous reports. Settings controls language, feedback and background updates.

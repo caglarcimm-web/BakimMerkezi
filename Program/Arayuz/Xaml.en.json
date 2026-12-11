@@ -115,6 +115,7 @@
   "Tüm kaynaklar": "All sources",
   "Güncelleme merkezi": "Update center",
   "Kurulu programlar": "Installed programs",
-  "Denetleme yalnızca tarama yapar. Otomatik güncellemeleri Ayarlar’dan yönetebilirsiniz.": "Checking only scans for updates. Manage automatic updates in Settings.",
-  "İki günden eski kullanıcı ve Windows geçici dosyaları. Silme geri alınamaz.": "User and Windows temporary files older than two days. Deletion is permanent."
+  "İki günden eski kullanıcı ve Windows geçici dosyaları. Silme geri alınamaz.": "User and Windows temporary files older than two days. Deletion is permanent.",
+  "Denetleme yalnızca tarar. Tümünü güncelle, uygun paketleri sessizce kurar ve yeniden tarar.": "Check all only scans. Update all silently installs eligible packages and checks again.",
+  "Tümünü güncelle": "Update all"
 }

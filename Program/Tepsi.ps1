@@ -17,15 +17,17 @@ if (-not $ilk) { $kilit.Dispose(); return }
 function Get-TepsiDurumu($Kayit) {
     if (-not $Kayit.BaslangicUtc) { return (Get-UptodayText 'Henüz tarama yok' 'No scan yet') }
     $saat = ([datetime]$Kayit.BaslangicUtc).ToLocalTime().ToString('dd.MM HH:mm')
-    $sayi = 0
+    $sayi = 0; $atlanan = 0
     foreach ($id in 'Windows','Store','Suruculer','Programlar') {
         $k = $Kayit.Kaynaklar.$id
         if (-not $Kayit.BitisUtc -or $k.Durum -notin 'Güncelleme bulundu','Bu kapsamda güncelleme bulunmadı') {
             return (Get-UptodayText "$saat · Eksik tarama" "$saat · Incomplete scan")
         }
-        $sayi += @($k.Adaylar | Where-Object { $_ }).Count
+        foreach ($aday in $k.Adaylar) {
+            if ($aday.Engel -or $aday.IstekUzerine) { $atlanan++ } elseif ($aday) { $sayi++ }
+        }
     }
-    Get-UptodayText "$saat · $sayi güncelleme bulundu" "$saat · $sayi updates found"
+    Get-UptodayText "$saat · $sayi aday, $atlanan atlandı" "$saat · $sayi candidates, $atlanan skipped"
 }
 
 function Update-Tepsi {
