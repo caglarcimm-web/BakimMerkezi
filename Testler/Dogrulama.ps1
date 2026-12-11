@@ -1319,7 +1319,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $PSVersionTable.PSEdition -eq 'Desktop')
     Write-Host 'Isolated registry discovery and bulk removal passed.'
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $pencere = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-    if (-not $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }
+    if (-not $pencere.FindName('BtnTumunuTara') -or $pencere.FindName('BtnGelismisKalinti')) { throw 'XAML kontrolu yuklenemedi.' }
     $pencere.Close()
     if ((Test-Yonetici) -and $env:RUNNER_TEMP) {
         $testVeri = Join-Path $env:RUNNER_TEMP ('BakimTest-' + [guid]::NewGuid().ToString('N'))
