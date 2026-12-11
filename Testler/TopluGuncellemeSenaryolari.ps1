@@ -21,6 +21,7 @@ $motor = Import-Module (Join-Path (Split-Path $PSScriptRoot) 'Program\Motor\Upto
         foreach ($tur in 'Windows','Suruculer','Store','Programlar') {
             $adaylar = @()
             if ($state.scans -eq 1 -and $state.mode -ne 'blocked') { $adaylar += @{ Ad=$tur } }
+            if ($tur -eq 'Windows' -and $state.mode -eq 'stillOffered') { $adaylar += @{Id='same';Revizyon=2} }
             if ($tur -eq 'Windows') { $adaylar += @{Ad='KB5143579'; Engel='Dynamic'} }
             if ($tur -eq 'Suruculer') { $adaylar += @{Ad='Optional'; IstekUzerine=$true} }
             $liste[$tur] = @{Durum=if ($adaylar.Count) {'Güncelleme bulundu'} else {'Bu kapsamda güncelleme bulunmadı'}; Adaylar=$adaylar}
@@ -51,7 +52,7 @@ $motor = Import-Module (Join-Path (Split-Path $PSScriptRoot) 'Program\Motor\Upto
     }
     function Send-BekleyenYenidenBaslatmaBildirimi { $state.notice++ }
     function Get-GuncellemeGecmisi {
-        @{Gecmis=@(@{Anahtar='older';Kaynak='Windows';Kurulan=99}) + @(foreach ($ad in $state.jobs) { @{Anahtar=$ad;Kaynak=$ad;Kurulan=1} })}
+        @{Gecmis=@(@{Anahtar='older';Kaynak='Windows';Kurulan=99}) + @(foreach ($ad in $state.jobs) { [pscustomobject]@{Anahtar=$ad;Kaynak=$ad;Kurulan=1;Paketler=@([pscustomobject]@{Ad='Patch';Id='same';Revizyon=2;Kuruldu=$true;Durum='Kuruldu';Neden=''})} })}
     }
     try {
         Invoke-UptodayAdminAction -Islem TopluKur -Veri 'Windows,Store' -Kok 'fixture' -ArayuzDili tr
@@ -65,6 +66,9 @@ $motor = Import-Module (Join-Path (Split-Path $PSScriptRoot) 'Program\Motor\Upto
     $state.mode='partial'; $state.scans=0
     $r = Invoke-TumGuncellemeler 'fixture'
     if ($r.Olaylar.Count -ne 3 -or ($r.Uyarilar -join ' ') -notmatch 'Store unavailable' -or ($r.Uyarilar -join ' ') -notmatch 'Son tarama' -or $state.jobs[-1] -ne 'Programlar') { throw "Partial failure hidden: $($r.Uyarilar)" }
+    $state.mode='stillOffered'; $state.scans=0; $state.jobs=@()
+    $r = Invoke-TumGuncellemeler 'fixture'
+    if ($r.Olaylar[0].Kurulan -ne 0 -or $r.Olaylar[0].Paketler[0].Durum -ne 'Doğrulanamadı' -or $r.Gecmis.Gecmis[1].Kurulan -ne 1) { throw 'Contradictory rescan counted as successful or original report mutated' }
     $state.mode='cancel'; $state.scans=0; $state.jobs=@()
     try { Invoke-TumGuncellemeler 'fixture'; throw 'Expected cancellation' } catch [OperationCanceledException] {}
     if ($state.jobs.Count) { throw 'Install after cancellation' }

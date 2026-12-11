@@ -93,10 +93,17 @@ function Invoke-TumGuncellemeler([string]$Kok) {
         if ($olay) {
             if ($son -and $s.Kaynak -in 'Windows','Suruculer') {
                 $sonKaynak = $son.Kaynaklar.($s.Kaynak)
+                # Keep the original installer report intact in History. Only the combined
+                # result discounts an installation contradicted by a fresh catalog scan.
+                $olay = $olay.PSObject.Copy()
+                $olay.Paketler = @(foreach ($p in $olay.Paketler) { $p.PSObject.Copy() })
                 foreach ($paket in $olay.Paketler) {
                     if (-not $paket.Kuruldu -or $paket.YenidenBaslat -or -not $paket.Id) { continue }
                     if ($sonKaynak.Adaylar | Where-Object { $_.Id -eq $paket.Id -and $_.Revizyon -eq $paket.Revizyon }) {
-                        $uyarilar += "$($paket.Ad) — " + (Get-UptodayText 'Paket son taramada hâlâ görünüyor. Kurulum doğrulanamadı.' 'Still offered after rescanning. Installation could not be verified.')
+                        $olay.Kurulan = [math]::Max(0, $olay.Kurulan - 1)
+                        $paket.Kuruldu = $false
+                        $paket.Durum = 'Doğrulanamadı'
+                        $paket.Neden = (Get-UptodayText 'Paket son taramada hâlâ görünüyor. Kurulum doğrulanamadı.' 'Still offered after rescanning. Installation could not be verified.')
                     }
                 }
             }
