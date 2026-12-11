@@ -1,7 +1,7 @@
 ﻿# Only named operations with bounded data cross the elevation boundary.
 $script:YoneticiIslemleri = @(
-    'Bakim','SurucuKur','TemizlikUygula','ArkaPlanBaslangic','HaftalikKur','HaftalikKaldir',
-    'AyarlariKaydet','ListeDuzenle','UptodayGuncelle','BaslangicDegistir','BaslangicKalinti'
+    'SurucuKur','TemizlikUygula','ArkaPlanBaslangic',
+    'AyarlariKaydet','ListeDuzenle','UptodayGuncelle'
 )
 
 function Get-UptodayTrustedProgramRoot([string]$Kok) {
@@ -181,7 +181,7 @@ function Invoke-UptodayAdminAction {
     if (-not (Test-Yonetici) -or $Islem -cnotin $script:YoneticiIslemleri) { throw 'Administrator operation is not permitted.' }
     if (-not $ArayuzDili) { $ArayuzDili = Get-UptodayLanguage }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    if ($IsteyenSid -and $IsteyenSid -ne $ben -and $Islem -notin 'SurucuKur','ArkaPlanBaslangic','HaftalikKur','HaftalikKaldir','AyarlariKaydet','ListeDuzenle','BaslangicDegistir','BaslangicKalinti') {
+    if ($IsteyenSid -and $IsteyenSid -ne $ben -and $Islem -notin 'SurucuKur','ArkaPlanBaslangic','AyarlariKaydet','ListeDuzenle') {
         throw (Get-UptodayText 'Bu işlem için oturum açan kullanıcının kendi yönetici hesabı gerekir.' 'This operation requires administrator approval from the signed-in account.')
     }
 
@@ -192,16 +192,6 @@ function Invoke-UptodayAdminAction {
         if (-not $sahip) { throw (Get-UptodayText 'Başka bir Uptoday bakım işlemi sürüyor. Bitince tekrar deneyin.' 'Another Uptoday maintenance operation is running. Try again when it finishes.') }
         Initialize-Bakim -Kok $Kok -ArayuzDili $ArayuzDili -Cikis $Cikis -ErrorAction Stop
         switch -CaseSensitive ($Islem) {
-            'Bakim' {
-                $adimlar = @($Veri.Adimlar)
-                if (-not $adimlar.Count -or $adimlar.Count -gt 6 -or @($adimlar | Where-Object { $_ -cnotin (Get-VarsayilanAdimlar) }).Count -or
-                    -not (Test-UptodayAdminInt $Veri.Gun 0 3650) -or $Veri.GeriDonusum -isnot [bool] -or
-                    ($Veri.GeriDonusum -and 'Temizlik' -cnotin $adimlar)) { throw 'Invalid maintenance request.' }
-                $ayar = Get-BakimAyarlari
-                $ayar.SeciliAdimlar = $adimlar
-                Save-BakimAyarlari $ayar
-                return (Invoke-BakimAdimlari -Adimlar $adimlar -RaporSaklamaGun $Veri.Gun -GeriDonusumBosalt:$Veri.GeriDonusum)
-            }
             'SurucuKur' {
                 $secimler = @($Veri)
                 if (-not $secimler.Count -or $secimler.Count -gt 100) { throw 'Invalid driver selection.' }
@@ -223,7 +213,7 @@ function Invoke-UptodayAdminAction {
             }
             'TemizlikUygula' {
                 $kodlar = @($Veri)
-                $gecerli = @(Get-TemizlikKategorileri | ForEach-Object Kod)
+                $gecerli = @('KullaniciTemp','WindowsTemp')
                 if (-not $kodlar.Count -or $kodlar.Count -gt $gecerli.Count -or
                     @($kodlar | Where-Object { $_ -isnot [string] -or $_ -cnotin $gecerli }).Count) { throw 'Invalid cleanup selection.' }
                 $disk = [IO.DriveInfo]::new($env:SystemDrive)
@@ -231,24 +221,12 @@ function Invoke-UptodayAdminAction {
                 $islemSonucu = Remove-TemizlikKategorileri -Kodlar $kodlar
                 $sonra = try { $disk.TotalFreeSpace } catch { $null }
                 $fark = if ($null -ne $once -and $null -ne $sonra) { $sonra - $once }
-                $tarama = try { Find-TemizlikKategorileri } catch { $null }
+                $tarama = try { Find-TemizlikKategorileri -SadeceGecici } catch { $null }
                 return [pscustomobject]@{ Islem=$islemSonucu; Tarama=$tarama; BosAlanFarki=$fark }
             }
             'ArkaPlanBaslangic' {
                 if ($Veri -isnot [bool]) { throw 'Invalid background startup setting.' }
                 Set-UptodayBackgroundStartup -Etkin $Veri
-                return $true
-            }
-            'HaftalikKur' {
-                if ($Veri.Gun -isnot [string] -or $Veri.Gun -cnotin [Enum]::GetNames([DayOfWeek]) -or
-                    $Veri.Saat -isnot [string] -or $Veri.Saat -cnotmatch '^(?:[01]?\d|2[0-3]):[0-5]\d$') { throw 'Invalid maintenance schedule.' }
-                Set-HaftalikBakim -Gun $Veri.Gun -Saat $Veri.Saat -BetikYolu (Join-Path $Kok 'Uptoday.ps1')
-                return $true
-            }
-            'HaftalikKaldir' {
-                if ($null -ne $Veri) { throw 'Invalid task removal request.' }
-                Remove-HaftalikBakim
-                if ((Get-HaftalikBakim).Kurulu) { throw 'Weekly maintenance task could not be removed.' }
                 return $true
             }
             'AyarlariKaydet' {
@@ -287,37 +265,6 @@ function Invoke-UptodayAdminAction {
                     throw
                 }
                 return [pscustomobject]@{Baslatildi=$true; FarkliSurum=$null}
-            }
-            'BaslangicDegistir' {
-                $girdiler = @($Veri.Kayitlar)
-                if (-not $girdiler.Count -or $girdiler.Count -gt 100 -or $Veri.Acik -isnot [bool]) { throw 'Invalid startup selection.' }
-                $canli = @(Get-BaslangicProgramlari | Where-Object { $_.Onay -like 'HKLM:\*' })
-                $hata = 0
-                foreach ($girdi in $girdiler) {
-                    $aday = @($canli | Where-Object { $_.Onay -eq $girdi.Onay -and $_.Kayit -eq $girdi.Kayit })
-                    if ($girdi.Onay -isnot [string] -or $girdi.Kayit -isnot [string] -or $aday.Count -ne 1) { $hata++; continue }
-                    try { Set-BaslangicDurumu -Onay $aday[0].Onay -Kayit $aday[0].Kayit -Acik $Veri.Acik } catch { $hata++ }
-                }
-                return [pscustomobject]@{Toplam=$girdiler.Count; Hata=$hata}
-            }
-            'BaslangicKalinti' {
-                $girdiler = @($Veri.Kayitlar)
-                if (-not $girdiler.Count -or $girdiler.Count -gt 100) { throw 'Invalid startup leftover selection.' }
-                $ortak = [Environment]::GetFolderPath('CommonStartup')
-                $canli = @(Get-BaslangicKalintilari | Where-Object {
-                    $_.Silinebilir -and ($_.Anahtar -like 'HKLM:\*' -or ($ortak -and $_.Tur -eq 'Kisayol' -and $_.Anahtar -ieq $ortak))
-                })
-                $kaldirilan = 0
-                $hatalar = @(foreach ($girdi in $girdiler) {
-                    $aday = @($canli | Where-Object { $_.Tur -eq $girdi.Tur -and $_.Konum -eq $girdi.Konum -and $_.Ad -eq $girdi.Ad -and $_.Anahtar -eq $girdi.Anahtar })
-                    if ($girdi.Ad -isnot [string] -or $girdi.Tur -isnot [string] -or $girdi.Anahtar -isnot [string] -or
-                        $girdi.Konum -isnot [string] -or $aday.Count -ne 1) {
-                        Get-UptodayText 'Başlangıç kalıntısı yeniden doğrulanamadı.' 'The startup leftover could not be verified again.'
-                        continue
-                    }
-                    try { [void](Remove-BaslangicKalintisi $aday[0]); $kaldirilan++ } catch { $_.Exception.Message }
-                })
-                return [pscustomobject]@{Kaldirilan=$kaldirilan; Hatalar=$hatalar}
             }
         }
     } finally {

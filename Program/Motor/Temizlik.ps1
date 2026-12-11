@@ -282,7 +282,11 @@ function Invoke-TemizlikKategorisi {
 
 # Önizleme: yalnızca okuma yapar. Boş kategoriler listelenmez.
 function Find-TemizlikKategorileri {
-    $liste = @(foreach ($k in Get-TemizlikKategorileri) { Invoke-TemizlikKategorisi $k } )
+    param([switch]$SadeceGecici)
+    $liste = @(foreach ($k in Get-TemizlikKategorileri) {
+        if ($SadeceGecici -and $k.Kod -notin 'KullaniciTemp','WindowsTemp') { continue }
+        Invoke-TemizlikKategorisi $k
+    })
     $atlananlar = New-Object 'System.Collections.Generic.List[object]'
     foreach ($s in $liste) {
         foreach ($a in $s.Atlananlar) { Add-AtlananKayit $atlananlar $a.Oge $a.Neden }

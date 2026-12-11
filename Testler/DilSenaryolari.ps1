@@ -82,19 +82,14 @@ Write-Host "New Windows PowerShell instance opened with saved language $language
 
             $UI = @{
                 AyarDil = $window.FindName('AyarDil')
-                AyarRaporAc = $window.FindName('AyarRaporAc')
-                AyarRaporGun = $window.FindName('AyarRaporGun')
                 AyarGeriBildirim = $window.FindName('AyarGeriBildirim')
                 ArkaPlanBaslangicDurum = $window.FindName('ArkaPlanBaslangicDurum')
                 BtnArkaPlanBaslangicAc = $window.FindName('BtnArkaPlanBaslangicAc')
                 BtnArkaPlanBaslangicKapat = $window.FindName('BtnArkaPlanBaslangicKapat')
-                HaftalikDurum = $window.FindName('HaftalikDurum')
-                BtnHaftalikKaldir = $window.FindName('BtnHaftalikKaldir')
             }
             $script:TercihMesaji = $null
             function Get-UptodayBackgroundStartup { [pscustomobject]@{Toplam=5; Etkin=5; Gorevler=@(1,2,3,4,5)} }
             function Show-Kutu($metin) { $script:TercihMesaji = $metin }
-            function Get-HaftalikBakim { [pscustomobject]@{Kurulu=$false} }
             function Get-Firca($renk) { [Windows.Media.Brushes]::Gray }
             . (Join-Path $program 'Arayuz\Ayarlar.ps1')
             Update-AyarSayfasi

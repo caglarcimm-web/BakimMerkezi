@@ -350,117 +350,6 @@ function Complete-SurumDenetimi {
     Show-GuncellemeBandi $d.Sync.YeniSurum
 }
 
-function New-DurumSatiri([int]$Ikon, [string]$Renk, [string]$Baslik, [string]$Deger) {
-    $g = New-Object System.Windows.Controls.Grid
-    $g.Margin = '0,0,0,6'
-    foreach ($w in 'Auto', '*', '*') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1, $(if ($w -eq '*') { 'Star' } else { 'Auto' })); $g.ColumnDefinitions.Add($c) }
-    $i = New-Ikon $Ikon $Renk 13; $i.Margin = '0,1,8,0'
-    $b = New-Metin $Baslik '#1A1A1A'
-    $d = New-Metin $Deger $Renk 12 'SemiBold'; $d.TextAlignment = 'Right'; $d.Margin = '12,0,0,0'
-    [System.Windows.Controls.Grid]::SetColumn($b, 1); [System.Windows.Controls.Grid]::SetColumn($d, 2)
-    [void]$g.Children.Add($i); [void]$g.Children.Add($b); [void]$g.Children.Add($d)
-    return $g
-}
-
-function Set-DonanimTablosu($Liste) {
-    $UI.DonanimPanel.Children.Clear()
-    $UI.DonanimPanel.RowDefinitions.Clear()
-    $UI.DonanimEkPanel.Children.Clear()
-    $sira = @('İşlemci','Ekran kartları','RAM modülleri','Fiziksel depolama','Anakart','BIOS / UEFI','Monitörler','Pil')
-    $ekler = @('Ağ bağdaştırıcıları','Ses aygıtları')
-    $gruplar = @($Liste | Where-Object { $_ -and $_.Baslik -ne 'Bağlı donanımlar ve denetleyiciler' -and -not ($_.Baslik -eq 'Pil' -and $_.Durum -eq 'Bulunamadı') })
-    $ana = @($gruplar | Where-Object { $_.Baslik -notin $ekler } | Sort-Object { $n = $sira.IndexOf($_.Baslik); if ($n -lt 0) { 99 } else { $n } })
-    $i = 0
-    foreach ($grup in @($ana + @($gruplar | Where-Object { $_.Baslik -in $ekler }))) {
-        $ek = $grup.Baslik -in $ekler
-        $grupBaslik = switch ($grup.Baslik) {
-            'İşlemci' { Get-UptodayText $_ 'Processor' }
-            'Ekran kartları' { Get-UptodayText $_ 'Graphics cards' }
-            'RAM modülleri' { Get-UptodayText $_ 'Memory modules' }
-            'Fiziksel depolama' { Get-UptodayText $_ 'Physical storage' }
-            'Anakart' { Get-UptodayText $_ 'Motherboard' }
-            'Monitörler' { Get-UptodayText $_ 'Monitors' }
-            'Pil' { Get-UptodayText $_ 'Battery' }
-            'Ağ bağdaştırıcıları' { Get-UptodayText $_ 'Network adapters' }
-            'Ses aygıtları' { Get-UptodayText $_ 'Audio devices' }
-            default { $_ }
-        }
-        $panel = New-Object System.Windows.Controls.StackPanel
-        if (-not $ek) {
-            $baslik = New-Metin $grupBaslik '#0F766E' 13 'SemiBold'
-            $baslik.Margin = '0,0,0,3'
-            [void]$panel.Children.Add($baslik)
-        }
-        if ($grup.Durum -ne 'Tamam') {
-            $durum = switch ($grup.Durum) {
-                'Doğrulanamadı' { Get-UptodayText $_ 'Could not verify' }
-                'Bulunamadı' { Get-UptodayText $_ 'Not found' }
-                default { $_ }
-            }
-            [void]$panel.Children.Add((New-Metin $durum '#6B7280'))
-        } else {
-            foreach ($d in @($grup.Kayitlar)) {
-                $satir = New-Object System.Windows.Controls.StackPanel; $satir.Margin = '0,0,0,2'
-                [void]$satir.Children.Add((New-Metin $d.Ad '#111827' 12 'SemiBold'))
-                if ($d.Bilgi) { [void]$satir.Children.Add((New-Metin $d.Bilgi '#475569' 11)) }
-                [void]$panel.Children.Add($satir)
-            }
-        }
-        if ($ek) {
-            $kart = New-Object System.Windows.Controls.Expander
-            $kart.Header = $grupBaslik
-            $kart.IsExpanded = $false
-            $kart.Margin = '3,0,3,4'; $kart.Padding = '8,5'
-            $kart.BorderBrush = Get-Firca '#E5E7EB'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
-            $kaydir = New-Object System.Windows.Controls.ScrollViewer
-            $kaydir.MaxHeight = 120; $kaydir.VerticalScrollBarVisibility = 'Auto'
-            $panel.Margin = '8,4,8,4'; $kaydir.Content = $panel
-            $kart.Content = $kaydir
-            [void]$UI.DonanimEkPanel.Children.Add($kart)
-        } else {
-            $kart = New-Object System.Windows.Controls.Border
-            $kart.Margin = '3,0,3,6'; $kart.Padding = '10,6'
-            $kart.CornerRadius = '10'; $kart.BorderBrush = Get-Firca '#E2E8F0'; $kart.BorderThickness = '1'; $kart.Background = Get-Firca '#FFFFFF'
-            $kart.Child = $panel
-            $satirNo = [int][math]::Floor($i / 2)
-            if (($i % 2) -eq 0) {
-                $row = New-Object System.Windows.Controls.RowDefinition; $row.Height = 'Auto'
-                $UI.DonanimPanel.RowDefinitions.Add($row)
-            }
-            [System.Windows.Controls.Grid]::SetRow($kart,$satirNo)
-            [System.Windows.Controls.Grid]::SetColumn($kart,($i % 2))
-            [void]$UI.DonanimPanel.Children.Add($kart)
-            $i++
-        }
-    }
-    $eksik = @($Liste | Where-Object { $_.Durum -eq 'Doğrulanamadı' }).Count
-    $UI.DonanimOzet.Text = if ($eksik) { (Get-UptodayText 'Tarama tamamlandı; bazı bileşenler doğrulanamadı.' 'The scan finished. Some components could not be verified.') } else { (Get-UptodayText 'Donanım bilgileri okundu.' 'Hardware information loaded.') }
-}
-
-function Restore-DonanimTablosu {
-    $kayit = Get-DonanimKaydi
-    if ($kayit) {
-        Set-DonanimTablosu $kayit.Liste
-        $UI.DonanimOzet.Text += (Get-UptodayText ' Son tarama: ' ' Last scan: ') + ([datetime]::Parse($kayit.Tarih)).ToString('dd.MM.yyyy HH:mm')
-        $UI.BtnDonanimTara.Content = (Get-UptodayText 'Yeniden tara' 'Scan again')
-    }
-}
-
-function Start-DonanimTarama {
-    if ($script:Is) { return }
-    $UI.DonanimOzet.Text = (Get-UptodayText 'Donanım bilgileri okunuyor...' 'Reading hardware information...')
-    [void](Start-Is -Baslik 'Donanım ayrıntıları' -Kod {
-        $liste = @(Get-DonanimAyrintilari)
-        if (-not ($liste | Where-Object { $_.Durum -eq 'Tamam' })) { throw (Get-UptodayText 'Donanım sorguları sonuç vermedi.' 'Hardware queries returned no results.') }
-        $Sync.Sonuc = Save-DonanimKaydi $liste
-        Send-DonanimGeriBildirimi
-    } -Bitince {
-        Set-DonanimTablosu $Sync.Sonuc.Liste
-        $UI.DonanimOzet.Text += (Get-UptodayText ' Son tarama: ' ' Last scan: ') + ([datetime]::Parse($Sync.Sonuc.Tarih)).ToString('dd.MM.yyyy HH:mm')
-        $UI.BtnDonanimTara.Content = (Get-UptodayText 'Yeniden tara' 'Scan again')
-    })
-}
-
 function Update-GenelBakis($o) {
     if (-not $o) { return }
     $script:SonOzetZamani = Get-Date
@@ -468,57 +357,9 @@ function Update-GenelBakis($o) {
         (Get-UptodayText 'Son ölçüm: ' 'Last measured: ') + $o.OlcumZamani.ToString('dd.MM.yyyy HH:mm')
     } else { '' }
 
-    # Sağlık puanı
-    $UI.PuanMetin.Text = "$($o.Puan)"
-    if ($o.Puan -ge 85)     { $renk = '#14B8A6'; $baslik = (Get-UptodayText 'Sisteminiz iyi durumda' 'Your PC is in good shape') }
-    elseif ($o.Puan -ge 65) { $renk = '#D97706'; $baslik = (Get-UptodayText 'Birkaç konuya dikkat edin' 'A few items need attention') }
-    else                    { $renk = '#DC2626'; $baslik = (Get-UptodayText 'Bakım gerekiyor' 'Maintenance needed') }
-    $UI.PuanHalka.Stroke = Get-Firca $renk
-    $oran = [math]::Max(0,[math]::Min(100,[double]$o.Puan)) / 100
-    $UI.PuanHalka.Visibility = if ($oran -gt 0) { 'Visible' } else { 'Collapsed' }
-    $dash = [System.Windows.Media.DoubleCollection]::new()
-    if ($oran -lt 1) { $dash.Add([math]::Max(0.01,31.86*$oran)); $dash.Add([math]::Max(0.01,31.86*(1-$oran))) }
-    $UI.PuanHalka.StrokeDashArray = $dash
-    $UI.PuanMetin.Foreground = Get-Firca $renk
-    $UI.PuanBaslik.Text = $baslik
-    $sayi = @($o.Oneriler | Where-Object { $_ }).Count
-    $eksik = ($null -eq $o.DefenderAcik -and -not $o.DigerAntivirus) -or (-not @($o.FizikselDisk).Count) -or (@($o.FizikselDisk | Where-Object { $_.Saglik -notin 'Healthy','Warning','Unhealthy' }).Count -gt 0)
-    if ($o.UygulamaTaramaDurumu -in 'WingetYok','Baglanti','Denetlenemedi') { $eksik = $true }
-    if ($null -eq $o.CokmeSayisi -or $null -eq $o.RamKullanim -or $null -eq $o.IslemciYuku -or
-        -not $o.Diskler -or ($o.Diskler | Where-Object { $null -eq $_.BosGB })) { $eksik = $true }
-    $UI.PuanAciklama.Text = if ($sayi) { (Get-UptodayText "$sayi bakım önerisi var." "$sayi maintenance recommendations.") } elseif ($eksik) { (Get-UptodayText 'Denetim tüm alanları doğrulayamadı.' 'The check could not verify every area.') } else { (Get-UptodayText 'Denetlenen alanlarda dikkat gerektiren durum görülmedi.' 'No issues found in the areas checked.') }
-    if ($eksik) { $UI.PuanAciklama.Text += (Get-UptodayText ' Bazı sağlık bilgileri doğrulanamadı.' ' Some health information could not be verified.') }
-    if ($sayi -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = (Get-UptodayText 'İncelenecek durumlar var' 'Some items need review') }
-    elseif ($eksik -and $o.Puan -ge 85) { $UI.PuanBaslik.Text = (Get-UptodayText 'Denetim kısmen tamamlandı' 'The check was partially completed') }
-    # Hiç tarama ya da bakım yapılmadıysa puan gösterilmez; ilk açılışta "iyi durumda" demek yanıltıcı olur
-    $taranmadi = -not ($o.SonTarama -or ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])))
-    $UI.BtnSaglikTara.Visibility = 'Visible'
-    $UI.BtnSaglikTara.Content = if ($taranmadi) { (Get-UptodayText 'Taramayı başlat' 'Start scan') } else { (Get-UptodayText 'Yeniden tara' 'Scan again') }
-    $UI.BtnSaglikTara.Style = $Pencere.FindResource($(if ($taranmadi) { 'AnaDugme' } else { 'IkincilDugme' }))
-    if ($taranmadi) {
-        $UI.PuanMetin.Text = '?'; $UI.PuanMetin.Foreground = Get-Firca '#6B7280'; $UI.PuanHalka.Visibility = 'Collapsed'
-        $UI.PuanBaslik.Text = (Get-UptodayText 'Sağlık puanı için tarama yapın' 'Run a scan to see your health score')
-        $UI.PuanAciklama.Text = (Get-UptodayText 'Bu bilgisayar henüz taranmadı. Tarama güvenlik, Windows ve uygulama güncellemeleri, çökmeler, aygıtlar ve diskleri denetler; 1-2 dakika sürer ve hiçbir şeyi değiştirmez.' 'This PC has not been scanned yet. The scan checks security, Windows and app updates, crashes, devices, and drives. It takes 1–2 minutes and makes no changes.')
-        $sayi = 0   # öneriler de taramadan sonra gösterilir
-    }
-
-    # Son bakım
-    if ($o.SonBakim -and ($o.SonBakim.Tarih -as [datetime])) {
-        $t = [datetime]$o.SonBakim.Tarih
-        $gun = [int]((Get-Date).Date - $t.Date).TotalDays
-        $once = if ($gun -eq 0) { (Get-UptodayText 'bugün' 'today') } elseif ($gun -eq 1) { (Get-UptodayText 'dün' 'yesterday') } else { (Get-UptodayText "$gun gün önce" "$gun days ago") }
-        $UI.SonBakimMetni.Text = "$($t.ToString('dd.MM.yyyy HH:mm')) ($once)"
-        $UI.SonBakimDetay.Text = Get-SonBakimOzetMetni $o.SonBakim
-        $script:SonRapor = [string]$o.SonBakim.Rapor
-        $UI.BtnSonRaporGenel.Visibility = if ($script:SonRapor) { 'Visible' } else { 'Collapsed' }
-    } else {
-        $UI.SonBakimMetni.Text = (Get-UptodayText 'Henüz bakım yapılmadı' 'No maintenance yet')
-        $UI.SonBakimDetay.Text = (Get-UptodayText 'İlk bakım 20-60 dakika sürebilir.' 'Your first maintenance run may take 20–60 minutes.')
-        $script:SonRapor = $null
-        $UI.BtnSonRaporGenel.Visibility = 'Collapsed'
-    }
-
-    # Sistem
+    $uyarilar = @($o.Oneriler | Where-Object { $_.Oncelik -and $_.Oncelik -le 28 } | Sort-Object Oncelik | ForEach-Object { $_.Neden })
+    $UI.OnemliUyari.Text = $uyarilar -join [Environment]::NewLine
+    $UI.OnemliUyari.Visibility = if ($uyarilar.Count) { 'Visible' } else { 'Collapsed' }
     $UI.BilgiIsletim.Text    = (Get-UptodayText "$($o.Isletim) · derleme $($o.Derleme)" "$($o.Isletim) · build $($o.Derleme)")
     $UI.BilgiModel.Text      = $o.Model
     $UI.BilgiIslemci.Text = if ($null -ne $o.IslemciYuku) { (Get-UptodayText "$($o.Islemci) · %$($o.IslemciYuku) kullanımda" "$($o.Islemci) · $($o.IslemciYuku)% in use") } else { (Get-UptodayText "$($o.Islemci) · yük doğrulanamadı" "$($o.Islemci) · usage could not be verified") }
@@ -526,119 +367,16 @@ function Update-GenelBakis($o) {
     $UI.BilgiEkranKarti.Text = (@($o.EkranKartlari) -join "`n")
     Set-SurucuUreticisi $o.SurucuUreticisi $o.SurucuAraclari
     $UI.BilgiAcikKalma.Text  = (Get-UptodayText "$($o.AcikGun) gün $($o.AcikSaat) saat önce" "$($o.AcikGun) days, $($o.AcikSaat) hours")
-
-
-    # Güvenlik ve durum
-    $UI.DurumPanel.Children.Clear()
-    if ($o.DefenderAcik -ne $true -and $o.DigerAntivirus) { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#16A34A' (Get-UptodayText 'Antivirüs' 'Antivirus') $o.DigerAntivirus)) | Out-Null }
-    elseif ($null -eq $o.DefenderAcik) { $mod = if ($o.DefenderModu -match 'Passive') { (Get-UptodayText 'Pasif mod' 'Passive mode') } else { (Get-UptodayText 'Doğrulanamadı' 'Could not verify') }; $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#6B7280' 'Windows Defender' $mod)) | Out-Null }
-    elseif ($o.DefenderAcik)       { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#16A34A' 'Windows Defender' (Get-UptodayText 'Açık' 'On'))) | Out-Null }
-    else                           { $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE83D '#DC2626' 'Windows Defender' (Get-UptodayText 'KAPALI' 'OFF'))) | Out-Null }
-    if ($null -ne $o.DefenderImzaGun) {
-        $r = if ($o.DefenderImzaGun -le 3) { '#16A34A' } else { '#D97706' }
-        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE895 $r (Get-UptodayText 'Virüs tanımları' 'Virus definitions') $(if ($o.DefenderImzaGun -eq 0) { (Get-UptodayText 'Bugün güncellendi' 'Updated today') } else { (Get-UptodayText "$($o.DefenderImzaGun) gün önce" "$($o.DefenderImzaGun) days ago") }))) | Out-Null
-    }
-    if ($o.Haftalik.Kurulu -and -not $o.Haftalik.Etkin) {
-        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#D97706' (Get-UptodayText 'Haftalık otomatik bakım' 'Weekly automatic maintenance') (Get-UptodayText 'Devre dışı' 'Disabled'))) | Out-Null
-    } elseif ($o.Haftalik.Kurulu) {
-        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#16A34A' (Get-UptodayText 'Haftalık otomatik bakım' 'Weekly automatic maintenance') (Get-UptodayText "Açık · $(Get-GunAdi $o.Haftalik.Gun) $($o.Haftalik.Saat)" "On · $(Get-GunAdi $o.Haftalik.Gun) $($o.Haftalik.Saat)"))) | Out-Null
-    } else {
-        $UI.DurumPanel.Children.Add((New-DurumSatiri 0xE823 '#6B7280' (Get-UptodayText 'Haftalık otomatik bakım' 'Weekly automatic maintenance') (Get-UptodayText 'Kapalı' 'Off'))) | Out-Null
-    }
-
-    # Diskler
-    $UI.DiskPanel.Children.Clear()
-    if (-not @($o.Diskler).Count) { [void]$UI.DiskPanel.Children.Add((New-Metin (Get-UptodayText 'Sürücü kullanım bilgisi alınamadı.' 'Drive usage information is unavailable.') '#6B7280')) }
-    foreach ($d in $o.Diskler) {
-        $s = New-Object System.Windows.Controls.StackPanel
-        $s.Margin = '0,0,0,8'
-        $ust = New-Object System.Windows.Controls.Grid
-        $sol = New-Metin ("$($d.Harf)  $($d.Etiket)".Trim()) '#1A1A1A' 12 'SemiBold'
-        $sag = New-Metin $(if ($null -ne $d.BosGB) { (Get-UptodayText "$($d.BosGB) GB boş / $($d.ToplamGB) GB" "$($d.BosGB) GB free / $($d.ToplamGB) GB") } else { (Get-UptodayText 'Boş alan doğrulanamadı' 'Free space could not be verified') }) '#5F5F5F' 12
-        $sag.HorizontalAlignment = 'Right'
-        foreach ($w in 'Star','Star') { $c = New-Object System.Windows.Controls.ColumnDefinition; $c.Width = [System.Windows.GridLength]::new(1,$w); $ust.ColumnDefinitions.Add($c) }
-        [System.Windows.Controls.Grid]::SetColumn($sag,1)
-        $sag.TextAlignment = 'Right'; $sag.Margin = '8,0,0,0'
-        [void]$ust.Children.Add($sol); [void]$ust.Children.Add($sag)
-        $cubuk = New-Object System.Windows.Controls.ProgressBar
-        $cubuk.Style = $Pencere.FindResource('DiskCubugu')
-        $cubuk.Minimum = 0; $cubuk.Maximum = 100; $cubuk.Value = [double]$d.DoluYuzde; $cubuk.Margin = '0,3,0,0'
-        # Gezgin'deki sürücü çubuğu renkleri
-        $alan = if ($d.AlanDurumu) { $d.AlanDurumu } else { Get-DiskAlanDurumu $d.Harf $d.ToplamGB $d.BosGB }
-        $cubuk.Foreground = Get-Firca $(if ($alan -eq 'Kritik') { '#DC2626' } elseif ($alan -eq 'Az') { '#D97706' } else { '#0EA5E9' })
-        if ($null -eq $d.DoluYuzde) { $cubuk.Visibility = 'Collapsed' }
-        [void]$s.Children.Add($ust); [void]$s.Children.Add($cubuk)
-        [void]$UI.DiskPanel.Children.Add($s)
-    }
-    foreach ($f in $o.FizikselDisk) {
-        $uyari = $f.Sicaklik -ge 70 -or $f.Asinma -ge 80
-        $saglikli = $f.Saglik -eq 'Healthy' -and -not $uyari
-        $ek = @()
-        if ($f.Sicaklik) { $ek += "$($f.Sicaklik)°C" } else { $ek += (Get-UptodayText 'sıcaklık bilinmiyor' 'temperature unknown') }
-        if ($null -ne $f.Asinma) { $ek += (Get-UptodayText "aşınma %$($f.Asinma)" "wear $($f.Asinma)%") }
-        elseif ($f.Tur -eq 'SSD') { $ek += (Get-UptodayText 'aşınma bilinmiyor' 'wear unknown') }
-        $sorunlu = $uyari -or $f.Saglik -in 'Warning','Unhealthy'
-        $deger = $(if ($saglikli) { (Get-UptodayText 'Sağlıklı' 'Healthy') } elseif ($sorunlu) { (Get-UptodayText 'İnceleyin' 'Review') } else { (Get-UptodayText 'Doğrulanamadı' 'Could not verify') })
-        if ($ek.Count) { $deger += ' · ' + ($ek -join ' · ') }
-        [void]$UI.DiskPanel.Children.Add((New-DurumSatiri 0xEDA2 $(if ($saglikli) { '#16A34A' } elseif ($sorunlu) { '#DC2626' } else { '#6B7280' }) $f.Ad $deger))
-    }
-    if (-not @($o.FizikselDisk).Count) { [void]$UI.DiskPanel.Children.Add((New-Metin (Get-UptodayText 'Fiziksel disk sağlık bilgisi alınamadı.' 'Physical drive health information is unavailable.') '#6B7280')) }
-
-    # Öneriler
-    $UI.OneriPanel.Children.Clear()
-    $UI.OneriKart.Visibility = if ($sayi) { 'Visible' } else { 'Collapsed' }
-    if (-not $sayi) { return }
-    $ilk = $true
-    foreach ($m in $o.Oneriler) {
-        $satir = New-Object System.Windows.Controls.DockPanel
-        $satir.Margin = '0,0,0,12'
-        $renk = if ($m.Oncelik -lt 30) { '#B91C1C' } elseif ($m.Oncelik -lt 65) { '#92400E' } else { '#475569' }
-        $eylem = Get-OneriEylemi $m.Eylem
-        if ($eylem) {
-            $b = New-Object System.Windows.Controls.Button
-            $b.Content = $eylem[0]; $b.Tag = $eylem[1]; $b.Margin = '12,0,0,0'; $b.VerticalAlignment = 'Top'
-            $b.IsEnabled = -not $script:Is
-            $b.Style = $Pencere.FindResource('IkincilDugme')
-            $b.Add_Click({ param($k) Invoke-Guvenli { & $k.Tag } })
-            [System.Windows.Controls.DockPanel]::SetDock($b, 'Right')
-            [void]$satir.Children.Add($b)
-        }
-
-        $metin = New-Object System.Windows.Controls.StackPanel
-        $baslik = if ($ilk) { (Get-UptodayText "Önce: $($m.Baslik)" "First: $($m.Baslik)") } else { $m.Baslik }
-        [void]$metin.Children.Add((New-Metin $baslik $renk 14 'SemiBold'))
-        [void]$metin.Children.Add((New-Metin $m.Neden '#475569' 13))
-        [void]$satir.Children.Add($metin)
-        [void]$UI.OneriPanel.Children.Add($satir)
-        $ilk = $false
-    }
 }
-
-function Get-OneriEylemi([string]$Eylem) {
-    switch ($Eylem) {
-        'Temizlik' {
-            return @((Get-UptodayText 'Temizliği aç' 'Open cleanup'), { $UI.MenuArac.IsChecked = $true; $UI.AracSekmeTemizlik.IsSelected = $true })
-        }
-        'Uygulamalar' {
-            return @((Get-UptodayText 'Güncellemeleri aç' 'Open updates'), { $UI.MenuUygulama.IsChecked = $true; $UI.UygulamaSekmeGuncelleme.IsSelected = $true })
-        }
-        'Suruculer' {
-            return @((Get-UptodayText 'Sürücüleri aç' 'Open drivers'), { $UI.MenuUygulama.IsChecked = $true; $UI.UygulamaSekmeSurucu.IsSelected = $true })
-        }
-        'Donanim' { return @((Get-UptodayText 'Donanımı aç' 'Open hardware'), { Show-AltSayfa 'Donanim' }) }
-        'Raporlar' { return @((Get-UptodayText 'Raporları aç' 'Open reports'), { Show-AltSayfa 'Rapor' }) }
-        'Guvenilirlik' { return @((Get-UptodayText 'Güvenilirlik İzleyicisi' 'Reliability Monitor'), { Invoke-Arac 'perfmon.exe /rel' }) }
-        'WindowsUpdate' { return @((Get-UptodayText 'Windows Update ayarları' 'Windows Update settings'), { Open-Adres 'ms-settings:windowsupdate' }) }
-        'Guvenlik' { return @((Get-UptodayText 'Windows Güvenliği' 'Windows Security'), { Open-Adres 'windowsdefender:' }) }
-        'Depolama' { return @((Get-UptodayText 'Depolama ayarları' 'Storage settings'), { Open-Adres 'ms-settings:storagesense' }) }
-        'Uac' { return @((Get-UptodayText 'UAC ayarlarını aç' 'Open UAC settings'), { Invoke-Arac 'UserAccountControlSettings.exe' }) }
-        'GorevYoneticisi' { return @((Get-UptodayText 'Görev Yöneticisi' 'Task Manager'), { Invoke-Arac 'taskmgr.exe' }) }
-    }
-}
-
-function Get-GunAdi($Gun) {
-    $adlar = @{ Monday = (Get-UptodayText 'Pazartesi' 'Monday'); Tuesday = (Get-UptodayText 'Salı' 'Tuesday'); Wednesday = (Get-UptodayText 'Çarşamba' 'Wednesday'); Thursday = (Get-UptodayText 'Perşembe' 'Thursday'); Friday = (Get-UptodayText 'Cuma' 'Friday'); Saturday = (Get-UptodayText 'Cumartesi' 'Saturday'); Sunday = (Get-UptodayText 'Pazar' 'Sunday') }
-    if ($null -eq $Gun) { return '' }
-    $ad = $adlar["$Gun"]
-    if ($ad) { return $ad } else { return "$Gun" }
+function Start-TumKaynaklar {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    [void](Start-Is -Baslik 'Güncellemeler denetleniyor' -Kod {
+        $hedef = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Uptoday\GuncellemeTaramasi'
+        $tamam = Invoke-SessizGuncellemeTaramasi -RaporKlasoru $hedef -SonucDondur
+        $Sync.Sonuc = Get-GuncellemeGecmisi
+        $Sync.TaramaMesgul = -not $tamam
+    } -Bitince {
+        Set-GuncellemeGecmisPaneli $Sync.Sonuc
+        if ($Sync.TaramaMesgul) { Show-Kutu (Get-UptodayText 'Arka planda başka bir tarama sürüyor.' 'Another scan is running in the background.') }
+    })
 }

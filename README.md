@@ -1,31 +1,19 @@
-# Uptoday
+# Uptoday 6.0
 
+Uptoday, Windows Update, Microsoft Store, sürücüler ve WinGet ile eşleşen programları arka planda denetler. Desteklenen güncellemeleri sessizce kurar. Yeniden başlatma kararı size aittir.
 
-Windows için tek tıkla bilgisayar bakımı: Windows güncellemeleri, sistem sağlığı (DISM, SFC, disk, Defender),
-geçici dosya temizliği, uygulama güncellemeleri (winget), gereksiz Windows uygulamaları ve başlangıç programları.
-Her bilgisayarda o bilgisayarın kendi donanımını, uygulamalarını ve güncellemelerini tarar.
+## Beş bölüm
 
-![Uptoday - Genel Bakış](Belgeler/ekran-genel-bakis.png)
+- **Genel Bakış** dört kaynağın durumunu ve yeniden başlatma ihtiyacını gösterir. **Tümünü denetle** kurulum yapmadan tarar.
+- **Güncellemeler** Windows Update ve Store bağlantılarını, program güncellemelerini ve sürücü seçeneklerini bir araya getirir.
+- **Temizlik** yalnızca iki günden eski geçici dosyaları listeler. Silme için seçim ve onay gerekir.
+- **Geçmiş** paket sonuçlarını, atlama nedenlerini ve eski bakım raporlarını gösterir.
+- **Ayarlar** bölümünden dili, geri bildirimi ve arka plan görevlerini yönetebilirsiniz.
 
-## Neler yapar
+Pencereyi kapattıktan sonra tepsi simgesinden son taramanın sonucuna bakabilir, tarama başlatabilir veya pencereyi yeniden açabilirsiniz. **Tepsiden çık** zamanlanmış görevleri kapatmaz. 6.0'a yükseltildiğinde haftalık tam bakım görevi kaldırılır. Güncelleme görevlerinin etkinlik durumu korunur.
 
-- **Tek tıkla tam bakım:** geri yükleme noktası, Windows Update, sürücü denetimi, uygulama güncellemeleri, sağlık kontrolü (DISM, SFC, Defender taraması) ve temizlik; her adımın sonucu canlı işlem kaydında görünür.
-- **Genel bakış:** tahmini sistem sağlığı puanı, Defender ve yeniden başlatma durumu, disk doluluğu ve fiziksel disk sağlığı, sistem bilgileri.
-- **Uygulamalar:** güncellemesi olan uygulamalar (winget), kurulu uygulamalar ve güvenli kaldırma.
-- **Başlangıç programları:** bilgisayarla açılan programları silmeden kapatma.
-- **Araçlar:** Windows ile gelen gereksiz uygulamaları kaldırma (geri yüklenebilir), program ve kalıntı arama, sistem denetimi.
-- **Haftalık otomatik bakım** ve HTML bakım raporları.
-- **Kendini günceller:** yeni sürümü kendisi bulur, doğrular (SHA-256) ve kurar; ayarlar korunur.
+*Uptoday checks Windows Update, Microsoft Store, drivers and installed programs in the background. Turkish and English interfaces are included.*
 
-| Bakım | Uygulama güncellemeleri |
-|---|---|
-| ![Bakım](Belgeler/ekran-bakim.png) | ![Uygulamalar](Belgeler/ekran-uygulamalar.png) |
-
-*Görüntülerdeki bilgisayar bilgileri örnektir.*
-
-*English: a one-click Windows maintenance tool (Windows Update, system health checks with DISM/SFC/Defender,
-temp file cleanup, winget app updates, removal of preinstalled Windows apps, startup programs). Turkish UI,
-Windows PowerShell 5.1 + WPF, MIT licensed.*
 
 ## Kurulum
 
@@ -39,7 +27,7 @@ Ayrıntılar: [OKUBENI.txt](OKUBENI.txt)
 
 ### Sessiz güncelleme taraması
 
-Kurulan Uptoday, oturum açıldıktan bir dakika sonra **Uptoday Guncelleme Taramasi** adlı görevle Windows Update, Microsoft Store, sürücüler ve kurulu programları arka planda kontrol eder. Görev, haftalık bakımdan bağımsızdır ve paket kurmaz ya da bilgisayarı yeniden başlatmaz. Taşınabilir kullanımda görev eklenmez.
+Kurulan Uptoday, oturum açıldıktan bir dakika sonra **Uptoday Guncelleme Taramasi** adlı görevle Windows Update, Microsoft Store, sürücüler ve kurulu programları arka planda kontrol eder. Bu tarama görevi paket kurmaz ya da bilgisayarı yeniden başlatmaz. Taşınabilir kullanımda görev eklenmez.
 
 Son tarama %LOCALAPPDATA%\Uptoday\GuncellemeTaramasi\SonTarama.json dosyasına yazılır. Rapor her kaynağın kapsamını, adaylarını ve tamamlanamadıysa nedenini gösterir. Store ve program taramaları WinGet'in eşleştirebildiği paketleri, sürücü taraması Windows Update kataloğunu kapsar. Görevi Windows Görev Zamanlayıcı'dan devre dışı bırakabilirsiniz.
 
@@ -73,7 +61,7 @@ Bağlantı kesintisi veya başka bir kurulum nedeniyle ertelenen işlem yaklaş�
 
 ### Önerilen sürücülerin sessiz kurulumu
 
-**Uptoday Surucu Guncellemeleri** görevi bilgisayar açıldıktan sekiz dakika sonra başlayıp normal aralıklarla Windows Update'in otomatik dağıtıma sunduğu sürücüleri denetler. Tam donanım kimliği, aygıt durumu ve hedef sürüm doğrulanır. Firmware, BIOS ve UEFI paketleri sessiz kurulmaz. İsteğe bağlı sürücüler **Uygulamalar > Sürücüler** bölümünde kullanıcı onayı bekler.
+**Uptoday Surucu Guncellemeleri** görevi bilgisayar açıldıktan sekiz dakika sonra başlayıp normal aralıklarla Windows Update'in otomatik dağıtıma sunduğu sürücüleri denetler. Tam donanım kimliği, aygıt durumu ve hedef sürüm doğrulanır. Firmware, BIOS ve UEFI paketleri sessiz kurulmaz. İsteğe bağlı sürücüler **Güncellemeler > Sürücüler** bölümünde kullanıcı onayı bekler.
 
 Kurulumdan sonra aygıttaki etkin sürüm yeniden okunur. Yeniden başlatma gerekirse Uptoday bildirir ve bilgisayarı yeniden başlatmaz. Bekleyen sürüm doğrulaması bir sonraki Windows açılışında sürücü görevi tarafından yeniden ele alınır. Sonuçlar **Genel Bakış > Güncelleme geçmişi** bölümündedir. Görev, Windows Görev Zamanlayıcı'dan devre dışı bırakılabilir.
 
@@ -83,7 +71,7 @@ Windows 10/11, Windows PowerShell 5.1 (Windows ile gelir). Yönetici hesabı.
 
 ## Gizlilik ve lisans
 
-Bakım bitince kısa bir özet geliştiriciye gönderilir (Ayarlar'dan kapatılabilir); ağ bağlantılarının ve gönderilenlerin tam listesi: [GIZLILIK.md](GIZLILIK.md).
+Geri bildirim açıksa hata ve sonuç özetleri geliştiriciye gönderilebilir (Ayarlar'dan kapatılabilir); ağ bağlantılarının ve gönderilenlerin tam listesi: [GIZLILIK.md](GIZLILIK.md).
 Lisans: [MIT](LICENSE).
 
 ## Geliştirme

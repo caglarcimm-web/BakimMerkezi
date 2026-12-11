@@ -66,7 +66,7 @@ function Read-SonBasariliTaramalar([string]$Klasor, $Kaynaklar) {
 
 # Haftalık bakımın ayarlarına, güncelleme kurucularına ve raporlarına dokunmaz.
 function Invoke-SessizGuncellemeTaramasi {
-    param([Parameter(Mandatory)][string]$RaporKlasoru, $Deneme)
+    param([Parameter(Mandatory)][string]$RaporKlasoru, $Deneme, [switch]$SonucDondur)
     $taramalar = [ordered]@{
         Windows = @{ Kapsam = 'Windows Update Agent yazılım kataloğu'; Tara = { Get-SessizWindowsAdaylari Software } }
         Store = @{ Kapsam = 'Microsoft Store: WinGet msstore kaynağında eşleşen paketler'; Tara = { Get-WingetTablosu -Kaynak msstore } }
@@ -134,6 +134,7 @@ function Invoke-SessizGuncellemeTaramasi {
         }
         $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
         Save-SessizGuncellemeRaporu $rapor $dosya
+        if ($SonucDondur) { return $true }
     } finally {
         $kilit.Dispose()
     }

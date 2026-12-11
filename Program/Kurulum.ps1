@@ -279,7 +279,7 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
 
     # ================================================================ KURULUM ====
     $kaynak = Split-Path (Split-Path $PSCommandPath)   # Uptoday.exe'nin bulunduğu klasör
-    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\YoneticiIslemi.ps1', 'Program\SessizGuncelleme.ps1', 'Program\SessizWindowsYamalari.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\Xaml.en.json') {
+    foreach ($gerekli in 'Uptoday.exe', 'OKUBENI.txt', 'Program\Uptoday.ps1', 'Program\Kurulum.ps1', 'Program\YoneticiIslemi.ps1', 'Program\Tepsi.ps1', 'Program\SessizGuncelleme.ps1', 'Program\SessizWindowsYamalari.ps1', 'Program\Motor\UptodayMotoru.psm1', 'Program\Arayuz\AnaPencere.xaml', 'Program\Arayuz\Arayuz.ps1', 'Program\Arayuz\Xaml.en.json') {
         if (-not (Test-Path (Join-Path $kaynak $gerekli))) {
             throw (Get-KurulumMetni "Kurulum dosyası eksik: $gerekli. Zip içindeki tüm dosyaları birlikte çıkarın." "Setup file is missing: $gerekli. Extract all files from the ZIP together.")
         }
@@ -364,17 +364,11 @@ else { `$metin = $(& $tirnak $sonucTamam); `$ikon = 'Information' }
 
     # Ayarlar ve raporlar (ProgramData\BakimMerkezi -> ProgramData\Uptoday) program ilk açılışta Initialize-Bakim ile taşınır.
 
-    # Haftalık bakım açıksa (eski veya yeni adla) yeni konumu ve adı kullanacak şekilde yeniden kaydet
-    $eskiGorev = Get-ScheduledTask -TaskName $EskiGorevAdi -ErrorAction SilentlyContinue
-    if ($eskiGorev -or (Get-ScheduledTask -TaskName $GorevAdi -ErrorAction SilentlyContinue)) {
-        Import-Module (Join-Path $Hedef 'Program\Motor\UptodayMotoru.psm1') -Force -DisableNameChecking
-        Initialize-Bakim -Kok (Join-Path $Hedef 'Program')
-        $h = Get-HaftalikBakim -GorevAdi $(if ($eskiGorev) { $EskiGorevAdi } else { $GorevAdi })
-        # Tetikleyici okunamazsa görev silinmiş eski betiği göstermeye devam etmesin: programın varsayılanıyla (Pazar 20:00) yeniden kur
-        $gun = if ($null -ne $h.Gun) { $h.Gun } else { [System.DayOfWeek]::Sunday }
-        $saat = if ($h.Saat) { $h.Saat } else { '20:00' }
-        Set-HaftalikBakim -Gun $gun -Saat $saat -BetikYolu (Join-Path $Hedef 'Program\Uptoday.ps1') -DevreDisi:($h.Kurulu -and -not $h.Etkin)
-        if ($eskiGorev) { Unregister-ScheduledTask -TaskName $EskiGorevAdi -Confirm:$false -ErrorAction SilentlyContinue }
+    # 6.0 uses only the existing update tasks. Never schedule unattended cleanup.
+    foreach ($ad in $GorevAdi, $EskiGorevAdi) {
+        if (Get-ScheduledTask -TaskPath '\' -TaskName $ad -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskName $ad -TaskPath '\' -Confirm:$false -ErrorAction Stop
+        }
     }
 
     # Eski kurulum kaydını ve klasörünü kaldır (program dosyaları artık yeni klasörde)

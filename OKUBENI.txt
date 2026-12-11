@@ -1,10 +1,5 @@
-﻿UPTODAY - Sürüm 5.7.24
+﻿UPTODAY - Sürüm 6.0.0
 ====================================
-
-Windows güncellemelerini kurar, sistem sağlığını denetler, gereksiz dosyaları temizler,
-güncellenmesi gereken uygulamaları ve Windows ile gelen gereksiz uygulamaları gösterir.
-Her bilgisayarda o bilgisayarın kendi donanımını, uygulamalarını ve güncellemelerini tarar.
-
 
 KURULUM (önerilir)
   1. Uptoday-Kurulum-<sürüm>.exe dosyasını çalıştırın ve yönetici iznine "Evet" deyin.
@@ -14,76 +9,34 @@ KURULUM (önerilir)
      masaüstünde "Uptoday" kısayolu oluşur. Çıkardığınız klasörü silebilirsiniz.
 
   Kurmadan kullanmak için doğrudan Uptoday.exe'ye çift tıklayın.
-  (Haftalık otomatik bakımı kullanacaksanız programı kurmanız daha güvenlidir.)
 
 GÜNCELLEME
-  Program yeni sürümü kendisi bulur; "Şimdi güncelle" ile kurar (aşağıdaki GÜNCELLEMELER bölümü).
+  Program yeni sürümü kendisi bulur; "Şimdi güncelle" ile kurar.
   Elle güncellemek için yeni sürümün kurulum dosyasını çalıştırın. Ayarlarınız ve raporlarınız korunur.
 
 KALDIRMA
   Ayarlar > Uygulamalar > Yüklü uygulamalar > Uptoday > Kaldır
 
 
-KLASÖR YAPISI
-  Uptoday.exe            Programı açar
-  Kur.cmd                     Programı bilgisayara kurar
-  OKUBENI.txt                 Bu dosya
-  Program\                    Program dosyaları (değiştirmeyin)
-    Uptoday.ps1              Başlatıcı betik
-    Kurulum.ps1                 Kurulum / kaldırma
-    Motor\UptodayMotoru.psm1      Tüm bakım işlemleri
-    Arayuz\                     Pencere tasarımı ve arayüz kodu
-    Varsayilanlar\              Güncelleme listelerinin ilk hâli
-  Kaynak\                     Uptoday.exe'nin kaynak kodu ve derleme betiği
+KULLANIM
+  Genel Bakış > Tümünü denetle ile dört kaynağı kurulum yapmadan tarayın.
+  Güncellemeler bölümünde Windows Update ve Store bağlantıları, kurulu programlar ve sürücüler bulunur.
+  Temizlik yalnızca iki günden eski kullanıcı ve Windows geçici dosyalarını onayınızla siler.
+  Geçmiş bölümünde kurulan ve atlanan paketleri, nedenlerini ve eski bakım raporlarını inceleyin.
+  Ayarlar bölümünden dili, geri bildirimi ve arka plan görevlerini yönetin.
+  Ctrl+1 ile Ctrl+5 arasında bölüm seçin. F5 açık bölümü yeniler.
 
-AYARLAR VE RAPORLAR  (C:\ProgramData\Uptoday)
-  Ayarlar.json, Durum.json    Program tarafından oluşturulur
-  TemelGuncellemeler.txt      Otomatik güncellenecek uygulamalar (Ayarlar sayfasından açılır)
-  HaricTutulanlar.txt         Hiç dokunulmayacak uygulamalar
-  Raporlar\                   HTML bakım raporları, kayıtlar, Hata.log
+ARKA PLAN
+  Uptoday uygun Windows yamalarını, Store ve WinGet uygulamalarını ve önerilen uyumlu sürücüleri
+  sessizce günceller. İsteğe bağlı sürücüler onay bekler. Yeniden başlatma kararı sizindir.
+  Sistem tepsisinden son taramayı kontrol edin, tarama başlatın veya çift tıklayarak Uptoday’ı açın.
+  Tepsiden çık komutu simgeyi kapatır. Görevleri kapatmak için Ayarlar > Arka planı kapat’ı kullanın.
+  6.0 yükseltmesi eski haftalık bakım görevini kaldırır. Otomatik dosya temizliği yapılmaz.
 
-
-SAYFALAR
-  Genel Bakış  Sağlık puanı, sistem bilgileri, diskler, güvenlik durumu, öneriler
-               "Donanım ayrıntıları" temel bileşenleri gösterir; son tarama yerel olarak saklanır.
-  Bakım        Adımları seçip başlatın; canlı işlem kaydı ve ilerleme çubuğu
-               "Geçmiş raporlar" önceki bakım raporlarını program içinde gösterir.
-  Uygulamalar  Güncellemeler, sürücüler ve gereksiz Windows uygulamaları
-               (diğer programları kaldırmak için Windows Ayarları > Uygulamalar)
-  Temizlik     Hızlı temizlik (geçici dosyalar, önbellekler, hata raporları, Windows.old)
-               Disk alanı: en büyük klasörler, büyük dosyalar, eski indirmeler, muhtemel kopyalar
-               Kalıntılar: program / kalıntı arama ve gelişmiş kalıntı taraması (yalnızca inceleme adayları)
-  Başlangıç    Bilgisayarla birlikte açılan programlar; gereksizleri kapatın (silinmez, geri açılabilir)
-               Boşa çıkmış başlangıç kayıtları onaydan sonra kaldırılabilir.
-  Ayarlar      Haftalık otomatik bakım, rapor seçenekleri, güncelleme listeleri (Gelişmiş)
-               Geri bildirim: bakım özeti ve hata raporları geliştiriciye gider
-               (varsayılan açık, tek seçenekle kapatılabilir).
-
-KLAVYE KISAYOLLARI
-  F5           Açık sayfayı yenile
-  Ctrl+1..6    Sayfalar arasında geçiş
-
-ARAYÜZSÜZ ÇALIŞTIRMA
-  Uptoday.exe -Otomatik
-
-KALDIRILAN WINDOWS UYGULAMALARINI GERİ ALMA
-  Uygulamalar > Windows uygulamaları bölümünden kaldırdığınız uygulamalar
-  C:\ProgramData\Uptoday\Kaldirilanlar.txt dosyasına yazılır. Aynı bölümdeki
-  "Kaldırılanları geri yükle" düğmesi uygulamanın Microsoft Store sayfasını açar.
-  "Geri yüklenemez" diye işaretlenen uygulamalar Microsoft tarafından kullanımdan kaldırılmıştır.
-
-"WINDOWS BILGISAYARINIZI KORUDU" UYARISI
-  Program imzalı olmadığı için Windows ilk açılışta bu uyarıyı gösterebilir.
-  "Ek bilgi" yazısına, ardından "Yine de çalıştır" düğmesine tıklayın.
-
-GÜNCELLEMELER
-  Program günde bir kez yeni sürüm olup olmadığına bakar; varsa Genel Bakış'ta bildirir.
-  "Şimdi güncelle" düğmesine basınca yeni sürüm indirilir, doğrulanır ve kurulur; program
-  birkaç saniye içinde yeniden açılır. Ayarlarınız ve raporlarınız korunur.
-  Ayarlar > Uptoday hakkında > Güncellemeleri denetle ile elle de bakabilirsiniz.
-
-SORUN OLURSA
-  Program açılmıyorsa antivirüs programınız dosyaları karantinaya almış olabilir;
-  karantinadan geri yükleyip Kur.cmd'yi yeniden çalıştırın.
-  C:\ProgramData\Uptoday\Raporlar\Hata.log dosyasını gönderin.
-
+QUICK GUIDE
+  Open Overview > Check all to scan Windows Update, Microsoft Store, drivers and installed programs.
+  Updates has Windows and Store shortcuts, app updates and driver options. Cleanup only removes
+  selected temporary files older than two days after confirmation. History includes skipped packages,
+  reasons and previous reports. Settings controls language, feedback and background updates.
+  Double-click the tray icon to open Uptoday. Exit tray leaves scheduled updates enabled.
+  Upgrading removes legacy weekly maintenance. Uptoday does not restart your computer.

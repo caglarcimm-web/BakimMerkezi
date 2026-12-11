@@ -88,10 +88,8 @@ if ($ayar.RaporSaklamaGun -ne 45) { throw 'Upgrade did not preserve settings.' }
 if ([IO.File]::ReadAllText($rapor) -ne '<html>previous</html>') { throw 'Upgrade did not preserve reports.' }
 
 $g=Get-ScheduledTask -TaskName $gorev -ErrorAction SilentlyContinue
-if (-not $g) { throw 'Weekly maintenance task lost during upgrade.' }
-$arg="$(@($g.Actions)[0].Arguments)"
-if ($arg.IndexOf("$hedef\Program\Uptoday.ps1",[StringComparison]::OrdinalIgnoreCase) -lt 0) { throw "Weekly task points to the wrong script: $arg" }
-$tetik=@($g.Triggers)[0]
-if ([int]$tetik.DaysOfWeek -ne 8 -or ([datetime]$tetik.StartBoundary).ToString('HH:mm') -ne '09:30') { throw "Weekly task schedule changed: $($tetik.DaysOfWeek) $($tetik.StartBoundary)" }
-Unregister-ScheduledTask -TaskName $gorev -Confirm:$false
-Write-Host "Upgrade from $eskiSurum to $surum passed: files, settings, reports and weekly task preserved."
+if ($g) { throw 'Legacy maintenance task still registered.' }
+foreach ($ad in 'Uptoday Guncelleme Taramasi','Uptoday Windows Yamalari','Uptoday Microsoft Store','Uptoday Program Guncellemeleri','Uptoday Surucu Guncellemeleri') {
+    if (-not (Get-ScheduledTask -TaskName $ad -ErrorAction SilentlyContinue)) { throw "Update task missing: $ad" }
+}
+Write-Host "Upgrade from $eskiSurum to $surum passed: settings, reports and update tasks verified."

@@ -72,7 +72,7 @@ try {
             '{0,-20}{1,-24}{2,-12}{3}' -f 'Test Program','Uptoday.Fixture','1.0','1.1'
         }
 
-        Invoke-SessizGuncellemeTaramasi -RaporKlasoru $klasor
+        if (-not (Invoke-SessizGuncellemeTaramasi -RaporKlasoru $klasor -SonucDondur)) { throw 'No completion signal for manual scan.' }
         $rapor = Read-TestRaporu
         if (-not $rapor.BitisUtc -or $rapor.Kaynaklar.Windows.Durum -ne 'Güncelleme bulundu' -or
             $rapor.Kaynaklar.Suruculer.Durum -ne 'Bu kapsamda güncelleme bulunmadı' -or
@@ -91,7 +91,7 @@ try {
         }
         $onceki = [IO.File]::ReadAllText($dosya)
         $kilit = [IO.File]::Open((Join-Path $klasor 'Tarama.lock'), 'Open', 'ReadWrite', 'None')
-        try { Invoke-SessizGuncellemeTaramasi -RaporKlasoru $klasor } finally { $kilit.Dispose() }
+        try { if (Invoke-SessizGuncellemeTaramasi -RaporKlasoru $klasor -SonucDondur) { throw 'Busy scan reported success.' } } finally { $kilit.Dispose() }
         if ([IO.File]::ReadAllText($dosya) -ne $onceki) { throw 'İkinci tarama raporu değiştirdi.' }
     } $klasor
 } finally {
