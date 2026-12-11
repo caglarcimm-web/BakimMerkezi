@@ -37,6 +37,13 @@ try {
         foreach ($yama in $onizleme, $buyukSurum, $surucu, $istegeBagli, $ofis, $etkilesim) {
             if (-not (Get-WindowsYamaEngeli $yama)) { throw "Kapsam dışı paket kabul edildi: $($yama.Title)" }
         }
+        foreach ($baslik in '2026-12 Dinamik Güncelleştirme Kurulumu (KB5143579)', 'Setup Dynamic Update for Windows 11') {
+            $dinamik = New-TestYama $baslik
+            if ((Get-WindowsYamaEngeli $dinamik) -notlike '*dinamik paket*') { throw 'Setup servicing package accepted' }
+        }
+        $eksik = New-TestYama 'Security update for Windows'
+        $eksik.Categories = @($eksik.Categories[0])
+        if ((Get-WindowsYamaEngeli $eksik) -notlike '*ürün ailesi*') { throw 'Title alone cannot verify Windows product' }
         $hataliIndirme = New-TestYama 'İndirme hatası'
         $bekleyen = New-TestYama 'Sonraki yama'
         $yamalar = @($onizleme, $hataliIndirme, $guvenlik, $toplu, $bekleyen)

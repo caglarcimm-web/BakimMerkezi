@@ -13,10 +13,15 @@
         throw "Windows Update taraması tamamlanamadı (kod $($sonuc.ResultCode))."
     }
     foreach ($g in $sonuc.Updates) {
+        $engel = if ($g.BrowseOnly) { 'İsteğe bağlı güncelleme. Kullanıcı onayı gerekiyor.' }
+            elseif ($Tur -eq 'Software') { Get-WindowsYamaEngeli $g }
+            elseif ($g.DriverClass -match 'firmware' -or $g.Title -match '\b(firmware|BIOS|UEFI)\b' -or $g.DriverHardwareID -match '^(UEFI|FIRMWARE)\\') { 'BIOS, UEFI ve firmware paketleri sessizce kurulmaz.' }
+            elseif ($g.InstallationBehavior.CanRequestUserInput -ne $false) { 'Etkileşimsiz kurulum desteği doğrulanamadı.' }
         [pscustomobject]@{
             Id = [string]$g.Identity.UpdateID
             Revizyon = [int]$g.Identity.RevisionNumber
             Ad = [string]$g.Title
+            Engel = $engel
             IstekUzerine = [bool]$g.BrowseOnly
         }
     }
@@ -66,12 +71,12 @@ function Read-SonBasariliTaramalar([string]$Klasor, $Kaynaklar) {
 
 # Haftalık bakımın ayarlarına, güncelleme kurucularına ve raporlarına dokunmaz.
 function Invoke-SessizGuncellemeTaramasi {
-    param([Parameter(Mandatory)][string]$RaporKlasoru, $Deneme, [switch]$SonucDondur)
+    param([Parameter(Mandatory)][string]$RaporKlasoru, $Deneme, [switch]$SonucDondur, [switch]$RaporDondur)
     $taramalar = [ordered]@{
         Windows = @{ Kapsam = 'Windows Update Agent yazılım kataloğu'; Tara = { Get-SessizWindowsAdaylari Software } }
-        Store = @{ Kapsam = 'Microsoft Store: WinGet msstore kaynağında eşleşen paketler'; Tara = { Get-WingetTablosu -Kaynak msstore } }
+        Store = @{ Kapsam = 'Microsoft Store: WinGet msstore kaynağında eşleşen paketler'; Tara = { Get-WinGetTaramaAdaylari -Kaynak msstore } }
         Suruculer = @{ Kapsam = 'Windows Update Agent sürücü kataloğu'; Tara = { Get-SessizWindowsAdaylari Driver } }
-        Programlar = @{ Kapsam = 'WinGet kaynağında eşleşen kurulu programlar'; Tara = { Get-WingetTablosu -Kaynak winget } }
+        Programlar = @{ Kapsam = 'WinGet kaynağında eşleşen kurulu programlar'; Tara = { Get-WinGetTaramaAdaylari -Kaynak winget } }
     }
     [void][IO.Directory]::CreateDirectory($RaporKlasoru)
     $dosya = Join-Path $RaporKlasoru 'SonTarama.json'
@@ -134,6 +139,7 @@ function Invoke-SessizGuncellemeTaramasi {
         }
         $rapor.BitisUtc = [DateTime]::UtcNow.ToString('o')
         Save-SessizGuncellemeRaporu $rapor $dosya
+        if ($RaporDondur) { return $rapor }
         if ($SonucDondur) { return $true }
     } finally {
         $kilit.Dispose()

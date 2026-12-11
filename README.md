@@ -1,10 +1,10 @@
-# Uptoday 6.0
+# Uptoday 6.0.1
 
 Uptoday, Windows Update, Microsoft Store, sürücüler ve WinGet ile eşleşen programları arka planda denetler. Desteklenen güncellemeleri sessizce kurar. Yeniden başlatma kararı size aittir.
 
 ## Beş bölüm
 
-- **Genel Bakış** dört kaynağın durumunu ve yeniden başlatma ihtiyacını gösterir. **Tümünü denetle** kurulum yapmadan tarar.
+- **Genel Bakış** dört kaynağın durumunu ve yeniden başlatma ihtiyacını gösterir. **Tümünü denetle** kurulum yapmadan tarar. **Tümünü güncelle** onaydan sonra dört kaynağı tarar, uygun paketleri kurar ve tekrar denetler. Atlanan paketlerin nedenleri listelenir. İsteğe bağlı sürücüler ve Windows Kurulumu için dinamik paketler toplu kurulmaz.
 - **Güncellemeler** Windows Update ve Store bağlantılarını, program güncellemelerini ve sürücü seçeneklerini bir araya getirir.
 - **Temizlik** yalnızca iki günden eski geçici dosyaları listeler. Silme için seçim ve onay gerekir.
 - **Geçmiş** paket sonuçlarını, atlama nedenlerini ve eski bakım raporlarını gösterir.

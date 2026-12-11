@@ -29,6 +29,7 @@ function Test-ArkaPlanAgBaglantisi {
 function Set-ArkaPlanErteleme($Deneme, [string]$Neden, $Rapor) {
     if (-not $Deneme -or -not $Neden) { return }
     if (-not $Deneme.Neden) { $Deneme.Neden = $Neden }
+    if ($Deneme.Elle) { return } # Manual runs do not schedule a retry.
     $Rapor.SonrakiDenemeUtc = $Deneme.TekrarUtc.ToString('o')
 }
 

@@ -252,6 +252,7 @@ $P = $Sync.Parametre
 '@
 
 $script:IsBasliklariEn = @{
+    'Tümünü güncelle' = 'Update all'
     'Genel Bakış yükleniyor' = 'Loading overview'
     'Gelişmiş temizlik taraması' = 'Scanning for cleanup candidates'
     'Gelişmiş temizlik uygulanıyor' = 'Cleaning up'
@@ -277,7 +278,7 @@ function Start-Is {
     if ($script:Is) { Show-Kutu (Get-UptodayText 'Şu anda başka bir işlem sürüyor. Lütfen bitmesini bekleyin.' 'Another operation is running. Wait for it to finish.') 'Warning'; return $false }
 
     $Sync.Sonuc = $null; $Sync.Hata = $null; $Sync.IzinIptal = $false; $Sync.Parametre = $Parametre; $Sync.WingetYok = $false
-    $yukseltilmisIs = [bool]($YoneticiIslemi -and $script:SaltOkunur)
+    $yukseltilmisIs = ($Baslik -eq 'Tümünü güncelle') -or ($YoneticiIslemi -and $script:SaltOkunur)
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
     $rs.ThreadOptions = 'ReuseThread'
@@ -372,7 +373,7 @@ function Complete-Is {
     if (-not $script:Is -and $UI.SayfaGenel.IsVisible -and $script:SonOzetZamani -eq [datetime]::MinValue) { Start-SistemOzeti }
 }
 
-$script:IslemDugmeleri = @('BtnTumunuTara','BtnKaynakTara','BtnSurucuTara','BtnSurucuKur','BtnUygulamaTara','BtnUygulamaGuncelle','BtnGuncellemeIndir','BtnGuncellemeDenetle','BtnGuncellemeGecmisiYenile','BtnSaglikTara','BtnTemizlikTara')
+$script:IslemDugmeleri = @('BtnTumunuGuncelle','BtnKaynakGuncelle','BtnTumunuTara','BtnKaynakTara','BtnSurucuTara','BtnSurucuKur','BtnUygulamaTara','BtnUygulamaGuncelle','BtnGuncellemeIndir','BtnGuncellemeDenetle','BtnGuncellemeGecmisiYenile','BtnSaglikTara','BtnTemizlikTara')
 function Set-Mesgul([bool]$Mesgul, [string]$Metin = '') {
     foreach ($d in $script:IslemDugmeleri) { $UI[$d].IsEnabled = -not $Mesgul }
     Update-TemizlikSecim
@@ -466,6 +467,8 @@ $UI.MenuAyar.Add_Checked({     Invoke-Guvenli { Show-Sayfa 'Ayar' } })
 
 $UI.MenuRapor.Add_Checked({ Invoke-Guvenli { Show-Sayfa 'Rapor' } })
 $UI.BtnGecmisiAc.Add_Click({ $UI.SekmeGecmis.IsSelected = $true; $UI.MenuRapor.IsChecked = $true })
+$UI.BtnTumunuGuncelle.Add_Click({ Invoke-Guvenli { Start-TumGuncellemeler } })
+$UI.BtnKaynakGuncelle.Add_Click({ Invoke-Guvenli { Start-TumGuncellemeler } })
 $UI.BtnTumunuTara.Add_Click({ Invoke-Guvenli { Start-TumKaynaklar } })
 $UI.BtnKaynakTara.Add_Click({ Invoke-Guvenli { Start-TumKaynaklar } })
 $UI.BtnWindowsAc.Add_Click({ Invoke-Guvenli { Open-Adres 'ms-settings:windowsupdate' } })
@@ -542,7 +545,7 @@ $Pencere.Add_PreviewKeyDown({
 # Standart kullanıcı yönetici iznine başka bir hesabın şifresini girdiyse program o hesapta çalışır:
 # uygulama kaldırma, kalıntı silme ve zamanlama o hesaba uygulanır. Bu işlemleri kapat ve uyar.
 $script:FarkliHesap = $null
-$script:KisiselDugmeler = @('BtnTumunuTara','BtnKaynakTara','BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula')
+$script:KisiselDugmeler = @('BtnTumunuGuncelle','BtnKaynakGuncelle','BtnTumunuTara','BtnKaynakTara','BtnTemizlikTara','BtnTemizlikTum','BtnTemizlikSecimYok','BtnTemizlikUygula')
 function Test-HesapUyumu {
     $oturum = try { "$((Get-CimInstance Win32_ComputerSystem -Property UserName -ErrorAction Stop).UserName)" } catch { '' }
     $ben = [Security.Principal.WindowsIdentity]::GetCurrent().Name

@@ -15,10 +15,15 @@
         '28bc880e-0592-4cbf-8f95-c79b17911d5f' -notin $siniflar) {
         return 'Güvenlik yaması veya toplu güncelleme sınıfında değil.'
     }
+    # Setup Dynamic Update services Windows Setup, not an ordinary OS patch.
+    if ($Guncelleme.Title -match '(?i)\b(setup dynamic update|dynamic update for windows setup|dinamik güncelleştirme kurulumu)\b') {
+        return 'Windows Kurulumu için dinamik paket. Windows Update üzerinden değerlendirin.'
+    }
     $windows = $false
     foreach ($kategori in $Guncelleme.Categories) {
+        if ($kategori.Type -notin 'Product','ProductFamily') { continue }
         $ust = $kategori
-        while ($ust) {
+        for ($derinlik = 0; $ust -and $derinlik -lt 16; $derinlik++) {
             if ($ust.CategoryID -eq '6964aab4-c5b5-43bd-a17d-ffb4346a8e1d') { $windows = $true; break }
             $ust = $ust.Parent
         }
@@ -107,7 +112,9 @@ function Invoke-SessizWindowsYamalari {
     [void][IO.Directory]::CreateDirectory($RaporKlasoru)
     $simdi = [DateTime]::UtcNow
     $dosya = Join-Path $RaporKlasoru ('Windows-' + $simdi.ToString('yyyyMMddTHHmmssfffffffZ') + '-' + [guid]::NewGuid().ToString('N') + '.json')
+    if ($Deneme.Elle) { $Deneme.Dosya = [IO.Path]::GetFileName($dosya) }
     $rapor = [ordered]@{
+        Toplu = [bool]$Deneme.Elle
         Bicim = 1
         BaslangicUtc = $simdi.ToString('o')
         BitisUtc = $null

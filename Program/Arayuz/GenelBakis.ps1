@@ -1,6 +1,15 @@
 ﻿# ------------------------------------------------------------ Genel Bakış -------
 # Güncelleme geçmişinin özgün kayıtları ve durumları korunur.
 $script:UptodayUiTextEnglish = @{
+    'Hariç tutma listesinde.' = 'On the exclusion list.'
+    'Tümünü güncelle' = 'Update all'
+    'Otomatik kuruluma uygun paket yok' = 'No eligible automatic updates'
+    'Windows Kurulumu için dinamik paket. Windows Update üzerinden değerlendirin.' = 'Dynamic update for Windows Setup. Review it in Windows Update.'
+    'Windows ürün ailesi doğrulanamadı.' = 'The Windows product family could not be verified.'
+    'Güvenlik yaması veya toplu güncelleme sınıfında değil.' = 'Not a security or cumulative update.'
+    'Önizleme, sürüm yükseltmesi veya kapsam dışı paket.' = 'Preview, feature upgrade or unsupported package.'
+    'İsteğe bağlı güncelleme. Kullanıcı onayı gerekiyor.' = 'Optional update. User approval required.'
+    'İsteğe bağlı sürücü. Güncellemeler > Sürücüler bölümünde seçip onaylayabilirsiniz.' = 'Optional driver. Select and approve it under Updates > Drivers.'
     'Sürücüler' = 'Drivers'
     'Kurulu programlar' = 'Installed programs'
     'Arka plan kurulumu' = 'Background installation'
@@ -58,7 +67,7 @@ $script:UptodayUiTextEnglish = @{
     'Windows Update kurulumu bildirdi ancak beklenen etkin sürüm veya aygıt durumu doğrulanamadı.' = 'Windows Update reported an installation, but Uptoday could not verify the expected active version or device status.'
     'Önceki güncellemeler için Windows yeniden başlatılmalı.' = 'Restart Windows to finish applying earlier updates.'
     'Ağ bağlantısı yok.' = 'No network connection.'
-    'İsteğe bağlı sürücü. Uygulamalar > Sürücüler bölümünde seçip onaylayabilirsiniz.' = 'Optional driver. Select and approve it under Apps > Drivers.'
+    'İsteğe bağlı sürücü. Uygulamalar > Sürücüler bölümünde seçip onaylayabilirsiniz.' = 'Optional driver. Select and approve it under Updates > Drivers.'
     'İsteğe bağlı sürücü listesi doğrulanamadı.' = 'The optional driver list could not be verified.'
     'Paketin otomatik kurulum kapsamı doğrulanamadı.' = 'Uptoday could not verify whether the package qualifies for automatic installation.'
     'BIOS, UEFI ve firmware paketleri sessizce kurulmaz.' = 'BIOS, UEFI, and firmware packages require manual installation.'
@@ -265,8 +274,9 @@ function Start-GuncellemeGecmisi {
     } -Bitince { Set-GuncellemeGecmisPaneli $Sync.Sonuc })
 }
 
-function Set-GuncellemeGecmisPaneli($Sonuc) {
+function Set-GuncellemeGecmisPaneli($Sonuc, $Toplu = $null) {
     if (-not $Sonuc) { return }
+    $UI.TopluSonuc.Text = Get-TopluSonucMetni $Sonuc $Toplu
     $anahtar = $UI.GuncellemeGecmisSecim.SelectedItem.Anahtar
     $UI.GuncellemeKaynakGrid.ItemsSource = @(foreach ($kaynak in $Sonuc.Kaynaklar) {
         $gorunum = $kaynak.PSObject.Copy()
@@ -379,4 +389,55 @@ function Start-TumKaynaklar {
         Set-GuncellemeGecmisPaneli $Sync.Sonuc
         if ($Sync.TaramaMesgul) { Show-Kutu (Get-UptodayText 'Arka planda başka bir tarama sürüyor.' 'Another scan is running in the background.') }
     })
+}
+function Start-TumGuncellemeler {
+    if ($script:Is -or $script:FarkliHesap) { return }
+    $metin = Get-UptodayText 'Uygun Windows yamaları, önerilen sürücüler, Store ve WinGet uygulamaları sessizce kurulsun mu? Açık çalışmalarınızı kaydedin. Uptoday bilgisayarı yeniden başlatmaz.' 'Silently install eligible Windows patches, recommended drivers, Store and WinGet apps? Save your work first. Uptoday will not restart the computer.'
+    if (-not (Confirm-Kutu $metin)) { return }
+    $UI.TopluSonuc.Text = ''
+    [void](Start-Is -Baslik 'Tümünü güncelle' -Kod {
+        $Sync.Sonuc = Invoke-TumGuncellemeler -Kok $Kok
+    } -Bitince {
+        Set-GuncellemeGecmisPaneli $Sync.Sonuc.Gecmis $Sync.Sonuc
+    })
+}
+
+function Get-TopluSonucMetni($Gecmis, $Toplu) {
+    $satirlar = @(
+        if ($Toplu) {
+            if ($Toplu.Secilen) {
+                $adet = [int](($Toplu.Olaylar | Measure-Object -Property Kurulan -Sum).Sum)
+                Get-UptodayText "Başarılı kurulum sayısı: $adet" "Successful installations: $adet"
+            } elseif (-not $Toplu.Uyarilar) {
+                Get-UptodayText 'Otomatik kuruluma uygun paket yok.' 'No packages eligible for automatic installation.'
+            }
+            $Toplu.Uyarilar
+            foreach ($olay in $Toplu.Olaylar) {
+                $ad = switch ($olay.Kaynak) {
+                    'Suruculer' { Get-UptodayText 'Sürücüler' 'Drivers' }
+                    'Windows' { 'Windows Update' }
+                    'Store' { 'Microsoft Store' }
+                    default { 'WinGet' }
+                }
+                if ($olay.Neden -or -not $olay.Paketler.Count) {
+                    "$ad — $(Get-UptodayUiStatus $olay.Durum) $(Get-UptodayUiStatus $olay.Neden)".Trim()
+                }
+                if ($olay.HaricTutulanSayisi) {
+                    Get-UptodayText "$ad — Hariç tutma listesi nedeniyle atlanan: $($olay.HaricTutulanSayisi)" "$ad — Skipped by exclusion list: $($olay.HaricTutulanSayisi)"
+                }
+                foreach ($paket in $olay.Paketler) {
+                    "$($paket.Ad) — $(Get-UptodayUiStatus $paket.Durum) $(Get-UptodayUiStatus $paket.Neden)".Trim()
+                }
+            }
+        }
+        foreach ($id in 'Windows','Suruculer','Store','Programlar') {
+            $son = $Gecmis.Gecmis | Where-Object Kaynak -eq $id | Select-Object -First 1
+            foreach ($paket in $son.Paketler) {
+                if ($paket.Neden -and -not $paket.Kuruldu) {
+                    "$($paket.Ad) — $(Get-UptodayUiStatus $paket.Durum) $(Get-UptodayUiStatus $paket.Neden)".Trim()
+                }
+            }
+        }
+    )
+    return (@($satirlar | Where-Object { $_ } | Select-Object -Unique) -join [Environment]::NewLine)
 }

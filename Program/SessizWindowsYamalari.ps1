@@ -12,9 +12,5 @@ $tur = if ($Suruculer) { 'Suruculer' } else { 'Windows' }
 Invoke-ZamanliGuncelleme -Tur $tur -Calistir {
     param($deneme)
     Initialize-Bakim -Kok $PSScriptRoot -Veri (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Uptoday')
-    if ($Suruculer) {
-        Invoke-SessizSurucuGuncellemeleri -RaporKlasoru (Join-Path (Get-VeriKlasoru) 'SurucuGuncellemeleri') -Deneme $deneme
-    } else {
-        Invoke-SessizWindowsYamalari -RaporKlasoru (Join-Path (Get-VeriKlasoru) 'WindowsGuncellemeleri') -Deneme $deneme
-    }
+    Invoke-MakineGuncellemesi -Tur $tur -Deneme $deneme
 }
